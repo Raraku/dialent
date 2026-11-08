@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Repartee",
+    "slug": "repartee",
+    "version": "0.1.0",
+    "scheme": "repartee",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "platforms": ["ios", "web"],
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "app.repartee.mobile"
+    },
+    "web": {
+      "output": "single",
+      "name": "Repartee"
+    },
+    "plugins": ["expo-router", "expo-dev-client"],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

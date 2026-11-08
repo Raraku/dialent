@@ -1,0 +1,10 @@
+node_modules/
+docs/
+.expo/
+dist/
+ios/
+android/
+coverage/
+playwright-report/
+test-results/
+package-lock.json
