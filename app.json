@@ -3,19 +3,40 @@
     "name": "Repartee",
     "slug": "repartee",
     "version": "0.1.0",
+    "icon": "./assets/branding/icon.png",
     "scheme": "repartee",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "platforms": ["ios", "web"],
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "app.repartee.mobile"
+      "bundleIdentifier": "app.repartee.mobile",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Use the microphone when you choose to speak during agent setup or practice. Repartee processes the audio on this iPhone.",
+        "NSSpeechRecognitionUsageDescription": "Turn speech from agent setup and practice into text on this iPhone."
+      }
     },
     "web": {
       "output": "single",
       "name": "Repartee"
     },
-    "plugins": ["expo-router", "expo-dev-client"],
+    "plugins": [
+      "expo-router",
+      "expo-dev-client",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F4F7FD",
+          "image": "./assets/branding/launch-light.png",
+          "imageWidth": 104,
+          "dark": {
+            "backgroundColor": "#121A23",
+            "image": "./assets/branding/launch-dark.png"
+          }
+        }
+      ]
+    ],
     "experiments": {
       "typedRoutes": true
     }

@@ -1,6 +1,6 @@
 # Creation examples and walkthrough
 
-Phase 2 specification, 8 November 2026. These are authored examples and a desk review of the proposed flow, not real user research, live model outputs, or passing app tests. They define what to implement and evaluate. Field shapes and origin rules are in [creation contract](creation-contract.md); screens are in [design](design.md).
+Phase 2 specification, 8 November 2026. The authored examples define what to implement and evaluate. The [simulator replay](#simulator-replay) records what passed with scripted replies. See [creation contract](creation-contract.md) for field shapes and origin rules and [design](design.md) for the screens.
 
 ## C01 — A clear goal goes straight to review
 
@@ -147,7 +147,7 @@ If the user accepts, show that objective as an accepted suggestion, with Build a
 | No endpoint configured | Save the opening goal locally, open the single connection form when AI is needed, and return to the same draft after setup. Cancelling connection setup keeps the draft. |
 | Microphone denied or local recognition unsupported | Offer typed setup and keep notes/brief editing available. Explain that practice requires supported speech. |
 | Network/key/model error | Keep current fields, offer connection settings or explicit retry, and never substitute another endpoint. |
-| Invalid model JSON | Keep the last valid draft, permit one repair attempt, then show retry/edit options. Never render raw JSON as the brief. |
+| Invalid model JSON | Keep the last valid draft and offer an explicit retry or manual refinement. Display only a validated brief. |
 | User edits during generation | Discard the stale result; preserve the edit and explain if another generation is needed. |
 | Save draft with transcripts off, then restart | Restore the opening goal/current fields/unanswered question; explain that the full setup dialogue was not saved. |
 | Repeated Create taps | Return the same saved agent; no duplicated agent or initial notes revision. |
@@ -197,4 +197,25 @@ The route walkthrough uses the screen letters in [design](design.md):
 | C11 | G → session setup → conversation → recap → G | Same purpose supports Build, Refresh, and Prepare. |
 | C12 | G → edit draft → E/D → G | Preview exposes permanent change and memory consequence. |
 
-The examples cover the Phase 02 scenario set and recovery flows at specification level. Actual model fidelity, speaking usability, permission behavior, screen-reader operation, and whether users find their briefs useful remain untested. Implement these as a small set of meaningful fixtures and flows in Phases 06–07, then review live behavior in Phases 13–14. Do not turn the examples into user quizzes or ability scores.
+Phase 13 and the pilot evaluate live model fidelity, physical-device speaking, and whether users find their briefs useful. See the [acceptance evidence](acceptance.md) for the separate permission, accessibility, and recovery checks.
+
+## Simulator replay
+
+An iPhone 17 Pro simulator on iOS 26.4 ran the native creation, review, activation, practice, recap, and edit screens. A loopback endpoint supplied authored replies. Synthetic speech events exercised capture, playback delivery, and correction. The replay verified app behavior with those inputs. Live model quality remains in **13.03**.
+
+| Case | Verified result |
+| --- | --- |
+| C01 | One draft request went straight to review. The exact accepted brief appeared in the compiled prompt. |
+| C02 | Review blocked the missing objective, then one answered question produced a West African empires brief. |
+| C03 | Review kept the broad distributed-systems area and replication as the first focus. Consistency and failure handling appeared as suggested scope. |
+| C04 | Review blocked an unselected choice. Selecting Biology and tapping Create twice saved one agent for that goal. An earlier fixture exercised the Economics choice. |
+| C05 | Review displayed the self-described starting point and Refresh as the default. The first setup selected Refresh with no prior session or enabled reminder. |
+| C06 | Review showed the debate scenario and marked the counterpart role as suggested. A Prepare fixture received the finalized request for help, played a plain explanation, and returned to the debate. |
+| C07 | A reply citing notes as a stated objective was rejected. The accepted brief showed the notes separately and kept their raw text outside privileged instructions. |
+| C08 | The partial caption stayed out of the goal field. Correcting the recognized goal closed the held request, and only the corrected brief reached review and activation. |
+| C09 | The setup request asked the guide to offer a modest objective when the user was unsure. The fixture returned one editable suggestion, visibly labeled before activation. |
+| C10 | Malformed JSON preserved the last valid draft. Closing connection setup with no endpoint preserved the saved goal and notes and made zero requests. Earlier simulator checks cover a missing key, a provider error, denial, an SQLite write failure, and transcript-off resumption. |
+| C11 | Build saved a recap, Refresh used its next focus and bounded summary, and a Prepare scenario survived as session context. The agent’s accepted purpose stayed the same. All three sessions saved zero raw turns. |
+| C12 | A name and style revision retained memory. Memory reset kept earlier history. A changed purpose offered a new agent by default. Explicit repurpose kept the old sessions under their original purpose. |
+
+See the [simulator verification record](development.md#verification-evidence) for transport, data retention, and lifecycle details.

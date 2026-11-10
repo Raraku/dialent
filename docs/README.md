@@ -18,8 +18,12 @@ Phase 1 decisions and the Phase 2 product specification are complete. The baseli
 | [Decisions](decisions.md) | Confirmed requirements, selected defaults, and remaining gates. |
 | [Phase 1 decisions](phase-1-decisions.md) | Cost/storage choices, BYOK and account research, sources, and feasibility gates. |
 | [UI components](components.md) | Shared controls, agent/conversation components, preview interactions, and verification. |
+| [Voice Lab](voice-lab.md) | Native playback, interruption, and on-device recognition experiment. |
 | [Development guide](development.md) | Current scaffold, local commands, verified checks, and pending device gate. |
+| [Troubleshooting](troubleshooting.md) | Recovery for connection, drafting, practice, local storage, and voice failures. |
+| [Private iOS pilot](pilot.md) | Tester description, privacy and deletion copy, and distribution prerequisites. |
 | [MVP implementation plan](mvp-plan.md) | Ordered implementation checklist, dependencies, completion gates, and release milestones. |
+| [MVP acceptance evidence](acceptance.md) | Implementation and verification mapped to the feature and agent-creation criteria. |
 
 ## How to read the specification
 

@@ -1,7 +1,17 @@
 import {
   agentIdSchema,
+  agentBriefSchema,
+  agentSchema,
+  draftIdSchema,
   draftSummarySchema,
   sessionIdSchema,
+  sessionSchema,
+  practiceTurnSchema,
+  recapSchema,
+  modelIdSchema,
+  maxMemoryPreferences,
+  memoryPreferenceTextLimit,
+  memoryPreferenceSchema,
   type Agent,
   type AgentBrief,
   type AgentId,
@@ -10,61 +20,716 @@ import {
   type Result,
   type Session,
   type SessionId,
+  type DraftId,
+  type PracticeConnection,
+  type PracticeTurn,
+  type Recap,
+  type RecapStatus,
+  type MemoryPreference,
+  type MemoryPreferenceId,
 } from '@/domain/contracts';
+import { agentMemory, agentPreferences, canRememberPreference } from '@/domain/continuity';
+import { matchesEditDraft, type AgentEditDraft, type EditDraftVersion } from '@/domain/agent-edit';
+import {
+  changedFieldOrigins,
+  revisedFieldOrigins,
+  type BriefConfiguration,
+  type FieldOrigins,
+} from '@/domain/brief-revision';
 import { fixtureAgents, fixtureDrafts, fixtureSessions } from '@/fixtures/data';
-import { changesPurpose, revisePreviewAgent } from './edits';
+import {
+  acceptedFieldOrigins,
+  draftDetailsSchema,
+  type DraftDetails,
+} from '@/domain/draft-guidance';
+import { reviewedDraftBrief } from '@/domain/reviewed-draft';
+import { draftExpiryCutoff } from '@/domain/draft-expiry';
+import {
+  draftMessageSchema,
+  maxDraftTranscriptMessages,
+  type DraftMessage,
+} from '@/domain/draft-transcript';
+import { previewHistory, type HistoryPage, type HistoryQuery } from '@/domain/history';
+import {
+  revisitAt,
+  revisitDue,
+  revisitPreferencesSchema,
+  type RevisitPreferences,
+  type RevisitSchedule,
+} from '@/domain/revisit';
+import { practiceInstructions, type PracticeContext } from '@/services/practice/context';
+import { practiceLimitReached } from '@/services/practice/limits';
+import { foregroundBusyMessage, foregroundInUse } from '@/services/foreground';
+import {
+  inferenceActivityLimit,
+  inferenceActivitySchema,
+  type InferenceActivity,
+} from '@/services/inference/activity';
+import { recapWithoutTranscript } from '@/services/recaps/generate';
+import { changesPurpose, describeBriefChanges, reviseAgent } from './edits';
 
-export type PreviewDraft = DraftSummary & { notes: string };
+export type PreviewDraft = DraftSummary & {
+  notes: string;
+  details?: DraftDetails;
+  transcript?: readonly DraftMessage[];
+};
 export type PreviewSnapshot = {
   agents: Agent[];
   sessions: Session[];
   drafts: PreviewDraft[];
+  agentEdits: Partial<Record<AgentId, AgentEditDraft>>;
+  inferenceActivity: InferenceActivity[];
   activeSession: Session | null;
   transcriptDefault: boolean;
+  resetPending: boolean;
   briefRevisions: Record<string, AgentBrief>;
+  reminders: Partial<Record<AgentId, string>>;
+  revisitSchedules: Partial<Record<AgentId, RevisitSchedule>>;
+  activeSince: number | null;
 };
 export type BriefEditMode = 'update' | 'new_agent' | 'repurpose';
+export const emptySnapshot = (): PreviewSnapshot => ({
+  agents: [],
+  sessions: [],
+  drafts: [],
+  agentEdits: {},
+  inferenceActivity: [],
+  activeSession: null,
+  transcriptDefault: false,
+  resetPending: false,
+  reminders: {},
+  revisitSchedules: {},
+  activeSince: null,
+  briefRevisions: {},
+});
+
+const previewSnapshot = (): PreviewSnapshot => ({
+  ...emptySnapshot(),
+  agents: [...fixtureAgents],
+  sessions: [...fixtureSessions],
+  drafts: fixtureDrafts.map((draft) => ({ ...draft, notes: '' })),
+  briefRevisions: Object.fromEntries(
+    fixtureAgents.map((agent) => [`${agent.id}:${agent.revision}`, agent.brief]),
+  ),
+});
+
+export type StorePersistence = {
+  nextId: number;
+  activatedAgent(draftId: string, revision: number): AgentId | undefined;
+  briefConfiguration(agentId: AgentId, revision: number): BriefConfiguration | null;
+  practiceContext(id: SessionId): PracticeContext | null;
+  practiceHistory(query: HistoryQuery): HistoryPage;
+  practiceTurns(id: SessionId): PracticeTurn[];
+  save(
+    previous: PreviewSnapshot,
+    next: PreviewSnapshot,
+    nextId: number,
+    changes?: PracticeWrite,
+  ): void;
+};
+
+type Activation = {
+  draftId: DraftId;
+  revision: number;
+  agentId: AgentId;
+};
+type RevisionWrite = { agentId: AgentId; fieldOrigins: FieldOrigins; draftingModel: string | null };
+type PracticeWrite = {
+  activation?: Activation;
+  revision?: RevisionWrite;
+  turn?: { id: SessionId; turn: PracticeTurn };
+  purgeTranscript?: SessionId;
+  removeSession?: { id: SessionId; agentId: AgentId };
+  activity?: InferenceActivity;
+  startNotesRevision?: number;
+};
+type Removal = { stopped: SessionId | null; clearedSources: SessionId[] };
+
+export class NotesRevisionConflict extends Error {}
+
+const notesChanged = {
+  ok: false,
+  error: {
+    code: 'revision_conflict',
+    message: 'These notes changed. Reopen this screen to review the saved version.',
+  },
+} as const;
+const storageError = {
+  ok: false,
+  error: { code: 'storage_unavailable', message: 'Could not save on this device. Try again.' },
+} as const;
+const unavailableBrief = {
+  ok: false,
+  error: { code: 'source_lost', message: 'This agent’s saved instructions could not be verified.' },
+} as const;
+
 export function createPreviewStore() {
-  const initial = (): PreviewSnapshot => ({
-    agents: [...fixtureAgents],
-    sessions: [...fixtureSessions],
-    drafts: fixtureDrafts.map((draft) => ({ ...draft, notes: '' })),
-    activeSession: null,
-    transcriptDefault: false,
-    briefRevisions: Object.fromEntries(
-      fixtureAgents.map((agent) => [`${agent.id}:${agent.revision}`, agent.brief]),
-    ),
-  });
-  let state = initial();
-  let nextId = 0;
+  return createAppStore(previewSnapshot());
+}
+
+function retainedBriefs(snapshot: PreviewSnapshot) {
+  const keys = new Set([
+    ...snapshot.agents.map(({ id, revision }) => `${id}:${revision}`),
+    ...snapshot.sessions.map(({ agent_id, brief_revision }) => `${agent_id}:${brief_revision}`),
+  ]);
+  const active = snapshot.activeSession;
+  if (active) keys.add(`${active.agent_id}:${active.brief_revision}`);
+  for (const [id, draft] of Object.entries(snapshot.agentEdits))
+    if (draft) keys.add(`${id}:${draft.baseRevision}`);
+  return Object.fromEntries(
+    Object.entries(snapshot.briefRevisions).filter(([key]) => keys.has(key)),
+  );
+}
+
+export function createAppStore(initial: PreviewSnapshot, persistence?: StorePersistence) {
+  let state = initial;
+  let nextId = persistence?.nextId ?? 0;
+  let lastPracticeSequence = 0;
+  let activityGeneration = 0;
+  let closingBoundary: { id: SessionId; at: number; activeSeconds: number } | undefined;
   const listeners = new Set<() => void>();
-  const commit = (next: PreviewSnapshot) => {
-    state = next;
+  const commit = <T>(next: PreviewSnapshot, value: T, changes?: PracticeWrite): Result<T> => {
+    if (state.resetPending && next.resetPending)
+      return {
+        ok: false,
+        error: {
+          code: 'interaction_busy',
+          message: 'Finish the local reset before using Repartee.',
+        },
+      };
+    const prune =
+      next.briefRevisions !== state.briefRevisions ||
+      next.agentEdits !== state.agentEdits ||
+      changes?.removeSession;
+    const committed = prune ? { ...next, briefRevisions: retainedBriefs(next) } : next;
+    try {
+      persistence?.save(state, committed, nextId, changes);
+    } catch (error) {
+      return error instanceof NotesRevisionConflict ? notesChanged : storageError;
+    }
+    state = committed;
+    if (closingBoundary && (state.activeSession?.id !== closingBoundary.id || !busy()))
+      closingBoundary = undefined;
     listeners.forEach((listener) => listener());
+    return { ok: true, value };
   };
   const busy = (agentId?: AgentId) =>
     state.activeSession !== null &&
     ['created', 'active', 'paused'].includes(state.activeSession.status) &&
     (!agentId || state.activeSession.agent_id === agentId);
+  const elapsed = (session: Session, at = Date.now()) =>
+    session.active_seconds +
+    (state.activeSince === null ? 0 : Math.max(0, Math.floor((at - state.activeSince) / 1000)));
+
+  function closedPracticeState(
+    current: Session,
+    status: 'completed' | 'interrupted',
+    partial = false,
+  ): PreviewSnapshot {
+    const boundary = closingBoundary?.id === current.id ? closingBoundary : undefined;
+    const endedAt = boundary?.at ?? Date.now();
+    const session: Session = {
+      ...current,
+      active_seconds: boundary?.activeSeconds ?? elapsed(current, endedAt),
+      status,
+      ...(current.connection ? { ended_at: new Date(endedAt).toISOString() } : {}),
+      ...(current.connection
+        ? {
+            paused_at: null,
+            source_partial: partial || status === 'interrupted',
+            recap_status: current.finalized_user_turn_count
+              ? current.save_transcript
+                ? 'failed_retryable'
+                : 'unavailable_source_lost'
+              : 'not_applicable',
+          }
+        : {}),
+    };
+    const discussed = status === 'completed' && Boolean(session.finalized_user_turn_count);
+    const schedule = state.revisitSchedules[session.agent_id];
+    return {
+      ...state,
+      activeSince: null,
+      activeSession: session,
+      sessions: [session, ...state.sessions],
+      agents: discussed
+        ? state.agents.map((item) =>
+            item.id === session.agent_id
+              ? { ...item, last_discussed_at: new Date(endedAt).toISOString() }
+              : item,
+          )
+        : state.agents,
+      revisitSchedules:
+        discussed && schedule?.snoozedUntil
+          ? {
+              ...state.revisitSchedules,
+              [session.agent_id]: {
+                ...schedule,
+                snoozedUntil: null,
+                revision: schedule.revision + 1,
+              },
+            }
+          : state.revisitSchedules,
+    };
+  }
+
+  function closeSession(
+    id: SessionId,
+    status: 'completed' | 'interrupted',
+    partial = false,
+  ): Result<void> {
+    const current = state.activeSession;
+    if (!current || current.id !== id || !busy()) return { ok: true, value: undefined };
+    if (closingBoundary?.id !== id) {
+      const at = Date.now();
+      closingBoundary = { id, at, activeSeconds: elapsed(current, at) };
+    }
+    return commit(closedPracticeState(current, status, partial), undefined);
+  }
+
+  function closeAffectedPractice(agentId: AgentId) {
+    const active = busy(agentId) ? state.activeSession : null;
+    return {
+      active,
+      next: active ? closedPracticeState(active, 'interrupted') : state,
+    };
+  }
+
+  function replaceSavedSession(snapshot: PreviewSnapshot, updated: Session): PreviewSnapshot {
+    return {
+      ...snapshot,
+      sessions: snapshot.sessions.map((item) => (item.id === updated.id ? updated : item)),
+      activeSession: snapshot.activeSession?.id === updated.id ? updated : snapshot.activeSession,
+    };
+  }
+
+  function clearAgentPreferences(snapshot: PreviewSnapshot, id: AgentId): PreviewSnapshot {
+    if (
+      !snapshot.sessions.some(
+        (session) => session.agent_id === id && session.saved_preferences?.length,
+      )
+    )
+      return snapshot;
+    const sessions = snapshot.sessions.map((session) => {
+      if (session.agent_id !== id || !session.saved_preferences?.length) return session;
+      const updated = { ...session };
+      delete updated.saved_preferences;
+      return updated;
+    });
+    return {
+      ...snapshot,
+      sessions,
+      activeSession:
+        sessions.find((session) => session.id === snapshot.activeSession?.id) ??
+        snapshot.activeSession,
+    };
+  }
+
+  const changedEdit = {
+    ok: false,
+    error: {
+      code: 'revision_conflict',
+      message: 'This edit draft changed. Reopen it and review the latest version.',
+    },
+  } as const;
+
+  function withoutEdit(id: AgentId) {
+    const edits = { ...state.agentEdits };
+    delete edits[id];
+    return edits;
+  }
+
+  function applyBriefEdit(
+    id: AgentId,
+    expectedRevision: number,
+    brief: AgentBrief,
+    mode: BriefEditMode,
+    saved?: AgentEditDraft,
+  ): Result<Agent> {
+    const current = state.agents.find((agent) => agent.id === id && !agent.archived);
+    if (!current)
+      return {
+        ok: false,
+        error: { code: 'not_found', message: 'This active agent is no longer available.' },
+      };
+    if (busy())
+      return {
+        ok: false,
+        error: {
+          code: 'interaction_busy',
+          message: 'End the current conversation before applying agent changes.',
+        },
+      };
+    const result = reviseAgent(current, expectedRevision, brief);
+    if (!result.ok) return result;
+    let base: BriefConfiguration | null = null;
+    if (persistence) {
+      try {
+        base = persistence.briefConfiguration(id, expectedRevision);
+        if (!base) return unavailableBrief;
+      } catch {
+        return storageError;
+      }
+    }
+    const material = changesPurpose(current.brief, result.value.brief);
+    if (material && mode === 'update')
+      return {
+        ok: false,
+        error: {
+          code: 'invalid_input',
+          message: 'Choose a new agent or explicitly repurpose this one.',
+        },
+      };
+    const agent =
+      mode === 'new_agent'
+        ? {
+            ...result.value,
+            id: agentIdSchema.parse(`agent-preview-${++nextId}`),
+            revision: 1,
+            memory_epoch: 0,
+            last_discussed_at: null,
+            notes: '',
+            notes_revision: 1,
+            archived: false,
+          }
+        : result.value;
+    const next =
+      mode !== 'new_agent' && agent.memory_epoch !== current.memory_epoch
+        ? clearAgentPreferences(state, id)
+        : state;
+    return commit(
+      {
+        ...next,
+        agentEdits: saved ? withoutEdit(id) : state.agentEdits,
+        briefRevisions: { ...state.briefRevisions, [`${agent.id}:${agent.revision}`]: agent.brief },
+        agents:
+          mode === 'new_agent'
+            ? [...state.agents, agent]
+            : state.agents.map((item) => (item.id === id ? agent : item)),
+      },
+      agent,
+      base
+        ? {
+            revision: {
+              agentId: agent.id,
+              draftingModel: saved?.draftingModel ?? null,
+              fieldOrigins: revisedFieldOrigins(
+                current.brief,
+                agent.brief,
+                base.fieldOrigins,
+                saved?.fieldOrigins,
+              ),
+            },
+          }
+        : undefined,
+    );
+  }
+
+  function expirePracticeSession(partial = false): Result<boolean> {
+    const session = state.activeSession;
+    if (!session?.connection || !busy()) return { ok: true, value: false };
+    const boundary = closingBoundary?.id === session.id ? closingBoundary : undefined;
+    const now = boundary?.at ?? Date.now();
+    const limit = practiceLimitReached(
+      session,
+      boundary?.activeSeconds ?? elapsed(session, now),
+      now,
+    );
+    if (!limit) return { ok: true, value: false };
+    const result = closeSession(
+      session.id,
+      limit === 'paused' ? 'interrupted' : 'completed',
+      partial,
+    );
+    return result.ok ? { ok: true, value: true } : result;
+  }
+
+  const expiredPause = {
+    ok: false,
+    error: { code: 'source_lost', message: 'This session expired while it was paused.' },
+  } as const;
+
+  function setPracticePaused(id: SessionId, paused: boolean): Result<void> {
+    const session = state.activeSession;
+    if (
+      !session ||
+      session.id !== id ||
+      !busy() ||
+      closingBoundary?.id === id ||
+      (session.status === 'paused') === paused
+    )
+      return { ok: true, value: undefined };
+    return commit(
+      {
+        ...state,
+        activeSince: paused ? null : Date.now(),
+        activeSession: {
+          ...session,
+          active_seconds: elapsed(session),
+          status: paused ? 'paused' : 'active',
+          ...(session.connection ? { paused_at: paused ? new Date().toISOString() : null } : {}),
+        },
+      },
+      undefined,
+    );
+  }
+
   return {
+    localStorage: Boolean(persistence),
     getSnapshot: () => state,
+    captureInferenceActivity() {
+      const generation = activityGeneration;
+      return (activity: InferenceActivity) => {
+        if (!persistence || generation !== activityGeneration || state.resetPending) return;
+        const parsed = inferenceActivitySchema.safeParse(activity);
+        if (!parsed.success) return;
+        commit(
+          {
+            ...state,
+            inferenceActivity: [parsed.data, ...state.inferenceActivity].slice(
+              0,
+              inferenceActivityLimit,
+            ),
+          },
+          undefined,
+          { activity: parsed.data },
+        );
+      };
+    },
+    clearInferenceActivity(): Result<void> {
+      const result = commit({ ...state, inferenceActivity: [] }, undefined);
+      if (result.ok) activityGeneration++;
+      return result;
+    },
     briefForSession: (session: Session) =>
       state.briefRevisions[`${session.agent_id}:${session.brief_revision}`] ?? null,
+    practiceHistory(query: HistoryQuery): Result<HistoryPage> {
+      try {
+        return {
+          ok: true,
+          value: persistence
+            ? persistence.practiceHistory(query)
+            : previewHistory(state.sessions, query),
+        };
+      } catch {
+        return {
+          ok: false,
+          error: { code: 'storage_unavailable', message: 'Could not read saved conversations.' },
+        };
+      }
+    },
+    briefConfiguration(id: AgentId, revision: number): Result<BriefConfiguration> {
+      try {
+        const configuration = persistence?.briefConfiguration(id, revision);
+        return configuration ? { ok: true, value: configuration } : unavailableBrief;
+      } catch {
+        return storageError;
+      }
+    },
+    practiceContext(id: SessionId): Result<PracticeContext> {
+      try {
+        const context = persistence?.practiceContext(id);
+        if (context) {
+          const session = state.activeSession?.id === id ? state.activeSession : null;
+          const agent = state.agents.find((item) => item.id === session?.agent_id);
+          if (
+            session &&
+            agent?.memory_epoch === session.memory_epoch &&
+            agent.revision === session.brief_revision &&
+            busy(agent.id)
+          ) {
+            if (session.memory_sources?.length)
+              context.memory = agentMemory(agent, state.sessions, session.memory_sources);
+            if (session.memory_preference_ids?.length)
+              context.preferences = agentPreferences(
+                agent,
+                state.sessions,
+                session.memory_preference_ids,
+              );
+          }
+          return { ok: true, value: context };
+        }
+        return {
+          ok: false,
+          error: {
+            code: 'source_lost',
+            message: 'This session’s saved agent context is unavailable.',
+          },
+        };
+      } catch {
+        return storageError;
+      }
+    },
+    retainedPracticeTurns(id: SessionId): Result<PracticeTurn[]> {
+      try {
+        return { ok: true, value: persistence?.practiceTurns(id) ?? [] };
+      } catch {
+        return storageError;
+      }
+    },
+    deleteTranscript(id: SessionId): Result<Removal> {
+      const session = state.sessions.find((item) => item.id === id);
+      if (!session?.connection || !session.save_transcript)
+        return {
+          ok: false,
+          error: { code: 'source_lost', message: 'This transcript is no longer available.' },
+        };
+      let recap = session.recap;
+      try {
+        if (recap) recap = recapWithoutTranscript(recap, persistence?.practiceTurns(id) ?? []);
+      } catch {
+        return storageError;
+      }
+      const { next, active } = closeAffectedPractice(session.agent_id);
+      const updated: Session = {
+        ...session,
+        save_transcript: false,
+        transcript_deleted: true,
+        source_revision: (session.source_revision ?? 0) + 1,
+        recap,
+        recap_status: recap ? 'ready' : 'unavailable_source_lost',
+        ...(recap ? { recap_version: (session.recap_version ?? 1) + 1 } : {}),
+      };
+      return commit(
+        {
+          ...next,
+          activeSession: next.activeSession?.id === id ? updated : next.activeSession,
+          sessions: next.sessions.map((item) => (item.id === id ? updated : item)),
+        },
+        { stopped: active?.id ?? null, clearedSources: [id] },
+        { purgeTranscript: id },
+      );
+    },
+    deleteSession(id: SessionId): Result<Removal> {
+      const session =
+        state.sessions.find((item) => item.id === id) ??
+        (state.activeSession?.id === id ? state.activeSession : null);
+      if (!session?.connection)
+        return {
+          ok: false,
+          error: { code: 'not_found', message: 'This session is no longer available.' },
+        };
+      const { next, active } = closeAffectedPractice(session.agent_id);
+      const sessions = next.sessions.filter((item) => item.id !== id);
+      const lastRevisit = next.sessions.find(
+        (item) =>
+          item.agent_id === session.agent_id &&
+          item.status === 'completed' &&
+          item.finalized_user_turn_count,
+      );
+      const updateAnchor = lastRevisit?.id === id;
+      const previous = updateAnchor
+        ? sessions.find(
+            (item) =>
+              item.agent_id === session.agent_id &&
+              item.status === 'completed' &&
+              item.finalized_user_turn_count,
+          )
+        : null;
+      const anchor = previous
+        ? (previous.ended_at ??
+          new Date(Date.parse(previous.started_at) + previous.active_seconds * 1000).toISOString())
+        : null;
+      const agents = updateAnchor
+        ? next.agents.map((agent) =>
+            agent.id === session.agent_id ? { ...agent, last_discussed_at: anchor } : agent,
+          )
+        : next.agents;
+      const schedule = next.revisitSchedules[session.agent_id];
+      return commit(
+        {
+          ...next,
+          activeSession: next.activeSession?.id === id ? null : next.activeSession,
+          agents,
+          sessions,
+          revisitSchedules:
+            updateAnchor && schedule
+              ? {
+                  ...next.revisitSchedules,
+                  [session.agent_id]: {
+                    ...schedule,
+                    snoozedUntil: null,
+                    revision: schedule.revision + 1,
+                  },
+                }
+              : next.revisitSchedules,
+        },
+        { stopped: active?.id ?? null, clearedSources: [id] },
+        { removeSession: { id, agentId: session.agent_id } },
+      );
+    },
+    deleteAgent(id: AgentId): Result<Removal> {
+      if (!state.agents.some((agent) => agent.id === id))
+        return {
+          ok: false,
+          error: { code: 'not_found', message: 'This agent is no longer available.' },
+        };
+      const agents = state.agents.filter((agent) => agent.id !== id);
+      const sessions = state.sessions.filter((session) => session.agent_id !== id);
+      const stopped = state.activeSession?.agent_id === id ? state.activeSession.id : null;
+      const revisitSchedules = { ...state.revisitSchedules };
+      delete revisitSchedules[id];
+      return commit(
+        {
+          ...state,
+          agents,
+          sessions,
+          revisitSchedules,
+          agentEdits: withoutEdit(id),
+          ...(stopped ? { activeSession: null, activeSince: null } : {}),
+        },
+        {
+          stopped,
+          clearedSources: state.sessions
+            .filter((session) => session.agent_id === id)
+            .map((session) => session.id),
+        },
+      );
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
       };
     },
-    saveGoal(goal: string, notes = '', draftId?: string): Result<PreviewDraft> {
+    expireDrafts(now = new Date()): Result<void> {
+      if (!persistence || state.resetPending) return { ok: true, value: undefined };
+      const cutoff = draftExpiryCutoff(now);
+      const drafts = state.drafts.filter((draft) => draft.updated_at >= cutoff);
+      const edits = Object.entries(state.agentEdits);
+      const currentEdits = edits.filter(([, edit]) => edit && edit.updatedAt >= cutoff);
+      if (drafts.length === state.drafts.length && currentEdits.length === edits.length)
+        return { ok: true, value: undefined };
+      return commit({ ...state, drafts, agentEdits: Object.fromEntries(currentEdits) }, undefined);
+    },
+    saveGoal(
+      goal: string,
+      notes = '',
+      draftId?: string,
+      details?: DraftDetails,
+      expectedRevision?: number,
+      options?: { saveTranscript?: boolean; message?: DraftMessage; reserveReply?: boolean },
+    ): Result<PreviewDraft> {
       const previous = state.drafts.find((draft) => draft.id === draftId);
+      if (
+        draftId &&
+        (!previous || (expectedRevision !== undefined && previous.revision !== expectedRevision))
+      )
+        return {
+          ok: false,
+          error: {
+            code: 'revision_conflict',
+            message: 'This draft changed. Reopen it from Agents.',
+          },
+        };
       const parsed = draftSummarySchema.safeParse({
         id: previous?.id ?? `draft-preview-${++nextId}`,
         revision: (previous?.revision ?? 0) + 1,
         opening_goal: goal,
         updated_at: new Date().toISOString(),
       });
-      if (!parsed.success || notes.length > 20_000)
+      const validatedDetails = draftDetailsSchema.optional().safeParse(details);
+      if (!parsed.success || notes.length > 20_000 || !validatedDetails.success)
         return {
           ok: false,
           error: {
@@ -72,9 +737,238 @@ export function createPreviewStore() {
             message: 'Add a goal and keep notes within 20,000 characters.',
           },
         };
-      const draft = { ...parsed.data, notes };
-      commit({ ...state, drafts: [...state.drafts.filter((item) => item.id !== draft.id), draft] });
-      return { ok: true, value: draft };
+      let transcript = previous ? previous.transcript : options?.saveTranscript ? [] : undefined;
+      if (transcript && options?.message) {
+        const message = draftMessageSchema.safeParse(options.message);
+        if (!message.success)
+          return {
+            ok: false,
+            error: { code: 'invalid_input', message: 'Shorten your setup message before sending.' },
+          };
+        const last =
+          message.data.kind === 'goal'
+            ? transcript.findLast((item) => item.kind === 'goal')
+            : transcript.at(-1);
+        if (last?.kind !== message.data.kind || last.text !== message.data.text)
+          transcript = [...transcript, message.data];
+        if (transcript.length + Number(Boolean(options.reserveReply)) > maxDraftTranscriptMessages)
+          return {
+            ok: false,
+            error: {
+              code: 'invalid_input',
+              message: 'This setup transcript is full. Continue by editing the brief manually.',
+            },
+          };
+      }
+      const draft = {
+        ...parsed.data,
+        notes,
+        ...(validatedDetails.data ? { details: validatedDetails.data } : {}),
+        ...(transcript ? { transcript } : {}),
+      };
+      return commit(
+        { ...state, drafts: [...state.drafts.filter((item) => item.id !== draft.id), draft] },
+        draft,
+      );
+    },
+    publishDraft(draftId: string, expectedRevision: number): Result<Agent> {
+      const draft = state.drafts.find((item) => item.id === draftId);
+      if (!draft && persistence) {
+        try {
+          const agentId = persistence.activatedAgent(draftId, expectedRevision);
+          const agent = state.agents.find(({ id }) => id === agentId);
+          if (agent) return { ok: true, value: agent };
+        } catch {
+          return storageError;
+        }
+      }
+      if (!draft || draft.revision !== expectedRevision)
+        return {
+          ok: false,
+          error: {
+            code: 'revision_conflict',
+            message: 'This draft changed. Refine and review it again.',
+          },
+        };
+      const brief = reviewedDraftBrief(draft.opening_goal, draft.details);
+      if (!brief || !draft.details)
+        return {
+          ok: false,
+          error: {
+            code: 'invalid_input',
+            message: 'Add a knowledge area and a purpose before creating the agent.',
+          },
+        };
+      const agent = agentSchema.parse({
+        id: `agent-preview-${++nextId}`,
+        revision: 1,
+        brief,
+        notes: draft.notes,
+        notes_revision: 1,
+        archived: false,
+        memory_epoch: 0,
+        last_discussed_at: null,
+      });
+      return commit(
+        {
+          ...state,
+          agents: [...state.agents, agent],
+          drafts: state.drafts.filter((item) => item.id !== draft.id),
+          briefRevisions: { ...state.briefRevisions, [`${agent.id}:1`]: agent.brief },
+        },
+        agent,
+        {
+          activation: {
+            draftId: draft.id,
+            revision: draft.revision,
+            agentId: agent.id,
+          },
+          revision: {
+            agentId: agent.id,
+            fieldOrigins: acceptedFieldOrigins(brief, draft.details),
+            draftingModel: draft.details.guidance ? (draft.details.draftingModel ?? null) : null,
+          },
+        },
+      );
+    },
+    discardDraft(draftId: string, expectedRevision: number): Result<void> {
+      const draft = state.drafts.find((item) => item.id === draftId);
+      if (!draft || draft.revision !== expectedRevision)
+        return {
+          ok: false,
+          error: {
+            code: 'revision_conflict',
+            message: 'This draft changed. Reopen it from Agents.',
+          },
+        };
+      return commit(
+        { ...state, drafts: state.drafts.filter((item) => item.id !== draft.id) },
+        undefined,
+      );
+    },
+    setReminder(id: AgentId, date: string | null) {
+      const reminders = { ...state.reminders };
+      if (date) reminders[id] = date;
+      else delete reminders[id];
+      return commit({ ...state, reminders }, undefined);
+    },
+    saveRevisitSchedule(
+      id: AgentId,
+      preferences: RevisitPreferences,
+      expectedRevision: number,
+    ): Result<void> {
+      const agent = state.agents.find((item) => item.id === id && !item.archived);
+      const previous = state.revisitSchedules[id];
+      if (!agent || (previous?.revision ?? 0) !== expectedRevision)
+        return {
+          ok: false,
+          error: {
+            code: 'revision_conflict',
+            message: 'This revisit schedule changed. Review it again.',
+          },
+        };
+      const parsed = revisitPreferencesSchema.safeParse(preferences);
+      if (!parsed.success)
+        return {
+          ok: false,
+          error: {
+            code: 'invalid_input',
+            message: 'Enter a cadence from 1 to 90 days, a 24-hour time, and a valid time zone.',
+          },
+        };
+      const updated = { ...parsed.data, notify: parsed.data.enabled && parsed.data.notify };
+      const sameTiming =
+        previous?.cadenceDays === updated.cadenceDays &&
+        previous.localTime === updated.localTime &&
+        previous.timeZone === updated.timeZone;
+      if (sameTiming && previous.enabled === updated.enabled && previous.notify === updated.notify)
+        return { ok: true, value: undefined };
+      const schedule: RevisitSchedule = {
+        ...updated,
+        enabledAt: previous?.enabled ? previous.enabledAt : new Date().toISOString(),
+        snoozedUntil:
+          sameTiming && previous.enabled && updated.enabled ? previous.snoozedUntil : null,
+        revision: expectedRevision + 1,
+      };
+      return commit(
+        {
+          ...state,
+          revisitSchedules: { ...state.revisitSchedules, [id]: schedule },
+        },
+        undefined,
+      );
+    },
+    snoozeRevisit(id: AgentId, expectedRevision: number): Result<void> {
+      const agent = state.agents.find((item) => item.id === id);
+      const schedule = state.revisitSchedules[id];
+      const now = Date.now();
+      if (!agent || !schedule || schedule.revision !== expectedRevision)
+        return {
+          ok: false,
+          error: {
+            code: 'revision_conflict',
+            message: 'This revisit schedule changed. Review it again.',
+          },
+        };
+      const due = revisitDue(agent, schedule);
+      if (due === null || due > now)
+        return {
+          ok: false,
+          error: { code: 'invalid_input', message: 'This agent is not due for a revisit.' },
+        };
+      const next = revisitAt(now, 1, schedule.localTime, schedule.timeZone);
+      return commit(
+        {
+          ...state,
+          revisitSchedules: {
+            ...state.revisitSchedules,
+            [id]: {
+              ...schedule,
+              snoozedUntil: new Date(next).toISOString(),
+              revision: schedule.revision + 1,
+            },
+          },
+        },
+        undefined,
+      );
+    },
+    setAgentArchived(id: AgentId, archived: boolean): Result<void> {
+      const agent = state.agents.find((item) => item.id === id);
+      if (!agent)
+        return {
+          ok: false,
+          error: { code: 'not_found', message: 'This agent is no longer available.' },
+        };
+      if (agent.archived === archived) return { ok: true, value: undefined };
+      if (busy(id))
+        return {
+          ok: false,
+          error: {
+            code: 'interaction_busy',
+            message: 'End the conversation before archiving this agent.',
+          },
+        };
+      const schedule = state.revisitSchedules[id];
+      return commit(
+        {
+          ...state,
+          agents: state.agents.map((item) => (item.id === id ? { ...item, archived } : item)),
+          revisitSchedules:
+            archived && schedule
+              ? {
+                  ...state.revisitSchedules,
+                  [id]: {
+                    ...schedule,
+                    enabled: false,
+                    notify: false,
+                    snoozedUntil: null,
+                    revision: schedule.revision + 1,
+                  },
+                }
+              : state.revisitSchedules,
+        },
+        undefined,
+      );
     },
     applyBriefEdit(
       id: AgentId,
@@ -82,59 +976,75 @@ export function createPreviewStore() {
       brief: AgentBrief,
       mode: BriefEditMode,
     ): Result<Agent> {
-      const current = state.agents.find((agent) => agent.id === id);
-      if (!current)
+      if (persistence)
         return {
           ok: false,
-          error: { code: 'not_found', message: 'This preview agent is no longer available.' },
+          error: { code: 'source_lost', message: 'Save and review the draft before applying.' },
         };
-      if (busy(id))
-        return {
-          ok: false,
-          error: {
-            code: 'interaction_busy',
-            message: 'End the conversation preview before applying agent changes.',
-          },
-        };
-      const result = revisePreviewAgent(current, expectedRevision, brief);
-      if (!result.ok) return result;
-      const material = changesPurpose(current.brief, result.value.brief);
-      if (material && mode === 'update')
-        return {
-          ok: false,
-          error: {
-            code: 'invalid_input',
-            message: 'Choose a new agent or explicitly repurpose this one.',
-          },
-        };
-      const agent =
-        mode === 'new_agent'
-          ? {
-              ...result.value,
-              id: agentIdSchema.parse(`agent-preview-${++nextId}`),
-              revision: 1,
-              memory_epoch: 0,
-              last_discussed_at: null,
-              notes: '',
-            }
-          : result.value;
-      commit({
-        ...state,
-        briefRevisions: { ...state.briefRevisions, [`${agent.id}:${agent.revision}`]: agent.brief },
-        agents:
-          mode === 'new_agent'
-            ? [...state.agents, agent]
-            : state.agents.map((item) => (item.id === id ? agent : item)),
-      });
-      return { ok: true, value: agent };
+      return applyBriefEdit(id, expectedRevision, brief, mode);
     },
-    saveNotes(id: AgentId, notes: string): Result<void> {
+    saveAgentEdit(
+      id: AgentId,
+      baseRevision: number,
+      brief: AgentBrief,
+      expected: EditDraftVersion | null,
+      modelId?: string,
+    ): Result<AgentEditDraft> {
+      const current = state.agents.find((agent) => agent.id === id && !agent.archived);
+      const previous = state.agentEdits[id];
+      if (
+        !current ||
+        current.revision !== baseRevision ||
+        (expected ? !matchesEditDraft(previous, expected) : Boolean(previous)) ||
+        (previous && previous.baseRevision !== baseRevision)
+      )
+        return changedEdit;
+      const parsed = agentBriefSchema.safeParse(brief);
+      const model = modelIdSchema.optional().safeParse(modelId);
+      if (
+        !parsed.success ||
+        !model.success ||
+        !describeBriefChanges(current.brief, parsed.data).length
+      )
+        return {
+          ok: false,
+          error: { code: 'invalid_input', message: 'Save a valid brief with at least one change.' },
+        };
+      if (previous && !describeBriefChanges(previous.brief, parsed.data).length)
+        return { ok: true, value: previous };
+      const draftingModel = model.data ?? previous?.draftingModel;
+      const draft: AgentEditDraft = {
+        id: previous?.id ?? draftIdSchema.parse(`edit-${++nextId}`),
+        baseRevision,
+        revision: (previous?.revision ?? 0) + 1,
+        brief: parsed.data,
+        updatedAt: new Date().toISOString(),
+        fieldOrigins: changedFieldOrigins(
+          current.brief,
+          parsed.data,
+          previous,
+          model.data ? 'suggested' : 'user_edit',
+        ),
+        ...(draftingModel ? { draftingModel } : {}),
+      };
+      return commit({ ...state, agentEdits: { ...state.agentEdits, [id]: draft } }, draft);
+    },
+    publishAgentEdit(id: AgentId, expected: EditDraftVersion, mode: BriefEditMode): Result<Agent> {
+      const draft = state.agentEdits[id];
+      if (!matchesEditDraft(draft, expected)) return changedEdit;
+      return applyBriefEdit(id, draft.baseRevision, draft.brief, mode, draft);
+    },
+    discardAgentEdit(id: AgentId, expected: EditDraftVersion): Result<void> {
+      if (!matchesEditDraft(state.agentEdits[id], expected)) return changedEdit;
+      return commit({ ...state, agentEdits: withoutEdit(id) }, undefined);
+    },
+    saveNotes(id: AgentId, notes: string, expectedRevision?: number): Result<void> {
       if (busy(id))
         return {
           ok: false,
           error: {
             code: 'interaction_busy',
-            message: 'End the conversation preview before changing its reference notes.',
+            message: 'End the conversation before changing its reference notes.',
           },
         };
       if (notes.length > 20_000)
@@ -142,19 +1052,117 @@ export function createPreviewStore() {
           ok: false,
           error: { code: 'invalid_input', message: 'Keep notes within 20,000 characters.' },
         };
-      if (!state.agents.some((agent) => agent.id === id))
+      const current = state.agents.find((agent) => agent.id === id);
+      if (!current)
         return {
           ok: false,
-          error: { code: 'not_found', message: 'This preview agent is no longer available.' },
+          error: { code: 'not_found', message: 'This agent is no longer available.' },
         };
-      commit({
-        ...state,
-        agents: state.agents.map((agent) => (agent.id === id ? { ...agent, notes } : agent)),
+      if (expectedRevision !== undefined && current.notes_revision !== expectedRevision)
+        return notesChanged;
+      if (notes === current.notes) return { ok: true, value: undefined };
+      const updated = { ...current, notes, notes_revision: current.notes_revision + 1 };
+      return commit(
+        {
+          ...state,
+          agents: state.agents.map((agent) => (agent.id === id ? updated : agent)),
+        },
+        undefined,
+      );
+    },
+    rememberPreference(id: SessionId, text: string): Result<MemoryPreference> {
+      const source = state.sessions.find((session) => session.id === id);
+      const agent = state.agents.find((item) => item.id === source?.agent_id);
+      if (!source || !agent || !canRememberPreference(agent, source))
+        return {
+          ok: false,
+          error: {
+            code: 'source_lost',
+            message: 'This conversation is outside the agent’s current memory.',
+          },
+        };
+      const value = text.trim();
+      if (!value || value.length > memoryPreferenceTextLimit)
+        return {
+          ok: false,
+          error: {
+            code: 'invalid_input',
+            message: `Enter a preference up to ${memoryPreferenceTextLimit} characters.`,
+          },
+        };
+      const existing = agentPreferences(agent, state.sessions);
+      const same = existing.find((item) => item.text.toLowerCase() === value.toLowerCase());
+      if (same) {
+        const { id, text, saved_at } = same;
+        return { ok: true, value: { id, text, saved_at } };
+      }
+      if (existing.length >= maxMemoryPreferences)
+        return {
+          ok: false,
+          error: {
+            code: 'invalid_input',
+            message: `This agent has ${maxMemoryPreferences} saved preferences. Remove one from Conversation memory first.`,
+          },
+        };
+      const preference = memoryPreferenceSchema.parse({
+        id: `memory-preference-${++nextId}`,
+        text: value,
+        saved_at: new Date().toISOString(),
       });
-      return { ok: true, value: undefined };
+      return commit(
+        replaceSavedSession(state, {
+          ...source,
+          saved_preferences: [preference, ...(source.saved_preferences ?? [])],
+        }),
+        preference,
+      );
+    },
+    removePreference(id: AgentId, preferenceId: MemoryPreferenceId): Result<SessionId | null> {
+      const agent = state.agents.find((item) => item.id === id);
+      const preference =
+        agent && agentPreferences(agent, state.sessions).find((item) => item.id === preferenceId);
+      const source =
+        preference && state.sessions.find((session) => session.id === preference.source);
+      if (!source?.saved_preferences)
+        return {
+          ok: false,
+          error: { code: 'not_found', message: 'This saved preference is no longer available.' },
+        };
+      const active =
+        busy(id) && state.activeSession?.memory_preference_ids?.includes(preferenceId)
+          ? state.activeSession
+          : null;
+      const next = active ? closedPracticeState(active, 'interrupted') : state;
+      const remaining = source.saved_preferences.filter((item) => item.id !== preferenceId);
+      const updated = { ...source };
+      if (remaining.length) updated.saved_preferences = remaining;
+      else delete updated.saved_preferences;
+      return commit(replaceSavedSession(next, updated), active?.id ?? null);
+    },
+    resetMemory(id: AgentId, expectedEpoch: number): Result<SessionId | null> {
+      const agent = state.agents.find((item) => item.id === id);
+      if (!agent || agent.memory_epoch !== expectedEpoch)
+        return {
+          ok: false,
+          error: {
+            code: 'revision_conflict',
+            message: 'This agent’s memory changed. Review it again.',
+          },
+        };
+      const active = busy(id) ? state.activeSession : null;
+      const next = active ? closedPracticeState(active, 'interrupted') : state;
+      return commit(
+        {
+          ...clearAgentPreferences(next, id),
+          agents: next.agents.map((item) =>
+            item.id === id ? { ...item, memory_epoch: item.memory_epoch + 1 } : item,
+          ),
+        },
+        active?.id ?? null,
+      );
     },
     setTranscriptDefault(value: boolean) {
-      commit({ ...state, transcriptDefault: value });
+      return commit({ ...state, transcriptDefault: value }, undefined);
     },
     beginSession({
       agent,
@@ -162,30 +1170,44 @@ export function createPreviewStore() {
       focus,
       minutes,
       situation,
+      scenarioDetails,
       saveTranscript,
+      connection,
+      useNotes = false,
     }: {
       agent: Agent;
       intention: Intention;
       focus: string;
       minutes: 5 | 10 | 15;
       situation: string;
+      scenarioDetails?: Omit<NonNullable<Session['scenario']>, 'situation'>;
       saveTranscript?: boolean;
+      connection?: PracticeConnection;
+      useNotes?: boolean;
     }): Result<SessionId> {
+      const expiration = expirePracticeSession();
+      if (!expiration.ok) return expiration;
       if (busy())
         return {
           ok: false,
           error: {
             code: 'interaction_busy',
-            message: 'End the current conversation preview before starting another.',
+            message: 'End the current conversation before starting another.',
           },
         };
       const current = state.agents.find((item) => item.id === agent.id);
-      if (!current || current.revision !== agent.revision)
+      if (
+        !current ||
+        current.archived ||
+        current.revision !== agent.revision ||
+        (useNotes && current.notes_revision !== agent.notes_revision) ||
+        current.memory_epoch !== agent.memory_epoch
+      )
         return {
           ok: false,
           error: {
             code: 'revision_conflict',
-            message: 'This agent changed. Open setup again to use its current brief.',
+            message: 'This agent changed. Reopen setup to review its current brief and notes.',
           },
         };
       if (!focus.trim() || (intention === 'prepare' && !situation.trim()))
@@ -193,49 +1215,227 @@ export function createPreviewStore() {
           ok: false,
           error: { code: 'invalid_input', message: 'Add a focus and, for Prepare, a situation.' },
         };
-      const id = sessionIdSchema.parse(`preview-${++nextId}`);
-      commit({
-        ...state,
-        activeSession: {
-          id,
-          agent_id: agent.id,
-          brief_revision: agent.revision,
-          memory_epoch: agent.memory_epoch,
-          intention,
-          focus: focus.trim(),
-          scenario:
-            intention === 'prepare'
-              ? {
-                  situation: situation.trim(),
-                  audience: null,
-                  ai_role: null,
-                  position: null,
-                  event_date: null,
-                }
-              : null,
-          target_minutes: minutes,
-          active_seconds: 0,
-          status: 'active',
-          started_at: new Date().toISOString(),
-          save_transcript: saveTranscript ?? state.transcriptDefault,
-          recap: null,
-        },
+      if (persistence && !connection)
+        return {
+          ok: false,
+          error: {
+            code: 'credential_unavailable',
+            message: 'Save an AI connection before starting practice.',
+          },
+        };
+      if (persistence && foregroundInUse())
+        return {
+          ok: false,
+          error: {
+            code: 'interaction_busy',
+            message: foregroundBusyMessage,
+          },
+        };
+      const id = sessionIdSchema.parse(`${persistence ? 'session' : 'preview'}-${++nextId}`);
+      const savedScenario = current.brief.scenario;
+      const session = sessionSchema.safeParse({
+        id,
+        agent_id: agent.id,
+        brief_revision: agent.revision,
+        memory_epoch: agent.memory_epoch,
+        intention,
+        focus: focus.trim(),
+        scenario:
+          intention === 'prepare'
+            ? {
+                situation: situation.trim(),
+                audience: null,
+                ai_role: null,
+                position: null,
+                event_date: null,
+                ...(savedScenario?.situation === situation.trim() ? savedScenario : null),
+                ...scenarioDetails,
+              }
+            : null,
+        target_minutes: minutes,
+        active_seconds: 0,
+        status: 'active',
+        started_at: new Date().toISOString(),
+        save_transcript: saveTranscript ?? state.transcriptDefault,
+        recap: null,
+        ...(connection
+          ? {
+              connection,
+              use_notes: useNotes,
+              finalized_user_turn_count: 0,
+              paused_at: null,
+              source_revision: 0,
+            }
+          : {}),
       });
-      return { ok: true, value: id };
+      if (!session.success)
+        return {
+          ok: false,
+          error: { code: 'invalid_input', message: 'Check the focus and situation length.' },
+        };
+      if (persistence) {
+        try {
+          const configuration = persistence.briefConfiguration(current.id, current.revision);
+          if (!configuration) return unavailableBrief;
+          const instructions = practiceInstructions(session.data, {
+            compiledPrompt: configuration.compiledPrompt,
+            notes: useNotes ? current.notes : '',
+            memory: agentMemory(current, state.sessions),
+            preferences: agentPreferences(current, state.sessions),
+          });
+          if (!instructions.ok) return instructions;
+          if (instructions.value.memorySources.length)
+            session.data.memory_sources = instructions.value.memorySources;
+          if (instructions.value.preferenceIds.length)
+            session.data.memory_preference_ids = instructions.value.preferenceIds;
+        } catch {
+          return storageError;
+        }
+      }
+      const result = commit(
+        { ...state, activeSince: Date.now(), activeSession: session.data },
+        id,
+        useNotes ? { startNotesRevision: current.notes_revision } : undefined,
+      );
+      if (result.ok) lastPracticeSequence = 0;
+      return result;
     },
-    pauseSession(id: SessionId, paused: boolean) {
-      if (state.activeSession?.id === id && busy())
-        commit({
+    pauseSession(id: SessionId, paused: boolean): Result<void> {
+      if (!paused && state.activeSession?.id === id) {
+        const expiration = expirePracticeSession();
+        if (!expiration.ok) return expiration;
+        if (expiration.value) return expiredPause;
+      }
+      return setPracticePaused(id, paused);
+    },
+    resumePractice(id: SessionId): Result<void> {
+      const session = state.activeSession;
+      if (session?.id !== id || session.status !== 'paused')
+        return {
+          ok: false,
+          error: { code: 'cancelled', message: 'This session is no longer paused.' },
+        };
+      // Leave expiry to the practice runtime so it can release audio and offer available recap turns.
+      if (practiceLimitReached(session, elapsed(session), Date.now())) return expiredPause;
+      if (foregroundInUse())
+        return { ok: false, error: { code: 'interaction_busy', message: foregroundBusyMessage } };
+      return setPracticePaused(id, false);
+    },
+    endSession: (id: SessionId, partial = false) => closeSession(id, 'completed', partial),
+    interruptSession: (id: SessionId) => closeSession(id, 'interrupted', true),
+    interruptPractice(): Result<SessionId | null> {
+      const session = state.activeSession;
+      if (!session || !busy()) return { ok: true, value: null };
+      return commit(closedPracticeState(session, 'interrupted'), session.id);
+    },
+    expirePracticeSession,
+    recordPracticeTurn(id: SessionId, turn: PracticeTurn): Result<void> {
+      const session = state.activeSession;
+      if (
+        !session?.connection ||
+        session.id !== id ||
+        session.status !== 'active' ||
+        closingBoundary?.id === id
+      )
+        return {
+          ok: false,
+          error: { code: 'cancelled', message: 'The session is no longer active.' },
+        };
+      const parsed = practiceTurnSchema.safeParse(turn);
+      if (!parsed.success)
+        return {
+          ok: false,
+          error: { code: 'invalid_input', message: 'The practice turn was invalid.' },
+        };
+      if (turn.sequence !== lastPracticeSequence + 1)
+        return {
+          ok: false,
+          error: {
+            code: 'revision_conflict',
+            message: 'The practice turn arrived out of sequence.',
+          },
+        };
+      const seconds = elapsed(session);
+      const result = commit(
+        {
           ...state,
-          activeSession: { ...state.activeSession, status: paused ? 'paused' : 'active' },
-        });
+          activeSince:
+            (state.activeSince ?? Date.now()) + (seconds - session.active_seconds) * 1000,
+          activeSession: {
+            ...session,
+            active_seconds: seconds,
+            source_revision: turn.sequence,
+            finalized_user_turn_count:
+              (session.finalized_user_turn_count ?? 0) + Number(turn.role === 'user'),
+          },
+        },
+        undefined,
+        session.save_transcript ? { turn: { id, turn: parsed.data } } : undefined,
+      );
+      if (result.ok) lastPracticeSequence = turn.sequence;
+      return result;
     },
-    endSession(id: SessionId) {
-      if (state.activeSession?.id === id)
-        commit({ ...state, activeSession: { ...state.activeSession, status: 'completed' } });
+    updateRecap(
+      id: SessionId,
+      expectedSource: number,
+      status: RecapStatus,
+      recap?: Recap,
+    ): Result<void> {
+      const session = state.sessions.find((item) => item.id === id);
+      if (
+        !session?.connection ||
+        (session.source_revision ?? 0) !== expectedSource ||
+        session.recap ||
+        session.transcript_deleted
+      )
+        return {
+          ok: false,
+          error: { code: 'source_lost', message: 'The source for this recap changed.' },
+        };
+      const parsed = recap === undefined ? null : recapSchema.safeParse(recap);
+      if (
+        (status === 'ready') !== Boolean(recap) ||
+        (parsed &&
+          (!parsed.success ||
+            session.recap_status !== 'pending' ||
+            parsed.data.evidence_mode !==
+              (session.save_transcript ? 'retained_turns' : 'validated_ephemeral') ||
+            (!session.save_transcript &&
+              (parsed.data.source_turn_sequences ||
+                parsed.data.expression_suggestion?.turn_sequence))))
+      )
+        return {
+          ok: false,
+          error: {
+            code: 'invalid_input',
+            message: 'The recap does not match this session’s source.',
+          },
+        };
+      const updated: Session = {
+        ...session,
+        recap_status: status,
+        recap: parsed?.data ?? null,
+        ...(parsed ? { recap_version: 1 } : {}),
+      };
+      return commit(
+        {
+          ...state,
+          sessions: state.sessions.map((item) => (item.id === id ? updated : item)),
+          activeSession: state.activeSession?.id === id ? updated : state.activeSession,
+        },
+        undefined,
+      );
     },
     reset() {
-      commit(initial());
+      if (!persistence) return commit(previewSnapshot(), undefined);
+      if (state.resetPending) return { ok: true, value: undefined } as const;
+      const result = commit({ ...emptySnapshot(), resetPending: true }, undefined);
+      if (result.ok) activityGeneration++;
+      return result;
+    },
+    finishReset(): Result<void> {
+      if (!state.resetPending) return { ok: true, value: undefined };
+      return commit({ ...state, resetPending: false }, undefined);
     },
   };
 }

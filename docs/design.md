@@ -1,5 +1,8 @@
 # Screens and user flows
 
+The implemented preview follows the [supplied visual exports](../design/), including their pale blue surfaces, Newsreader display type, and Inter interface text. This document describes the intended workflows and accessibility behavior. See [UI implementation](components.md) for the screen-by-screen mapping and current preview boundaries.
+
+
 Phase 2 interaction specification, 8 November 2026. The layouts and visual defaults below are proposed foundations, not implemented screens or results of user testing. The [creation examples](creation-examples.md) provide the desk walkthrough and the [creation contract](creation-contract.md) defines field/review rules. High-fidelity layouts and physical-device validation remain implementation work.
 
 ## Navigation
@@ -210,6 +213,8 @@ The session intention defaults to the accepted brief's intention, with all three
 Keep the agent name, current focus, intention, active elapsed time, and audio state visible. Use explicit turn controls initially; do not imply the microphone remains listening while native TTS plays. Show the latest exchange with an expandable transcript. Mute, pause/resume, interrupt/talk, and end remain accessible without scrolling.
 
 Microphone status uses text as well as a visual indicator. Transcript fragments are provisional until finalized. Mark interrupted AI speech; generated text that never played must not be presented as fully heard.
+
+The native practice screen places live captions beside the audio status. **Stop reply** stays with the fixed practice controls. The fixed button labels scale up to twice their default size to leave room for the captions, which continue to use the system text size.
 
 | State | What the user sees | Available action |
 | --- | --- | --- |

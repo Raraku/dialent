@@ -1,4 +1,4 @@
-import { Children, type ComponentProps, type PropsWithChildren } from 'react';
+import { Children, useState, type ComponentProps, type PropsWithChildren } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -11,9 +11,10 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useTheme } from './theme';
+import { fonts, useTheme } from './theme';
 
-type TextKind = 'title' | 'heading' | 'body' | 'caption' | 'eyebrow';
+type TextKind =
+  'title' | 'heading' | 'subheading' | 'quote' | 'body' | 'caption' | 'label' | 'eyebrow';
 export function AppText({
   children,
   kind = 'body',
@@ -22,7 +23,8 @@ export function AppText({
 }: ComponentProps<typeof Text> & { kind?: TextKind; muted?: boolean }) {
   const { colors } = useTheme();
   const role =
-    props.accessibilityRole ?? (kind === 'title' || kind === 'heading' ? 'header' : undefined);
+    props.accessibilityRole ??
+    (kind === 'title' || kind === 'heading' || kind === 'subheading' ? 'header' : undefined);
   return (
     <Text
       {...props}
@@ -34,17 +36,23 @@ export function AppText({
     </Text>
   );
 }
-export function Screen({ children }: PropsWithChildren) {
+export function Screen({
+  children,
+  contentStyle,
+  footer,
+}: PropsWithChildren<{ contentStyle?: StyleProp<ViewStyle>; footer?: React.ReactNode }>) {
   const { colors } = useTheme();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }} edges={['left', 'right']}>
       <ScrollView
         contentContainerStyle={styles.screen}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
       >
-        <View style={styles.column}>{children}</View>
+        <View style={[styles.column, contentStyle]}>{children}</View>
       </ScrollView>
+      {footer}
     </SafeAreaView>
   );
 }
@@ -99,6 +107,7 @@ export function Button({
     <Pressable
       testID={testID}
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ disabled: inactive, busy }}
       aria-disabled={inactive}
       aria-busy={busy}
@@ -117,7 +126,8 @@ export function Button({
         <ActivityIndicator color={variant === 'primary' ? colors.onAccent : colors.accent} />
       )}
       <AppText
-        style={{ fontWeight: '600', color: variant === 'primary' ? colors.onAccent : colors.text }}
+        kind="label"
+        style={{ color: variant === 'primary' ? colors.onAccent : colors.text, flexShrink: 1 }}
       >
         {label}
       </AppText>
@@ -128,7 +138,7 @@ export function Chip({ label }: { label: string }) {
   const { colors } = useTheme();
   return (
     <View style={[styles.chip, { backgroundColor: colors.softAccent }]}>
-      <AppText kind="caption" style={{ color: colors.accent, fontWeight: '600' }}>
+      <AppText kind="caption" style={{ color: colors.accent, fontFamily: fonts.semibold }}>
         {label}
       </AppText>
     </View>
@@ -138,25 +148,44 @@ export function Field({
   label,
   hint,
   error,
+  hideLabel = false,
+  onFocus,
+  onBlur,
   ...props
-}: ComponentProps<typeof TextInput> & { label: string; hint?: string; error?: string }) {
+}: ComponentProps<typeof TextInput> & {
+  label: string;
+  hint?: string;
+  error?: string;
+  hideLabel?: boolean;
+}) {
   const { colors } = useTheme();
+  const [focused, setFocused] = useState(false);
   return (
     <Stack style={{ gap: 8 }}>
-      <AppText style={{ fontWeight: '600' }}>{label}</AppText>
+      {!hideLabel && <AppText kind="label">{label}</AppText>}
       <TextInput
         {...props}
         accessibilityLabel={label}
+        accessibilityHint={props.accessibilityHint ?? (error || hint)}
         placeholderTextColor={colors.secondary}
+        onFocus={(event) => {
+          setFocused(true);
+          onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          onBlur?.(event);
+        }}
         style={[
           styles.input,
           {
             backgroundColor: colors.surface,
-            borderColor: error ? colors.error : colors.border,
+            borderColor: colors.border,
             color: colors.text,
           },
           props.multiline && { minHeight: 124, textAlignVertical: 'top' },
           props.style,
+          error || focused ? { borderColor: error ? colors.error : colors.accent } : undefined,
         ]}
       />
       {Boolean(hint) && (
@@ -176,7 +205,7 @@ export function Notice({ title, children }: PropsWithChildren<{ title: string }>
   const { colors } = useTheme();
   return (
     <View style={[styles.notice, { backgroundColor: colors.softAccent }]}>
-      <AppText kind="caption" style={{ fontWeight: '700', color: colors.accent }}>
+      <AppText kind="caption" style={{ fontFamily: fonts.semibold, color: colors.accent }}>
         {title}
       </AppText>
       {Children.map(children, (child) =>
@@ -243,7 +272,7 @@ export function ErrorState({
   );
 }
 const styles = StyleSheet.create({
-  screen: { padding: 20, paddingBottom: 40, flexGrow: 1 },
+  screen: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 36, flexGrow: 1 },
   column: { width: '100%', maxWidth: 720, alignSelf: 'center', gap: 24 },
   stack: { gap: 12 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
@@ -259,14 +288,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
   },
-  input: { minHeight: 48, padding: 14, borderWidth: 1, borderRadius: 12, fontSize: 17 },
+  input: {
+    minHeight: 48,
+    padding: 14,
+    borderWidth: 1,
+    borderRadius: 12,
+    fontSize: 15,
+    lineHeight: 22,
+    fontFamily: fonts.sans,
+  },
   chip: { alignSelf: 'flex-start', paddingVertical: 5, paddingHorizontal: 10, borderRadius: 20 },
   notice: { gap: 4, padding: 14, borderRadius: 12 },
 });
 const textStyles = StyleSheet.create({
-  title: { fontSize: 32, fontWeight: '700', letterSpacing: -0.8 },
-  heading: { fontSize: 21, fontWeight: '600', letterSpacing: -0.3 },
-  body: { fontSize: 17, lineHeight: 25 },
-  caption: { fontSize: 14, lineHeight: 21 },
-  eyebrow: { fontSize: 12, fontWeight: '700', letterSpacing: 1.5, textTransform: 'uppercase' },
+  title: { fontFamily: fonts.serifRegular, fontSize: 30, lineHeight: 38, letterSpacing: -0.5 },
+  heading: { fontFamily: fonts.serif, fontSize: 25, lineHeight: 32, letterSpacing: -0.25 },
+  subheading: { fontFamily: fonts.serif, fontSize: 21, lineHeight: 27 },
+  quote: { fontFamily: fonts.italic, fontSize: 21, lineHeight: 30 },
+  body: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22 },
+  caption: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
+  label: { fontFamily: fonts.semibold, fontSize: 15, lineHeight: 20 },
+  eyebrow: {
+    fontFamily: fonts.semibold,
+    fontSize: 11,
+    lineHeight: 15,
+    letterSpacing: 0.55,
+    textTransform: 'uppercase',
+  },
 });

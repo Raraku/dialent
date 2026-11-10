@@ -1,0 +1,572 @@
+import { z } from 'zod';
+import type { AppErrorCode, EventEnvelope, ModelEvent, Result } from '@/domain/contracts';
+import type { ModelRequest, TextGenerationPort } from '@/services/ports';
+import { beginInferenceActivity, reportedTokenSchema, type InferenceActivity } from './activity';
+import { parseResponseJson, readJson, readSse, ResponseBodyError } from './sse';
+
+export const defaultBaseUrl = 'https://api.openai.com/v1';
+export const testTokenLimit = 512;
+export const voiceTokenLimit = 1024;
+const maxInputCharacters = 12_000;
+const maxReplyCharacters = 1000;
+
+type ConnectionDraft = {
+  baseUrl: string;
+  modelId: string;
+  apiKey: string;
+  streaming: boolean;
+  legacyTokenLimit?: boolean;
+};
+type Connection = Readonly<{
+  url: string;
+  origin: string;
+  modelId: string;
+  apiKey: string;
+  streaming: boolean;
+  legacyTokenLimit: boolean;
+}>;
+type HttpResponse = Pick<Response, 'status' | 'headers' | 'body' | 'redirected' | 'url'>;
+export type FetchTransport = (url: string, init: RequestInit) => Promise<HttpResponse>;
+
+function invalid(message: string): Result<never> {
+  return { ok: false, error: { code: 'invalid_input', message } };
+}
+
+export function validateConnection(draft: ConnectionDraft): Result<Connection> {
+  const raw = draft.baseUrl.trim();
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return invalid('Enter a valid HTTPS base URL.');
+  }
+  if (
+    raw.length > 2048 ||
+    !/^https:\/\//i.test(raw) ||
+    /[\\?#\s]/.test(raw) ||
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    !url.hostname
+  ) {
+    return invalid('Use an HTTPS base URL without credentials, a query, or a fragment.');
+  }
+  const path = url.pathname.replace(/\/+$/, '');
+  if (path.endsWith('/chat/completions'))
+    return invalid('Enter the base URL, without /chat/completions.');
+  const modelId = draft.modelId.trim();
+  const apiKey = draft.apiKey.trim();
+  if (!modelId || modelId.length > 200 || /[\u0000-\u001f\u007f]/.test(modelId))
+    return invalid('Enter the endpoint’s model ID (up to 200 characters).');
+  if (apiKey.length > 2048 || /[^!-~]/.test(apiKey))
+    return invalid('Enter an API key without spaces or line breaks.');
+  return {
+    ok: true,
+    value: Object.freeze({
+      url: `${url.origin}${path}/chat/completions`,
+      origin: url.origin,
+      modelId,
+      apiKey,
+      streaming: draft.streaming,
+      legacyTokenLimit: draft.legacyTokenLimit === true,
+    }),
+  };
+}
+
+const usageEnvelope = z.object({
+  usage: z.object({
+    prompt_tokens: z.unknown().optional(),
+    completion_tokens: z.unknown().optional(),
+  }),
+});
+const envelopeError = z.object({
+  error: z.object({
+    code: z.unknown().optional(),
+    type: z.unknown().optional(),
+    param: z.unknown().optional(),
+  }),
+});
+const quotaReasons = new Set([
+  'insufficient_quota',
+  'billing_hard_limit_reached',
+  'credit_balance_exhausted',
+  'project_spend_limit_exceeded',
+  'organization_spend_limit_exceeded',
+  'organization_usage_limit_exceeded',
+]);
+const choiceSchema = z.object({
+  index: z.number().int().nonnegative().optional(),
+  finish_reason: z.string().nullish(),
+  error: z.unknown().optional(),
+});
+const textFields = z.object({
+  content: z.unknown().optional(),
+  tool_calls: z.array(z.unknown()).nullish(),
+  function_call: z.unknown().optional(),
+  refusal: z.string().nullish(),
+});
+const textPart = z.object({ type: z.enum(['text', 'output_text']), text: z.string() });
+const choicesEnvelope = z.object({ choices: z.array(z.unknown()) });
+const jsonChoice = choiceSchema.extend({ message: textFields.nullish() });
+const streamChoice = choiceSchema.extend({ delta: textFields.nullish() });
+
+function readChoices<T>(value: unknown, schema: z.ZodType<T>, message: string): T[] {
+  const envelope = choicesEnvelope.safeParse(value);
+  if (!envelope.success) throw new ResponseBodyError(message);
+  const choices = envelope.data.choices.flatMap((entry) => {
+    const parsed = schema.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  });
+  if (envelope.data.choices.length && !choices.length) throw new ResponseBodyError(message);
+  return choices;
+}
+
+function primaryChoice<T extends { index?: number | undefined }>(choices: T[], index?: number) {
+  const eligible =
+    index === undefined ? choices : choices.filter((choice) => (choice.index ?? 0) === index);
+  return (
+    eligible.find((choice) => choice.index === 0) ??
+    eligible.find((choice) => choice.index == null) ??
+    eligible[0]
+  );
+}
+
+function assistantContent(content: unknown) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map((part: unknown) => {
+      const parsed = textPart.safeParse(part);
+      return parsed.success ? parsed.data.text : '';
+    })
+    .join('');
+}
+
+function reportedUsage(value: unknown): { input_tokens?: number; output_tokens?: number } {
+  if (typeof value !== 'object' || !value || !('usage' in value)) return {};
+  const parsed = usageEnvelope.safeParse(value);
+  if (!parsed.success) return {};
+  const input = reportedTokenSchema.safeParse(parsed.data.usage.prompt_tokens);
+  const output = reportedTokenSchema.safeParse(parsed.data.usage.completion_tokens);
+  return {
+    ...(input.success ? { input_tokens: input.data } : {}),
+    ...(output.success ? { output_tokens: output.data } : {}),
+  };
+}
+
+function classify(status: number, reason: unknown): AppErrorCode {
+  if (status === 200 && typeof reason === 'number' && reason >= 400 && reason <= 599)
+    status = reason;
+  if (status >= 300 && status < 400) return 'endpoint_redirected';
+  if (status === 401 || status === 403 || reason === 'invalid_api_key')
+    return 'credential_unavailable';
+  if (status === 402 || (typeof reason === 'string' && quotaReasons.has(reason)))
+    return 'quota_exceeded';
+  if (status === 429 || reason === 'rate_limit_exceeded') return 'rate_limited';
+  if (status === 404 || reason === 'model_not_found') return 'model_unavailable';
+  if (reason === 'context_length_exceeded') return 'context_limit';
+  if (status === 400 || status === 422 || reason === 'unsupported_parameter')
+    return 'unsupported_request';
+  if (status === 408 || status === 504) return 'provider_timeout';
+  return 'endpoint_unavailable';
+}
+
+export function modelErrorMessage(code: AppErrorCode): string {
+  switch (code) {
+    case 'credential_unavailable':
+      return 'The endpoint rejected access. Check the key and model permissions.';
+    case 'text_sharing_required':
+      return 'Open AI connection in Settings and allow sending your text to this endpoint.';
+    case 'private_transport_unavailable':
+      return 'Private AI requests are unavailable. Relaunch Repartee or install a current build before trying again.';
+    case 'quota_exceeded':
+      return 'The endpoint reported a quota or billing limit. Check your provider’s balance and spending limits.';
+    case 'rate_limited':
+      return 'The endpoint is rate limiting requests. Wait before trying again.';
+    case 'model_unavailable':
+      return 'The endpoint or model was not found. Check the base URL and model ID.';
+    case 'unsupported_request':
+      return 'The endpoint rejected the request. Check the model and its streaming and token limit support.';
+    case 'context_limit':
+      return 'The request exceeds the model’s context limit. Shorten the input or use a model with a larger context window.';
+    case 'endpoint_redirected':
+      return 'The endpoint redirected the request. Enter its final HTTPS base URL.';
+    case 'provider_timeout':
+      return 'The endpoint did not reply in time. Check the connection before trying again.';
+    case 'invalid_response':
+      return 'Repartee could not read a Chat Completions reply.';
+    case 'incomplete_reply':
+      return 'The endpoint sent text but did not mark the reply complete.';
+    case 'reply_token_limit':
+      return 'The model reached the output token limit before marking its reply complete.';
+    case 'invalid_input':
+      return 'The request was too long or incomplete.';
+    default:
+      return 'Could not reach the endpoint. Check your connection and the base URL.';
+  }
+}
+
+export class ProviderFailure extends Error {
+  constructor(
+    readonly code: AppErrorCode,
+    message = modelErrorMessage(code),
+  ) {
+    super(message);
+  }
+}
+
+function providerFailure(status: number, error?: z.infer<typeof envelopeError>['error']) {
+  const code = classify(status, error?.code ?? error?.type);
+  if (code === 'unsupported_request') {
+    const setting =
+      error?.param === 'max_completion_tokens'
+        ? 'Turn on Use legacy token limit in Advanced endpoint settings.'
+        : error?.param === 'max_tokens'
+          ? 'Turn off Use legacy token limit in Advanced endpoint settings.'
+          : error?.param === 'stream'
+            ? 'Check Stream replies in Advanced endpoint settings.'
+            : undefined;
+    if (setting)
+      return new ProviderFailure(code, `The endpoint rejected a request parameter. ${setting}`);
+  }
+  if (code === 'endpoint_unavailable')
+    return new ProviderFailure(
+      code,
+      status === 200
+        ? 'The provider returned an error in its reply.'
+        : 'The endpoint returned an HTTP error.',
+    );
+  if (code === 'provider_timeout' && status === 200)
+    return new ProviderFailure(code, 'The provider reported a timeout while generating the reply.');
+  return new ProviderFailure(code);
+}
+
+function checkProviderError(value: unknown) {
+  const parsed = envelopeError.safeParse(value);
+  if (parsed.success) throw providerFailure(200, parsed.data.error);
+}
+
+function checkFinish(reason: string | null | undefined, isConnectionTest: boolean) {
+  if (reason == null || reason === 'stop' || reason === 'length') return;
+  const message =
+    reason === 'content_filter'
+      ? 'The provider filtered the reply.'
+      : reason === 'tool_calls' || reason === 'function_call'
+        ? 'The model stopped to request a tool call.'
+        : reason === 'error'
+          ? 'The provider reported an error while generating the reply.'
+          : undefined;
+  if (message || !isConnectionTest)
+    throw new ProviderFailure(
+      'invalid_response',
+      message ?? 'The provider reported an unsupported reason for ending the reply.',
+    );
+}
+
+function selectTextChoice<T extends z.infer<typeof choiceSchema>>(
+  choices: T[],
+  fieldsFor: (choice: T) => z.infer<typeof textFields> | null | undefined,
+  isConnectionTest: boolean,
+  index?: number,
+) {
+  const preferred = primaryChoice(choices, index);
+  if (!preferred) return;
+
+  function read(choice: T) {
+    checkProviderError(choice);
+    checkFinish(choice.finish_reason, isConnectionTest);
+    const fields = fieldsFor(choice);
+    if (fields?.tool_calls?.length || fields?.function_call != null)
+      throw new ProviderFailure(
+        'invalid_response',
+        'The model returned a tool call instead of a text reply.',
+      );
+    if (fields?.refusal?.trim())
+      throw new ProviderFailure('invalid_response', 'The model refused the request.');
+    return { choice, text: assistantContent(fields?.content) };
+  }
+
+  const reply = read(preferred);
+  if (index !== undefined || reply.text.trim()) return reply;
+  const alternative = choices.find((choice) => assistantContent(fieldsFor(choice)?.content).trim());
+  return alternative ? read(alternative) : reply;
+}
+
+const noText = 'The model sent no assistant text. Reasoning alone cannot be used as a reply.';
+const noTextAtLimit = 'The model reached the output token limit before sending any assistant text.';
+
+/** A text-only, single-request adapter. Never retries or follows redirects. */
+export function createOpenAICompatibleProvider(
+  draft: ConnectionDraft,
+  transport: FetchTransport,
+  {
+    maxTokens = voiceTokenLimit,
+    maxCharacters = maxReplyCharacters,
+    timeoutMs = 30_000,
+  }: { maxTokens?: number; maxCharacters?: number; timeoutMs?: number } = {},
+): Result<{ provider: TextGenerationPort; destination: string; modelId: string }> {
+  const checked = validateConnection(draft);
+  if (!checked.ok) return checked;
+  const connection = checked.value;
+  if (
+    !Number.isInteger(maxTokens) ||
+    maxTokens < 1 ||
+    maxTokens > 2048 ||
+    !Number.isInteger(maxCharacters) ||
+    maxCharacters < 1 ||
+    maxCharacters > 12_000
+  )
+    return invalid('Select a valid output token limit.');
+  const provider: TextGenerationPort = {
+    async *stream(request: ModelRequest, signal: AbortSignal) {
+      const isConnectionTest = request.purpose === 'connection_test';
+      let sequence = 0;
+      const event = (payload: ModelEvent): EventEnvelope<ModelEvent> => ({
+        request_id: request.request_id,
+        generation: request.generation,
+        sequence: sequence++,
+        payload,
+      });
+      if (signal.aborted) return;
+      const characters =
+        request.instructions.length +
+        request.messages.reduce((size, message) => size + message.content.length, 0);
+      if (
+        !request.instructions.trim() ||
+        !request.messages.length ||
+        request.messages.length > 20 ||
+        characters > maxInputCharacters ||
+        request.messages.some((item) => !item.content.trim())
+      ) {
+        yield event({ type: 'response.failed', code: 'invalid_input' });
+        return;
+      }
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      signal.addEventListener('abort', abort, { once: true });
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        abort();
+      }, timeoutMs);
+      const record = beginInferenceActivity();
+      const startedAt = record ? new Date().toISOString() : '';
+      const start = record ? performance.now() : 0;
+      let status: number | undefined;
+      let format: InferenceActivity['transport'];
+      let outcome: InferenceActivity['outcome'] = 'cancelled';
+      let failure: AppErrorCode | undefined;
+      let usage: ReturnType<typeof reportedUsage> = {};
+      let reachedOutputLimit = false;
+      try {
+        const response = await transport(connection.url, {
+          method: 'POST',
+          credentials: 'omit',
+          cache: 'no-store',
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: connection.streaming
+              ? 'text/event-stream, application/json'
+              : 'application/json',
+            'Cache-Control': 'no-store',
+            ...(connection.apiKey ? { Authorization: `Bearer ${connection.apiKey}` } : {}),
+          },
+          body: JSON.stringify({
+            model: connection.modelId,
+            messages: [{ role: 'system', content: request.instructions }, ...request.messages],
+            [connection.legacyTokenLimit ? 'max_tokens' : 'max_completion_tokens']: maxTokens,
+            stream: connection.streaming,
+            ...(connection.origin === 'https://api.openai.com' ? { store: false } : {}),
+            ...(connection.streaming && connection.origin === 'https://api.openai.com'
+              ? { stream_options: { include_usage: true } }
+              : {}),
+          }),
+        });
+        if (controller.signal.aborted) throw new ProviderFailure('cancelled');
+        status = response.status;
+        if (
+          response.redirected ||
+          response.status === 0 ||
+          (response.url && response.url !== connection.url) ||
+          (response.status >= 300 && response.status < 400)
+        )
+          throw new ProviderFailure('endpoint_redirected');
+        if (response.status < 200 || response.status >= 300) {
+          let body: unknown;
+          if (response.body) {
+            try {
+              body = await readJson(response.body, controller.signal);
+              usage = reportedUsage(body);
+            } catch {
+              /* Use the HTTP status. */
+            }
+          }
+          const parsed = envelopeError.safeParse(body);
+          throw providerFailure(response.status, parsed.data?.error);
+        }
+        const mime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+        const body = response.body;
+        if (!body) throw new ResponseBodyError('The response body was empty.');
+        if (mime === 'text/html')
+          throw new ResponseBodyError('The endpoint returned an HTML page. Check the base URL.');
+        format = mime === 'text/event-stream' ? 'streaming' : 'json';
+        if (format === 'streaming') {
+          let reply = '';
+          let finish: 'stop' | 'length' | undefined;
+          let choiceIndex: number | undefined;
+          let sawChoice = false;
+          let cappedBeforeText = false;
+          for await (const data of readSse(body, controller.signal)) {
+            if (controller.signal.aborted) break;
+            if (data.trim() === '[DONE]') break;
+            if (!data.trim()) continue;
+            const value = parseResponseJson(data);
+            usage = { ...usage, ...reportedUsage(value) };
+            checkProviderError(value);
+            // Some gateways send usage as a separate event without a choices array.
+            if (
+              typeof value === 'object' &&
+              value !== null &&
+              !('choices' in value) &&
+              usageEnvelope.safeParse(value).success
+            )
+              continue;
+            const choices = readChoices(
+              value,
+              streamChoice,
+              'A stream event was missing valid Chat Completions choices.',
+            );
+            const selected = selectTextChoice(
+              choices,
+              (choice) => choice.delta,
+              isConnectionTest,
+              choiceIndex,
+            );
+            if (!selected) continue;
+            const { choice, text } = selected;
+            sawChoice = true;
+            // A role, reasoning, or finish frame can arrive before the reply's choice.
+            if (choiceIndex === undefined && !text.trim()) {
+              cappedBeforeText ||= choice.finish_reason === 'length';
+              continue;
+            }
+            choiceIndex ??= choice.index ?? 0;
+            // Some providers repeat the stop choice in a content-free usage frame.
+            if (finish && text && !isConnectionTest)
+              throw new ResponseBodyError('The stream sent assistant text after the final choice.');
+            if (text) {
+              reply += text;
+              if (reply.length > maxCharacters)
+                throw new ResponseBodyError('The assistant reply exceeded the text size limit.');
+              yield event({ type: 'text.delta', text });
+            }
+            if (choice.finish_reason === 'stop' || choice.finish_reason === 'length')
+              finish ??= choice.finish_reason;
+          }
+          if (!sawChoice)
+            throw new ResponseBodyError('The stream contained no Chat Completions choice.');
+          if (!reply) {
+            if (cappedBeforeText) throw new ProviderFailure('reply_token_limit', noTextAtLimit);
+            throw new ResponseBodyError(noText);
+          }
+          reachedOutputLimit = finish === 'length';
+          if (reachedOutputLimit && !isConnectionTest)
+            throw new ProviderFailure('reply_token_limit');
+          if (!finish && !isConnectionTest) throw new ProviderFailure('incomplete_reply');
+        } else {
+          const data = await readJson(body, controller.signal);
+          usage = reportedUsage(data);
+          checkProviderError(data);
+          const choices = readChoices(
+            data,
+            jsonChoice,
+            'The JSON reply was missing valid Chat Completions choices.',
+          );
+          const selected = selectTextChoice(choices, (choice) => choice.message, isConnectionTest);
+          if (!selected)
+            throw new ResponseBodyError('The JSON reply contained no Chat Completions choice.');
+          const { choice, text } = selected;
+          if (!text.trim() && choice.finish_reason === 'length')
+            throw new ProviderFailure('reply_token_limit', noTextAtLimit);
+          if (!text.trim()) throw new ResponseBodyError(noText);
+          if (text.length > maxCharacters)
+            throw new ResponseBodyError('The assistant reply exceeded the text size limit.');
+          if (choice.finish_reason === null && !isConnectionTest)
+            throw new ProviderFailure('incomplete_reply');
+          if (!controller.signal.aborted) yield event({ type: 'text.delta', text });
+          reachedOutputLimit = choice.finish_reason === 'length';
+          if (reachedOutputLimit && !isConnectionTest)
+            throw new ProviderFailure('reply_token_limit');
+        }
+        if (controller.signal.aborted) throw new ProviderFailure('cancelled');
+        outcome = 'completed';
+        yield event({
+          type: 'response.completed',
+          transport: format,
+          ...(reachedOutputLimit ? { reached_output_limit: true } : {}),
+          ...usage,
+        });
+      } catch (error) {
+        if (!signal.aborted) {
+          const code = timedOut
+            ? 'provider_timeout'
+            : error instanceof ProviderFailure
+              ? error.code
+              : status === undefined
+                ? 'endpoint_unavailable'
+                : 'invalid_response';
+          const message =
+            !timedOut && (error instanceof ProviderFailure || error instanceof ResponseBodyError)
+              ? error.message
+              : code === 'invalid_response'
+                ? 'Repartee could not finish reading the response body.'
+                : modelErrorMessage(code);
+          outcome = 'failed';
+          failure = code;
+          const replyIssue =
+            isConnectionTest &&
+            status !== undefined &&
+            status >= 200 &&
+            status < 300 &&
+            (code === 'invalid_response' || code === 'reply_token_limit');
+          yield event({
+            type: 'response.failed',
+            code,
+            ...(status !== undefined && status !== 0
+              ? {
+                  message: `${replyIssue ? `Endpoint reached (HTTP ${status})` : `HTTP ${status}`}. ${message}`,
+                }
+              : {}),
+          });
+        }
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+        controller.abort();
+        try {
+          record?.({
+            purpose: request.purpose,
+            started_at: startedAt,
+            elapsed_ms: Math.max(0, Math.round(performance.now() - start)),
+            output_limit: maxTokens,
+            outcome,
+            ...(failure ? { code: failure } : {}),
+            ...(status !== undefined && status >= 100 && status <= 599
+              ? { http_status: status }
+              : {}),
+            ...(format ? { transport: format } : {}),
+            ...usage,
+          });
+        } catch {
+          // Diagnostics are best effort and must not change the reply.
+        }
+      }
+    },
+  };
+  return {
+    ok: true,
+    value: { provider, destination: connection.url, modelId: connection.modelId },
+  };
+}

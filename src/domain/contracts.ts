@@ -47,6 +47,7 @@ export const agentSchema = z.strictObject({
   revision: z.number().int().positive(),
   brief: agentBriefSchema,
   notes: z.string().max(20_000),
+  notes_revision: z.number().int().positive(),
   archived: z.boolean(),
   memory_epoch: z.number().int().nonnegative(),
   last_discussed_at: z.iso.datetime().nullable(),
@@ -68,14 +69,75 @@ export const recapSchema = z.strictObject({
   next_conversation: text(500),
   coverage: z.enum(['complete', 'partial']),
   evidence_mode: z.enum(['retained_turns', 'validated_ephemeral', 'source_deleted']),
+  takeaway_roles: z
+    .array(z.enum(['user', 'assistant']))
+    .max(6)
+    .optional(),
+  source_turn_sequences: z.array(z.number().int().positive()).max(40).optional(),
+  expression_suggestion: z
+    .strictObject({
+      text: text(500),
+      turn_sequence: z.number().int().positive().optional(),
+    })
+    .optional(),
 });
 export type Recap = z.infer<typeof recapSchema>;
+export const recapStatusSchema = z.enum([
+  'pending',
+  'ready',
+  'failed_retryable',
+  'unavailable_source_lost',
+  'not_applicable',
+]);
+export type RecapStatus = z.infer<typeof recapStatusSchema>;
+
+const httpsUrl = z.url().refine((value) => {
+  const url = new URL(value);
+  return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
+}, 'Use an HTTPS URL without credentials, query parameters, or a fragment.');
+
+export const modelIdSchema = text(200);
+export const practiceConnectionSchema = z.strictObject({
+  destination: httpsUrl,
+  modelId: modelIdSchema,
+});
+export type PracticeConnection = z.infer<typeof practiceConnectionSchema>;
+
+export const practiceTurnSchema = z
+  .strictObject({
+    sequence: z.number().int().positive(),
+    role: z.enum(['user', 'assistant']),
+    text: text(4000),
+    delivery: z.enum(['final', 'spoken', 'interrupted']),
+  })
+  .refine((turn) => (turn.role === 'user') === (turn.delivery === 'final'));
+export type PracticeTurn = z.infer<typeof practiceTurnSchema>;
+
+const memorySourceSchema = z.strictObject({
+  session_id: sessionIdSchema,
+  recap_version: z.number().int().positive(),
+});
+export type MemorySource = z.infer<typeof memorySourceSchema>;
+
+export const maxMemoryPreferences = 4;
+export const memoryPreferenceTextLimit = 200;
+const memoryPreferenceIdSchema = text(120).brand<'MemoryPreferenceId'>();
+export type MemoryPreferenceId = z.infer<typeof memoryPreferenceIdSchema>;
+export const memoryPreferenceSchema = z.strictObject({
+  id: memoryPreferenceIdSchema,
+  text: text(memoryPreferenceTextLimit),
+  saved_at: z.iso.datetime(),
+});
+export type MemoryPreference = z.infer<typeof memoryPreferenceSchema>;
 
 export const sessionSchema = z.strictObject({
   id: sessionIdSchema,
   agent_id: agentIdSchema,
   brief_revision: z.number().int().positive(),
   memory_epoch: z.number().int().nonnegative(),
+  memory_sources: z.array(memorySourceSchema).max(3).optional(),
+  memory_preference_ids: z.array(memoryPreferenceIdSchema).max(maxMemoryPreferences).optional(),
+  saved_preferences: z.array(memoryPreferenceSchema).max(maxMemoryPreferences).optional(),
   intention: intentionSchema,
   focus: text(500),
   scenario: scenarioSchema.nullable(),
@@ -83,17 +145,24 @@ export const sessionSchema = z.strictObject({
   active_seconds: z.number().int().nonnegative(),
   status: z.enum(['created', 'active', 'paused', 'completed', 'interrupted']),
   started_at: z.iso.datetime(),
+  ended_at: z.iso.datetime().optional(),
   save_transcript: z.boolean(),
+  transcript_deleted: z.literal(true).optional(),
   recap: recapSchema.nullable(),
+  connection: practiceConnectionSchema.optional(),
+  use_notes: z.boolean().optional(),
+  finalized_user_turn_count: z.number().int().nonnegative().optional(),
+  paused_at: z.iso.datetime().nullable().optional(),
+  source_revision: z.number().int().nonnegative().optional(),
+  source_partial: z.boolean().optional(),
+  recap_status: recapStatusSchema.optional(),
+  recap_version: z.number().int().positive().optional(),
 });
 export type Session = z.infer<typeof sessionSchema>;
 
 export const endpointConfigSchema = z.strictObject({
   revision: z.number().int().positive(),
-  base_url: z.url().refine((value) => {
-    const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
-  }, 'Use an HTTPS base URL without credentials, query parameters, or a fragment.'),
+  base_url: httpsUrl,
   model_id: text(200),
   credential_ref: text(200).nullable(),
   validation_state: z.enum(['untested', 'valid', 'invalid']),
@@ -107,12 +176,31 @@ export const appErrorCodes = [
   'interaction_busy',
   'storage_unavailable',
   'credential_unavailable',
+  'text_sharing_required',
+  'private_transport_unavailable',
   'endpoint_unavailable',
+  'endpoint_redirected',
+  'model_unavailable',
+  'unsupported_request',
+  'context_limit',
+  'provider_timeout',
+  'rate_limited',
+  'invalid_response',
+  'incomplete_reply',
+  'reply_token_limit',
   'quota_exceeded',
   'cancelled',
   'source_lost',
 ] as const;
 export type AppErrorCode = (typeof appErrorCodes)[number];
+export const modelPurposeSchema = z.enum([
+  'connection_test',
+  'draft',
+  'conversation',
+  'recap',
+  'memory',
+]);
+export type ModelPurpose = z.infer<typeof modelPurposeSchema>;
 export type Result<T> =
   { ok: true; value: T } | { ok: false; error: { code: AppErrorCode; message: string } };
 
@@ -124,8 +212,14 @@ export type EventEnvelope<T> = {
 };
 export type ModelEvent =
   | { type: 'text.delta'; text: string }
-  | { type: 'response.completed'; input_tokens?: number; output_tokens?: number }
-  | { type: 'response.failed'; code: AppErrorCode };
+  | {
+      type: 'response.completed';
+      input_tokens?: number;
+      output_tokens?: number;
+      transport?: 'streaming' | 'json';
+      reached_output_limit?: true;
+    }
+  | { type: 'response.failed'; code: AppErrorCode; message?: string };
 export type SpeechEvent =
   | { type: 'recognition.partial'; text: string }
   | { type: 'recognition.final'; text: string }

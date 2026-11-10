@@ -1,30 +1,89 @@
 import type { ReactNode } from 'react';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import type { Agent, AgentBrief, Intention } from '@/domain/contracts';
-import { ChoiceGroup, Disclosure, SectionHeader } from '@/ui/controls';
-import { AppText, Card, Chip, Row, Stack } from '@/ui/primitives';
-import { useTheme } from '@/ui/theme';
+import type { AgentBrief, Intention, Result } from '@/domain/contracts';
+import type { BriefConfiguration } from '@/domain/brief-revision';
+import { Disclosure, SectionHeader } from '@/ui/controls';
+import { AppText, Card, Stack } from '@/ui/primitives';
+import { fonts, useTheme } from '@/ui/theme';
+import { Pressable, StyleSheet, View } from 'react-native';
 
-export const intentionOptions = [
-  {
-    value: 'build',
-    label: 'Build',
-    description: 'Explore ideas together, with explanations when useful.',
-    icon: 'bulb-outline',
-  },
-  {
-    value: 'refresh',
-    label: 'Refresh',
-    description: 'Bring familiar ideas back to mind and find a new angle.',
-    icon: 'refresh-outline',
-  },
-  {
-    value: 'prepare',
-    label: 'Prepare',
-    description: 'Rehearse a situation with questions and follow-ups.',
-    icon: 'chatbubble-ellipses-outline',
-  },
+const intentions = [
+  { value: 'build', label: 'Build', description: 'Explore concepts' },
+  { value: 'refresh', label: 'Refresh', description: 'Recall key ideas' },
+  { value: 'prepare', label: 'Prepare', description: 'Rehearse a scenario' },
 ] as const;
+
+function Segments<T extends string | number>({
+  label,
+  value,
+  options,
+  onChange,
+  filled = false,
+}: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string; description?: string }[];
+  onChange: (value: T) => void;
+  filled?: boolean;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+      style={[
+        segmentStyles.group,
+        filled ? { gap: 8 } : { padding: 4, backgroundColor: colors.inset },
+      ]}
+    >
+      {options.map((option) => {
+        const checked = value === option.value;
+        const color = checked ? (filled ? colors.onAccent : colors.accent) : colors.secondary;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="radio"
+            accessibilityLabel={option.label}
+            accessibilityState={{ checked }}
+            aria-checked={checked}
+            onPress={() => onChange(option.value)}
+            style={({ pressed }) => [
+              segmentStyles.segment,
+              {
+                backgroundColor: checked
+                  ? filled
+                    ? colors.accent
+                    : colors.surface
+                  : filled
+                    ? colors.soft
+                    : 'transparent',
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <AppText kind="label" style={{ fontSize: 13, color, textAlign: 'center' }}>
+              {option.label}
+            </AppText>
+            {option.description && (
+              <AppText
+                kind="caption"
+                style={{
+                  color,
+                  textAlign: 'center',
+                  fontSize: 10,
+                  lineHeight: 13,
+                  fontFamily: fonts.semibold,
+                }}
+              >
+                {option.description}
+              </AppText>
+            )}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export function IntentionSelector({
   value,
   onChange,
@@ -33,14 +92,15 @@ export function IntentionSelector({
   onChange: (value: Intention) => void;
 }) {
   return (
-    <ChoiceGroup
-      label="Conversation approach"
+    <Segments
+      label="Conversation intention"
       value={value}
       onChange={onChange}
-      options={intentionOptions}
+      options={intentions}
     />
   );
 }
+
 export function SessionLengthPicker({
   value,
   onChange,
@@ -49,55 +109,35 @@ export function SessionLengthPicker({
   onChange: (value: 5 | 10 | 15) => void;
 }) {
   return (
-    <ChoiceGroup
-      label="Conversation length"
+    <Segments
+      label="Target length"
       value={value}
       onChange={onChange}
-      options={
-        [
-          { value: 5, label: '5 min' },
-          { value: 10, label: '10 min' },
-          { value: 15, label: '15 min' },
-        ] as const
-      }
-      compact
+      filled
+      options={[
+        { value: 5, label: '5 min' },
+        { value: 10, label: '10 min' },
+        { value: 15, label: '15 min' },
+      ]}
     />
   );
 }
-export function AgentCard({
-  agent,
-  nextFocus,
-  onPress,
-}: {
-  agent: Agent;
-  nextFocus: string;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  const intention = intentionOptions.find((item) => item.value === agent.brief.default_intention)!;
-  return (
-    <Card label={`Open ${agent.brief.name}`} onPress={onPress}>
-      <Row>
-        <Ionicons
-          accessible={false}
-          aria-hidden={true}
-          name={intention.icon}
-          size={22}
-          color={colors.accent}
-        />
-        <Chip label={intention.label === 'Build' ? 'Build familiarity' : intention.label} />
-      </Row>
-      <AppText kind="heading">{agent.brief.name}</AppText>
-      <AppText>{agent.brief.primary_objective}</AppText>
-      <AppText kind="caption" muted>
-        {nextFocus}
-      </AppText>
-      <AppText kind="caption" style={{ color: colors.accent, fontWeight: '600' }}>
-        Open agent →
-      </AppText>
-    </Card>
-  );
-}
+
+const segmentStyles = StyleSheet.create({
+  group: { flexDirection: 'row', gap: 4, borderRadius: 12 },
+  segment: {
+    flex: 1,
+    minWidth: 0,
+    borderRadius: 10,
+    minHeight: 44,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+});
+
 function BriefSection({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Stack style={{ gap: 6 }}>
@@ -108,12 +148,46 @@ function BriefSection({ label, children }: { label: string; children: ReactNode 
     </Stack>
   );
 }
-export function AgentBriefCard({ brief, onEdit }: { brief: AgentBrief; onEdit?: () => void }) {
+function RevisionDetails({ read }: { read: () => Result<BriefConfiguration> }) {
+  const configuration = read();
+  if (!configuration.ok)
+    return <AppText accessibilityRole="alert">{configuration.error.message}</AppText>;
+  const { revision, templateVersion, rendererVersion, draftingModel, configHash, compiledPrompt } =
+    configuration.value;
+  return (
+    <>
+      <AppText>
+        Revision {revision} · Template {templateVersion} · Renderer {rendererVersion}
+      </AppText>
+      {draftingModel && <AppText>Configured drafting model · {draftingModel}</AppText>}
+      <BriefSection label="Prompt fingerprint (SHA-256)">
+        <AppText kind="caption" selectable>
+          {configHash}
+        </AppText>
+      </BriefSection>
+      <Disclosure title="Read compiled instructions">
+        <AppText selectable>{compiledPrompt}</AppText>
+      </Disclosure>
+    </>
+  );
+}
+
+export function AgentBriefCard({
+  brief,
+  onEdit,
+  editLabel = 'Edit brief',
+  readConfiguration,
+}: {
+  brief: AgentBrief;
+  onEdit?: () => void;
+  editLabel?: string;
+  readConfiguration?: () => Result<BriefConfiguration>;
+}) {
   return (
     <Card>
       <SectionHeader
         title="Your agent brief"
-        {...(onEdit ? { action: { label: 'Edit brief', onPress: onEdit } } : {})}
+        {...(onEdit ? { action: { label: editLabel, onPress: onEdit } } : {})}
       />
       <BriefSection label="Your purpose">
         <AppText>{brief.primary_objective}</AppText>
@@ -161,6 +235,11 @@ export function AgentBriefCard({ brief, onEdit }: { brief: AgentBrief; onEdit?: 
           </AppText>
         </BriefSection>
       </Disclosure>
+      {readConfiguration && (
+        <Disclosure title="Accepted revision details">
+          <RevisionDetails read={readConfiguration} />
+        </Disclosure>
+      )}
     </Card>
   );
 }

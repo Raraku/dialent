@@ -1,6 +1,6 @@
 # Decisions and open questions
 
-Updated 8 November 2026. Phase 1 scope decisions and the Phase 2 product specification are complete. Phase 3 implements the fixture client and local checks. Live-model evaluation, physical-device validation, and user testing remain pending; native installation needs the missing Xcode platform and an available phone. [Phase 1 decisions](phase-1-decisions.md) records the reasoning, provider sources, and boundaries. Working defaults below are implementation choices, not claims that the user explicitly selected every detail.
+Updated 10 November 2026. The MVP has simulator builds and local fixture verification. Live-model evaluation, physical-device validation, and pilot testing remain open. [Phase 1 decisions](phase-1-decisions.md) records the scope, provider sources, and working defaults.
 
 ## Confirmed user direction
 
@@ -15,7 +15,7 @@ Updated 8 November 2026. Phase 1 scope decisions and the Phase 2 product specifi
 | Document the app before building; start the implementation plan with Phase 1. | Requested sequence. |
 | Minimize current costs; avoid unnecessary hosted user data. | Explicit Phase 1 constraint. |
 | Use a single OpenAI endpoint for the MVP; leave other integrations for later. | Latest user direction, narrowing the original BYOK/provider investigation. |
-| Plan an open-source app. | User confirmation; license/publication remain future work. |
+| Plan an open-source app. | User confirmation. The source uses the MIT license. Publication remains open. |
 | Save agents, notes, recaps, and memory on-device; make full transcripts optional. | User-selected retention direction. |
 
 ## Current working defaults
@@ -55,7 +55,7 @@ Evidence: [creation contract](creation-contract.md), [12 worked cases and desk w
 | --- | --- | --- |
 | Do the specified creation flows work for people? | The [authored walkthrough](creation-examples.md) covers vague, specific, broad, unrelated, corrected, and returning cases. Verify real model behavior and user usefulness after implementation. | 06–07, 13–14 |
 | Which license and contributor setup? | MIT, CONTRIBUTING, and SECURITY files now exist. Repository publication remains a separate action. | 03 implemented |
-| Which devices can run the chosen stack? | The Expo SDK 58 / React Native 0.88.1 development build opens on the iPhone 17 Pro simulator with iOS 26.4. Physical recognition, playback, and audio route tests will determine the supported iPhone/OS range. | 04 |
+| Which devices can run the chosen stack? | The Release app opens from its embedded bundle on the iPhone SE (third generation) simulator with iOS 17.2 and on iOS 26.4. The build declares a minimum of iOS 16.4. Physical recognition, playback, and audio route tests will determine the supported iPhone/OS range. | 04 |
 | Does the OpenAI endpoint path work as specified? | The single adapter passes streaming, schema, errors, cancellation, and origin-bound key checks. | 04 |
 | What are actual latency, context, and usage limits? | Record a reference endpoint/model, current price assumptions, request allowance, and measured samples. No paid-test budget is assumed. | 04 |
 | Are retention promises true? | No hidden raw storage, source-loss handling, backup exclusion, key removal, and restart-safe deletion/reset. | 05, 09, 12 |

@@ -1,17 +1,107 @@
-import type { Agent, Session } from './contracts';
+import {
+  maxMemoryPreferences,
+  type Agent,
+  type MemoryPreference,
+  type MemoryPreferenceId,
+  type MemorySource,
+  type Recap,
+  type Session,
+  type SessionId,
+} from './contracts';
+
+type RecappedSession = Session & { recap: Recap };
+export type RecapMemory = {
+  source: MemorySource;
+  coverage: Recap['coverage'];
+  concepts: string[];
+  questions: string[];
+};
+
+function inCurrentMemory(agent: Agent, session: Session) {
+  return (
+    session.agent_id === agent.id &&
+    session.memory_epoch === agent.memory_epoch &&
+    session.brief_revision <= agent.revision &&
+    (session.status === 'completed' || session.status === 'interrupted')
+  );
+}
+
+export function canRememberPreference(agent: Agent | undefined, session: Session) {
+  return Boolean(
+    agent &&
+    !agent.archived &&
+    inCurrentMemory(agent, session) &&
+    session.connection &&
+    session.finalized_user_turn_count,
+  );
+}
+
+export type RememberedPreference = MemoryPreference & { source: SessionId };
+
+export function agentPreferences(
+  agent: Agent,
+  sessions: readonly Session[],
+  ids?: readonly MemoryPreferenceId[],
+): RememberedPreference[] {
+  const available = sessions
+    .filter((session) => inCurrentMemory(agent, session) && session.saved_preferences?.length)
+    .flatMap((session) =>
+      session.saved_preferences!.map((item) => ({ ...item, source: session.id })),
+    )
+    .sort((a, b) => b.saved_at.localeCompare(a.saved_at));
+  if (!ids) return available.slice(0, maxMemoryPreferences);
+  const byId = new Map(available.map((item) => [item.id, item]));
+  const pinned = ids.flatMap((id) => byId.get(id) ?? []);
+  return pinned.length === ids.length ? pinned : [];
+}
 
 /** A suggestion may only come from this agent's current memory boundary. */
-export function nextFocus(agent: Agent, sessions: readonly Session[]) {
-  const eligible = sessions
+function eligibleRecaps(agent: Agent, sessions: readonly Session[]) {
+  return sessions
     .filter(
-      (session) =>
-        session.agent_id === agent.id &&
-        session.memory_epoch === agent.memory_epoch &&
-        session.recap !== null &&
-        (session.status === 'completed' || session.status === 'interrupted'),
+      (session): session is RecappedSession =>
+        inCurrentMemory(agent, session) && session.recap !== null,
     )
     .sort((a, b) => b.started_at.localeCompare(a.started_at));
-  const latest = eligible[0];
+}
+
+function memoryFromRecap(session: RecappedSession): RecapMemory {
+  const shortItems = (items: string[]) =>
+    items
+      .slice(0, 2)
+      .map((item) => (item.length <= 160 ? item : `${item.slice(0, 159).trimEnd()}…`));
+  return {
+    source: { session_id: session.id, recap_version: session.recap_version ?? 1 },
+    coverage: session.recap.coverage,
+    concepts: shortItems(session.recap.covered),
+    questions: shortItems(session.recap.revisit_questions),
+  };
+}
+
+/** Project from saved summaries. A session can use only the exact sources it started with. */
+export function agentMemory(
+  agent: Agent,
+  sessions: readonly Session[],
+  sources?: readonly MemorySource[],
+): RecapMemory[] {
+  const eligible = eligibleRecaps(agent, sessions);
+  if (sources) {
+    const matched = sources.flatMap(({ session_id, recap_version }) => {
+      const session = eligible.find(
+        (item) => item.id === session_id && (item.recap_version ?? 1) === recap_version,
+      );
+      return session ? [memoryFromRecap(session)] : [];
+    });
+    return matched.length === sources.length ? matched : [];
+  }
+  return eligible
+    .filter(({ recap }) => recap.covered.length > 0 || recap.revisit_questions.length > 0)
+    .slice(0, 3)
+    .map(memoryFromRecap);
+}
+
+export function nextFocus(agent: Agent, sessions: readonly Session[]) {
+  const latest = eligibleRecaps(agent, sessions)[0];
   if (latest?.recap) {
     return {
       focus: latest.recap.next_conversation,

@@ -7,6 +7,7 @@ import type {
   EndpointConfig,
   EventEnvelope,
   ModelEvent,
+  ModelPurpose,
   OperationId,
   RequestId,
   Result,
@@ -47,7 +48,7 @@ export interface SecretStore {
 export type ModelRequest = {
   request_id: RequestId;
   generation: number;
-  purpose: 'draft' | 'conversation' | 'recap' | 'memory';
+  purpose: ModelPurpose;
   instructions: string;
   messages: readonly { role: 'user' | 'assistant'; content: string }[];
 };

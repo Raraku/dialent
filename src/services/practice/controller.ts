@@ -1,0 +1,430 @@
+import {
+  requestIdSchema,
+  type PracticeTurn,
+  type Result,
+  type SessionId,
+} from '@/domain/contracts';
+import { generateText } from '@/services/inference/generate-text';
+import { foregroundBusyMessage, reserveForeground } from '@/services/foreground';
+import type { TextGenerationPort } from '@/services/ports';
+import type { VoiceBridge, VoiceEvent } from '@/services/voice/contracts';
+import {
+  maxPracticeReply,
+  maxPracticeUtterance,
+  practiceMessages,
+  type PracticePrompt,
+} from './context';
+
+type Phase =
+  'idle' | 'starting' | 'listening' | 'finishing' | 'responding' | 'speaking' | 'stopping';
+type Operation = {
+  id: string;
+  sequence: number;
+  kind: 'capture' | 'playback';
+  release: () => void;
+};
+type Reply = { text: string; offset: number };
+type Snapshot = {
+  phase: Phase;
+  muted: boolean;
+  caption: { text: string; final: boolean } | null;
+  reply: Reply | null;
+  turns: readonly PracticeTurn[];
+  opened: boolean;
+  closing: 'end' | 'expiry' | null;
+  error: string;
+  recoveryRequired: boolean;
+  unsavedSpeech: boolean;
+};
+
+type Dependencies = {
+  sessionId: SessionId;
+  instructions: PracticePrompt;
+  voice: VoiceBridge;
+  resolveProvider: () => Promise<Result<TextGenerationPort>>;
+  canRun: () => boolean;
+  nearTarget: () => boolean;
+  record: (turn: PracticeTurn) => Result<void>;
+  pause: () => Result<void>;
+};
+
+let nextOperation = 0;
+export const practiceUserTurnLimit = 40;
+const audioPaused = 'Audio paused. Check your audio route before resuming.';
+
+export function createPracticeController({
+  sessionId,
+  instructions: initialInstructions,
+  voice,
+  resolveProvider,
+  canRun,
+  nearTarget,
+  record,
+  pause,
+}: Dependencies) {
+  let state: Snapshot = {
+    phase: 'idle',
+    muted: false,
+    caption: null,
+    reply: null,
+    turns: [],
+    opened: false,
+    closing: null,
+    error: '',
+    recoveryRequired: false,
+    unsavedSpeech: false,
+  };
+  let instructions = initialInstructions;
+  let current: Operation | null = null;
+  let request: AbortController | null = null;
+  let generation = 0;
+  let sequence = 0;
+  let userTurns = 0;
+  let openingAttempted = false;
+  let connected = false;
+  let stopPending: Promise<void> | null = null;
+  let resolveDrain: ((complete: boolean) => void) | undefined;
+  let frozen: Promise<{ turns: readonly PracticeTurn[]; partial: boolean }> | undefined;
+  let sourceIncomplete = false;
+  const listeners = new Set<() => void>();
+
+  function update(patch: Partial<Snapshot>) {
+    state = { ...state, ...patch };
+    listeners.forEach((listener) => listener());
+  }
+
+  function begin(kind: Operation['kind']) {
+    const release = reserveForeground(() => void cancel());
+    if (!release) return null;
+    current = { id: `practice-${++nextOperation}`, sequence: 0, kind, release };
+    return current.id;
+  }
+
+  function finishOperation() {
+    const operation = current;
+    current = null;
+    operation?.release();
+  }
+
+  function append(role: PracticeTurn['role'], text: string, delivery: PracticeTurn['delivery']) {
+    const turn = { sequence: sequence + 1, role, text, delivery };
+    const result = record(turn);
+    if (!result.ok) {
+      sourceIncomplete = true;
+      update({ error: result.error.message });
+      return false;
+    }
+    sequence = turn.sequence;
+    if (role === 'user') userTurns++;
+    update({ turns: [...state.turns, turn] });
+    return true;
+  }
+
+  function settleReply(finished: boolean) {
+    const reply = state.reply;
+    if (!reply) return;
+    const text = reply.text.slice(0, finished ? undefined : reply.offset).trim();
+    if (text) append('assistant', text, finished ? 'spoken' : 'interrupted');
+    update({ reply: null, ...(text ? { opened: true } : {}) });
+  }
+
+  function cancel() {
+    const operation = current;
+    current = null;
+    if (operation?.kind === 'capture' || state.reply || request) sourceIncomplete = true;
+    resolveDrain?.(false);
+    request?.abort();
+    request = null;
+    generation++;
+    settleReply(false);
+    if (state.caption?.final === false) update({ caption: null, unsavedSpeech: true });
+    if (!operation) {
+      if (!stopPending) update({ phase: 'idle' });
+      return stopPending ?? Promise.resolve();
+    }
+    update({ phase: 'stopping' });
+    const pending = voice
+      .stop(operation.id)
+      .catch(() => {
+        update({ error: 'Could not confirm that audio stopped.' });
+      })
+      .finally(() => {
+        operation.release();
+        if (stopPending !== pending) return;
+        stopPending = null;
+        update({ phase: 'idle' });
+      });
+    stopPending = pending;
+    return pending;
+  }
+
+  function pauseWithError(message: string) {
+    sourceIncomplete = true;
+    void cancel();
+    const result = pause();
+    update({ error: result.ok ? message : result.error.message, recoveryRequired: true });
+  }
+
+  async function respond(opening: boolean) {
+    if (frozen || !connected || !canRun() || state.phase !== 'idle') return;
+    const release = reserveForeground(() => {
+      void cancel();
+    });
+    if (!release) {
+      pauseWithError(foregroundBusyMessage);
+      return;
+    }
+    const controller = new AbortController();
+    controller.signal.addEventListener('abort', release, { once: true });
+    request = controller;
+    const version = ++generation;
+    const live = () =>
+      connected && request === controller && !controller.signal.aborted && canRun();
+    update({ phase: 'responding', error: '' });
+    try {
+      const configured = await resolveProvider();
+      if (!live()) return;
+      if (!configured.ok) {
+        pauseWithError(configured.error.message);
+        return;
+      }
+      const wrapUp = nearTarget()
+        ? '\n\nThe session reached its target duration. Offer a brief wrap-up and one possible next angle.'
+        : '';
+      const prompt = { ...instructions, text: instructions.text + wrapUp };
+      const reply = await generateText(
+        configured.value,
+        {
+          request_id: requestIdSchema.parse(`practice-response-${sessionId}-${version}`),
+          generation: version,
+          purpose: 'conversation',
+          instructions: prompt.text,
+          messages: practiceMessages(state.turns, prompt, opening),
+        },
+        controller.signal,
+        maxPracticeReply,
+      );
+      if (!live()) return;
+      request = null;
+      release();
+      if (!reply.ok) {
+        pauseWithError(
+          reply.error.code === 'context_limit'
+            ? 'The model’s context limit was reached. End this session and try a shorter brief, fewer notes, or a model with a larger context window.'
+            : reply.error.message,
+        );
+        return;
+      }
+      const id = begin('playback');
+      if (!id) {
+        pauseWithError(foregroundBusyMessage);
+        return;
+      }
+      update({ phase: 'starting', reply: { text: reply.value, offset: 0 } });
+      try {
+        await voice.play(id, reply.value);
+      } catch {
+        if (current?.id === id)
+          pauseWithError('Could not play the reply. Check the audio output before resuming.');
+      }
+    } catch {
+      if (live()) pauseWithError('Could not get a reply. Check the connection before resuming.');
+    } finally {
+      release();
+      if (request === controller) request = null;
+    }
+  }
+
+  function onEvent(event: VoiceEvent) {
+    if (!connected) return;
+    if (event.kind === 'audio.interrupted') {
+      if (!frozen && !state.recoveryRequired && canRun()) pauseWithError(audioPaused);
+      return;
+    }
+    if (!current || current.id !== event.operationId || event.sequence <= current.sequence) return;
+    if (
+      (event.kind.startsWith('capture.') && current.kind !== 'capture') ||
+      (event.kind.startsWith('playback.') && current.kind !== 'playback')
+    )
+      return;
+    current.sequence = event.sequence;
+    if (event.kind === 'stopped' || event.kind === 'error') {
+      if (current.kind === 'capture') sourceIncomplete = true;
+      finishOperation();
+      settleReply(false);
+      if (resolveDrain) {
+        resolveDrain(false);
+        return;
+      }
+      pauseWithError(event.kind === 'stopped' ? audioPaused : event.detail);
+      return;
+    }
+    if (frozen && !resolveDrain) return;
+    if (!canRun()) {
+      resolveDrain?.(false);
+      return;
+    }
+    switch (event.kind) {
+      case 'capture.started':
+        update({ phase: 'listening' });
+        break;
+      case 'capture.partial':
+        update({ caption: { text: event.text, final: false } });
+        break;
+      case 'capture.draining':
+        update({ phase: 'finishing' });
+        break;
+      case 'capture.final': {
+        finishOperation();
+        const text = event.text.trim();
+        update({ phase: 'idle', caption: { text, final: true } });
+        if (!text || text.length > maxPracticeUtterance) {
+          sourceIncomplete = true;
+          resolveDrain?.(false);
+          update({
+            caption: null,
+            error: 'Try a shorter spoken turn.',
+            unsavedSpeech: Boolean(text),
+          });
+          break;
+        }
+        const recorded = append('user', text, 'final');
+        if (resolveDrain) resolveDrain(recorded);
+        else if (recorded) void respond(false);
+        else pauseWithError(state.error);
+        if (!recorded) update({ caption: null, unsavedSpeech: true });
+        break;
+      }
+      case 'playback.started':
+        update({ phase: 'speaking' });
+        break;
+      case 'playback.progress':
+        if (state.reply)
+          update({
+            reply: {
+              ...state.reply,
+              offset: Math.max(state.reply.offset, Math.min(event.offset, state.reply.text.length)),
+            },
+          });
+        break;
+      case 'playback.finished':
+        finishOperation();
+        settleReply(true);
+        update({ phase: 'idle' });
+        break;
+    }
+  }
+
+  return {
+    getSnapshot: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    connect() {
+      connected = true;
+      const subscription = voice.addListener('onVoiceEvent', onEvent);
+      return () => {
+        connected = false;
+        subscription.remove();
+        void cancel();
+      };
+    },
+    open() {
+      if (frozen || openingAttempted || !connected || !canRun()) return;
+      openingAttempted = true;
+      return respond(true);
+    },
+    waitForAudioStop: () => stopPending ?? Promise.resolve(),
+    resumeWith(context: PracticePrompt) {
+      instructions = context;
+      generation++;
+      openingAttempted = true;
+      update({ error: '', recoveryRequired: false });
+    },
+    resumeFailed(message: string) {
+      update({ error: message, recoveryRequired: true });
+    },
+    async listen() {
+      if (
+        frozen ||
+        !connected ||
+        !canRun() ||
+        state.muted ||
+        state.recoveryRequired ||
+        userTurns >= practiceUserTurnLimit
+      )
+        return;
+      if (current?.kind === 'playback' || request) await cancel();
+      if (
+        frozen ||
+        !connected ||
+        !canRun() ||
+        state.muted ||
+        state.recoveryRequired ||
+        state.phase !== 'idle'
+      )
+        return;
+      const id = begin('capture');
+      if (!id) {
+        pauseWithError(foregroundBusyMessage);
+        return;
+      }
+      update({ phase: 'starting', caption: null, error: '', unsavedSpeech: false });
+      try {
+        await voice.startCapture(id);
+      } catch {
+        if (current?.id === id)
+          pauseWithError(
+            'Could not start local recognition. Check permissions and the microphone route.',
+          );
+      }
+    },
+    async finish() {
+      const operation = current;
+      if (frozen || operation?.kind !== 'capture' || state.phase !== 'listening') return;
+      update({ phase: 'finishing' });
+      try {
+        await voice.finishCapture(operation.id);
+      } catch {
+        if (current?.id === operation.id) pauseWithError('Could not finish this spoken turn.');
+      }
+    },
+    toggleMute() {
+      update({ muted: !state.muted });
+      if (state.muted && current?.kind === 'capture') void cancel();
+    },
+    finishForRecap(expired = false) {
+      if (frozen) return frozen;
+      frozen = (async () => {
+        const operation = current;
+        if (
+          operation?.kind === 'capture' &&
+          (state.phase === 'listening' || state.phase === 'finishing')
+        ) {
+          const needsFinish = state.phase === 'listening';
+          const drained = new Promise<boolean>((resolve) => {
+            const timeout = setTimeout(() => resolveDrain?.(false), 750);
+            resolveDrain = (complete) => {
+              clearTimeout(timeout);
+              resolveDrain = undefined;
+              resolve(complete);
+            };
+          });
+          if (needsFinish) {
+            update({ phase: 'finishing' });
+            void voice.finishCapture(operation.id).catch(() => resolveDrain?.(false));
+          }
+          if (!(await drained)) sourceIncomplete = true;
+        }
+        await cancel();
+        return { turns: [...state.turns], partial: sourceIncomplete };
+      })();
+      update({ closing: expired ? 'expiry' : 'end' });
+      return frozen;
+    },
+    stop: cancel,
+  };
+}

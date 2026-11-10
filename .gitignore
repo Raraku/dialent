@@ -8,8 +8,8 @@ test-results/
 .cache/
 *.tsbuildinfo
 expo-env.d.ts
-ios/
-android/
+/ios/
+/android/
 .env*
 !.env.example
 *.p8

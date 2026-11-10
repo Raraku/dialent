@@ -1,6 +1,6 @@
 # Agent brief and drafting contract
 
-Phase 2 specification, 8 November 2026. This defines the shape and review rules to implement later. It is not application code or evidence of tested model behavior. The interaction is described in [agent creation](agent-creation.md), with worked cases in [creation-examples](creation-examples.md).
+The app validates this shape before saving a model proposal or offering review. The interaction is described in [agent creation](agent-creation.md), with worked cases in [creation-examples](creation-examples.md). See [development and verification](development.md) for implemented paths and simulator evidence.
 
 ## Minimum useful agent
 
@@ -60,6 +60,10 @@ All top-level fields are required; empty arrays or null next_question represent 
 
 Source IDs refer only to material in that request: the saved opening goal, current draft fields/constraints, notes, or available setup turns. For a field such as audience or date, a note does not establish that the information describes the user unless they say so. Source IDs prove that evidence exists, not that a model's interpretation is correct; review and behavioral examples are still necessary.
 
+Reference notes can inform suggested fields. The app rejects a stated area or objective backed only by notes. A citation to a prior edit must match the saved value at that exact field path.
+
+The iOS draft guide sends one request per tap. The destination, model, and possible provider charge are shown before sending. Reference notes are opt-in for each draft screen and limited to 4,000 characters per drafting request. The full local note remains available. The app validates the completed reply locally and keeps the previous draft after a malformed reply or cancellation. A resumed draft restores the proposed fields and next question. Unsubmitted answers stay in memory. An opted-in draft also shows submitted dialogue in **Saved setup transcript**. The provider request uses the same fields in both retention modes.
+
 The app attaches the request ID and base draft revision itself. It never trusts a model-supplied revision or record ID. A request result is eligible only if the draft still exists, its revision is unchanged, and the request has not been cancelled or superseded.
 
 ## Provenance, edits, and suggestions
@@ -111,7 +115,7 @@ For “explain indexing tradeoffs during interviews,” the compiled agent secti
 | --- | --- | --- |
 | “Focus on writes today.” | Current session | Update today's focus; no brief revision. |
 | “Use simpler examples.” | Current session | Honor now. Persist only if the user explicitly asks for future sessions. |
-| “Use simpler examples in future conversations.” | Explicit future preference | Add a bounded memory preference with session provenance; visible in memory and cleared by reset. Offer Edit agent if they want it in the lasting brief. |
+| “Use simpler examples in future conversations.” | Explicit future preference | Point to **Remember a preference** on the recap. The user enters and saves the preference there. It appears with its source conversation in memory. Offer Edit agent for a lasting brief change. |
 | “Change this agent to focus on write-heavy systems.” | Proposed brief edit | Open an edit draft after practice; show affected area/objective/scope and memory consequence before applying. |
 | “Help me prepare for a French exam instead.” | Material new purpose | Suggest a new agent. Repurposing the existing one is a separate explicit choice that resets its memory epoch. |
 

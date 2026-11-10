@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { nextFocus } from '@/domain/continuity';
 import { fixtureAgents } from '@/fixtures/data';
 import { createPreviewStore } from '@/preview/model';
@@ -36,6 +36,47 @@ describe('component preview state boundaries', () => {
     expect(store.saveGoal('   ').ok).toBe(false);
     expect(store.saveGoal('A goal', 'n'.repeat(20_001)).ok).toBe(false);
     expect(store.getSnapshot()).toBe(before);
+  });
+  it('publishes only the current reviewed draft and carries its notes into a new agent', () => {
+    const store = createPreviewStore();
+    const initial = store.saveGoal(
+      'Explain inflation to friends.',
+      'Use grocery prices.',
+      undefined,
+      {
+        area: 'Inflation',
+        intention: 'build',
+        approach: '',
+      },
+    );
+    if (!initial.ok) throw new Error(initial.error.message);
+    const updated = store.saveGoal(
+      initial.value.opening_goal,
+      initial.value.notes,
+      initial.value.id,
+      {
+        area: 'Everyday inflation',
+        intention: 'prepare',
+        approach: 'Invite concrete examples.',
+      },
+    );
+    if (!updated.ok) throw new Error(updated.error.message);
+    expect(store.publishDraft(initial.value.id, initial.value.revision).ok).toBe(false);
+    const result = store.publishDraft(updated.value.id, updated.value.revision);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        notes: 'Use grocery prices.',
+        brief: {
+          name: 'Everyday inflation',
+          primary_objective: 'Explain inflation to friends.',
+          default_intention: 'prepare',
+        },
+      },
+    });
+    expect(store.getSnapshot().drafts).not.toContainEqual(updated.value);
+    expect(store.getSnapshot().agents[0]).toEqual(base);
+    expect(store.publishDraft(updated.value.id, updated.value.revision).ok).toBe(false);
   });
   it('keeps continuity for a rename and rejects a stale reviewed revision', () => {
     const store = createPreviewStore();
@@ -114,9 +155,15 @@ describe('component preview state boundaries', () => {
       store.applyBriefEdit(base.id, 1, { ...base.brief, name: 'Updated indexes' }, 'update').ok,
     ).toBe(true);
   });
-  it('requires a situation for Prepare and honors a per-session transcript override', () => {
+  it('validates per-session rehearsal details and honors a transcript override', () => {
     const store = createPreviewStore();
     store.setTranscriptDefault(true);
+    const rehearsal = {
+      audience: 'Team leads',
+      ai_role: 'Skeptical reviewer',
+      position: 'Recommend indexing the foreign key.',
+      event_date: '2026-11-24',
+    };
     expect(
       store.beginSession({
         agent: base,
@@ -133,10 +180,46 @@ describe('component preview state boundaries', () => {
         focus: 'An argument',
         minutes: 5,
         situation: 'A team meeting',
+        scenarioDetails: { ...rehearsal, event_date: '2026-11-31' },
+      }).ok,
+    ).toBe(false);
+    expect(
+      store.beginSession({
+        agent: base,
+        intention: 'prepare',
+        focus: 'An argument',
+        minutes: 5,
+        situation: 'A team meeting',
+        scenarioDetails: rehearsal,
         saveTranscript: false,
       }).ok,
     ).toBe(true);
-    expect(store.getSnapshot().activeSession?.save_transcript).toBe(false);
+    expect(store.getSnapshot().activeSession).toMatchObject({
+      save_transcript: false,
+      scenario: { situation: 'A team meeting', ...rehearsal },
+    });
+    expect(store.getSnapshot().agents.find(({ id }) => id === base.id)?.brief).toEqual(base.brief);
+  });
+  it('excludes paused time and adds exactly one finished preview entry to history', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      const store = createPreviewStore();
+      const result = start(store);
+      if (!result.ok) throw new Error(result.error.message);
+      now.mockReturnValue(6000);
+      store.pauseSession(result.value, true);
+      expect(store.getSnapshot().activeSession?.active_seconds).toBe(5);
+      now.mockReturnValue(31_000);
+      store.pauseSession(result.value, false);
+      now.mockReturnValue(33_000);
+      store.endSession(result.value);
+      store.endSession(result.value);
+      const entries = store.getSnapshot().sessions.filter(({ id }) => id === result.value);
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({ active_seconds: 7, status: 'completed', recap: null });
+    } finally {
+      now.mockRestore();
+    }
   });
   it('resets component edits and settings without modifying authored fixtures', () => {
     const store = createPreviewStore();

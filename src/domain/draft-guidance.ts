@@ -1,0 +1,235 @@
+import { z } from 'zod';
+import { agentBriefSchema, intentionSchema, modelIdSchema, type AgentBrief } from './contracts';
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+const candidateSchema = agentBriefSchema.extend({
+  name: agentBriefSchema.shape.name.nullable(),
+  knowledge_area: agentBriefSchema.shape.knowledge_area.nullable(),
+  primary_objective: agentBriefSchema.shape.primary_objective.nullable(),
+  first_conversation: z.strictObject({
+    focus: text(500).nullable(),
+    opening_question: text(500).nullable(),
+  }),
+});
+const originSchema = z.strictObject({
+  path: text(100),
+  origin: z.enum(['stated', 'suggested']),
+});
+const reviewFields = ['knowledge_area', 'primary_objective', 'goal_selection'] as const;
+const editableFieldSchema = z.enum([
+  'knowledge_area',
+  'primary_objective',
+  'default_intention',
+  'approach',
+]);
+export type DraftEdit = z.infer<typeof editableFieldSchema>;
+
+const guidanceSchema = z.strictObject({
+  schema_version: z.literal(1),
+  candidate: candidateSchema,
+  origins: z.array(originSchema).max(64),
+  unresolved: z
+    .array(
+      z.strictObject({
+        field: text(100),
+        reason: text(300),
+        blocking: z.boolean(),
+      }),
+    )
+    .max(3),
+  next_question: text(500).nullable(),
+  goal_options: z
+    .array(
+      z.strictObject({
+        knowledge_area: text(500),
+        primary_objective: text(2000),
+      }),
+    )
+    .max(3),
+});
+
+const generationSchema = guidanceSchema.extend({
+  origins: z.array(originSchema.extend({ source_ids: z.array(text(40)).max(8) })).max(64),
+});
+export type GoalOption = z.infer<typeof guidanceSchema>['goal_options'][number];
+export type DraftGuidance = z.infer<typeof guidanceSchema>;
+
+export function draftQuestion(guidance?: DraftGuidance) {
+  return (
+    guidance?.next_question ??
+    (guidance?.goal_options.length ? 'Which goal would you like to work on first?' : null)
+  );
+}
+
+export const draftDetailsSchema = z.strictObject({
+  area: z.string().max(500),
+  intention: intentionSchema,
+  approach: z.string().max(200),
+  objective: z.string().max(2000).optional(),
+  edits: z.array(editableFieldSchema).max(4).optional(),
+  guidance: guidanceSchema.optional(),
+  selectedGoal: guidanceSchema.shape.goal_options.element.optional(),
+  questions: z.number().int().min(0).max(100).optional(),
+  draftingModel: modelIdSchema.optional(),
+});
+export type DraftDetails = z.infer<typeof draftDetailsSchema>;
+
+export function fieldOrigin(details: DraftDetails | undefined, path: string, fallback: string) {
+  if (details?.edits?.some((field) => field === path || path.startsWith(`${field}.`)))
+    return 'Edited';
+  if (details?.selectedGoal && (path === 'knowledge_area' || path === 'primary_objective'))
+    return 'Selected';
+  const origin = details?.guidance?.origins.find(
+    (item) => item.path === path || item.path.startsWith(`${path}.`),
+  )?.origin;
+  return origin === 'suggested' ? 'Suggested' : origin === 'stated' ? 'From your input' : fallback;
+}
+
+export function leafPaths(value: unknown, prefix = '', includeNull = false): string[] {
+  if (value === null) return includeNull ? [prefix] : [];
+  if (typeof value !== 'object') return [prefix];
+  return Object.entries(value).flatMap(([key, child]) =>
+    key === 'schema_version' && !prefix
+      ? []
+      : leafPaths(child, prefix ? `${prefix}.${key}` : key, includeNull),
+  );
+}
+
+export function atPath(value: unknown, path: string): unknown {
+  return path
+    .split('.')
+    .reduce<unknown>(
+      (current, key) =>
+        current !== null && typeof current === 'object'
+          ? (current as Record<string, unknown>)[key]
+          : undefined,
+      value,
+    );
+}
+
+export function previousStatedFields(guidance: DraftGuidance) {
+  return Object.fromEntries(
+    guidance.origins
+      .filter(({ origin }) => origin === 'stated')
+      .map(({ path }) => [path, atPath(guidance.candidate, path)]),
+  );
+}
+
+export function acceptedFieldOrigins(brief: AgentBrief, details: DraftDetails) {
+  const guidance = details.guidance;
+  return Object.fromEntries(
+    leafPaths(brief).map((path) => {
+      const edited = details.edits?.some((field) => path === field || path.startsWith(`${field}.`));
+      const unchanged = guidance && atPath(brief, path) === atPath(guidance.candidate, path);
+      const original = unchanged && guidance.origins.find((item) => item.path === path)?.origin;
+      const selected =
+        details.selectedGoal && (path === 'knowledge_area' || path === 'primary_objective');
+      const origin = edited
+        ? 'user_edit'
+        : selected
+          ? 'suggested'
+          : original || (!guidance && path === 'primary_objective' ? 'stated' : 'suggested');
+      return [path, origin] as const;
+    }),
+  );
+}
+
+/** Validate every proposed leaf and strip request-local references before persistence. */
+export function validateGuidance(
+  value: unknown,
+  sourceIds: ReadonlySet<string>,
+  priorStated: Readonly<Record<string, unknown>> = {},
+  userFields: Readonly<Record<string, unknown>> = {},
+): DraftGuidance | null {
+  const parsed = generationSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const { candidate, origins, unresolved, goal_options } = parsed.data;
+  const leaves = new Set(leafPaths(candidate));
+  const knownPaths = new Set([...leafPaths(candidate, '', true), ...reviewFields]);
+  const seen = new Set<string>();
+  for (const { path, origin, source_ids } of origins) {
+    const proposed = atPath(candidate, path);
+    const retained =
+      source_ids.includes('previous_stated') &&
+      Object.hasOwn(priorStated, path) &&
+      priorStated[path] === proposed;
+    const edited =
+      source_ids.includes('previous_user_fields') && atPath(userFields, path) === proposed;
+    const direct = source_ids.some((id) => id === 'goal' || id === 'answer');
+    const purpose = path === 'knowledge_area' || path === 'primary_objective';
+    const personal =
+      path === 'starting_point' ||
+      ['scenario.audience', 'scenario.position', 'scenario.event_date'].includes(path);
+    if (
+      !leaves.has(path) ||
+      seen.has(path) ||
+      new Set(source_ids).size !== source_ids.length ||
+      source_ids.some((id) => !sourceIds.has(id)) ||
+      (source_ids.includes('previous_stated') && !retained) ||
+      (source_ids.includes('previous_user_fields') && !edited) ||
+      (origin === 'stated' &&
+        !retained &&
+        !direct &&
+        !edited &&
+        (purpose || !source_ids.includes('notes'))) ||
+      (personal && (origin !== 'stated' || (!direct && !retained)))
+    )
+      return null;
+    seen.add(path);
+  }
+  if (
+    seen.size !== leaves.size ||
+    unresolved.some(
+      ({ field, blocking }) =>
+        !knownPaths.has(field) || (blocking && !reviewFields.some((item) => item === field)),
+    ) ||
+    goal_options.length === 1 ||
+    new Set(goal_options.map((item) => JSON.stringify(item))).size !== goal_options.length
+  )
+    return null;
+  return {
+    ...parsed.data,
+    origins: origins.map(({ path, origin }) => ({ path, origin })),
+  };
+}
+
+export function blockingField(details: DraftDetails) {
+  const guidance = details.guidance;
+  if (!guidance) return undefined;
+  if (
+    guidance.goal_options.length ||
+    guidance.unresolved.some(({ field, blocking }) => field === 'goal_selection' && blocking)
+  )
+    return 'goal_selection';
+  if (
+    !details.area.trim() ||
+    (guidance.unresolved.some(({ field, blocking }) => field === 'knowledge_area' && blocking) &&
+      !details.edits?.includes('knowledge_area'))
+  )
+    return 'knowledge_area';
+  if (
+    !details.objective?.trim() ||
+    (guidance.unresolved.some(({ field, blocking }) => field === 'primary_objective' && blocking) &&
+      !details.edits?.includes('primary_objective'))
+  )
+    return 'primary_objective';
+  return undefined;
+}
+
+export function applyGuidance(details: DraftDetails, guidance: DraftGuidance): DraftDetails {
+  const edited = new Set(details.edits);
+  const candidate = guidance.candidate;
+  return {
+    ...details,
+    guidance,
+    area: edited.has('knowledge_area')
+      ? details.area
+      : (details.selectedGoal?.knowledge_area ?? candidate.knowledge_area ?? ''),
+    objective: edited.has('primary_objective')
+      ? (details.objective ?? '')
+      : (details.selectedGoal?.primary_objective ?? candidate.primary_objective ?? ''),
+    intention: edited.has('default_intention') ? details.intention : candidate.default_intention,
+    approach: edited.has('approach') ? details.approach : (candidate.approach.preferences[0] ?? ''),
+    questions: (details.questions ?? 0) + Number(guidance.next_question !== null),
+  };
+}

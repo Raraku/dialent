@@ -1,6 +1,6 @@
 # MVP implementation plan
 
-Status: Phases 01–02 are specified. Phase 03 is complete: the Expo development build opens the Agents preview on the iPhone 17 Pro simulator (iOS 26.4). Phase 04 starts with a native voice experiment and mocked replies. Physical iPhone audio tests and direct endpoint tests remain pending; 04.07 is deferred. Evidence: [development and verification](development.md).
+Status: Phases 01–03 are complete. Phases 05–12 are implemented and verified with local fixtures. The simulator checks in Phases 04 and 13–14 cover native app behavior, Release builds, and failure paths. Physical audio, live inference, supported-device sign-off, distribution, and pilot gates remain open. Task 04.07 is deferred. See [development and verification](development.md).
 
 ## Scope and working rules
 
@@ -71,20 +71,20 @@ Completion gate met: the fixture client builds and opens in the iPhone simulator
 
 Prerequisites: Phases 01 and 03. Start with synthetic content and mocks. No numeric paid-test allowance has been agreed; bound and explicitly select any user-funded live experiment before running it.
 
-First verify that the simulator can play and interrupt a canned reply in an isolated development screen. Then add microphone permission and local recognition checks, and verify the full spoken turn on a physical iPhone. Use mocked replies until the native path works.
+The isolated [Voice Lab](voice-lab.md) is installed in the physical iPhone development build. The user confirmed the native playback, interruption, and spoken-turn checks on the phone. The lab now includes an optional single-endpoint test, verified against mock responses. Live endpoint compatibility and the remaining physical audio checks are still open.
 
-- [ ] **04.01** Build the native recognition/TTS experiment in a development client with mocked text inference and the proposed speech adapter; enforce local-only recognition.
-- [ ] **04.02** Verify microphone/speech permissions, locale/assets, on-device availability, capture, playback, echo behavior, and cleanup on a physical iPhone.
-- [ ] **04.03** Test direct mobile text requests through the single OpenAI-compatible text adapter: streaming, nonstreaming fallback, schema validation, key errors, and a manually entered model ID.
-- [ ] **04.04** Test explicit interruption: stop playback, abort generation, clear queued speech, and exclude/mark unheard output in subsequent context.
-- [ ] **04.05** Evaluate automatic turn detection and speaking interruption; keep explicit turn controls as the baseline and record measured limitations.
-- [ ] **04.06** Verify final recognized/generated text, stable turn IDs/order, partial captions, delivery progress, late events, and transcript-off behavior.
+- [x] **04.01** Build the native recognition/TTS experiment in a development client with mocked text inference and enforce local-only recognition. Evidence: [Voice Lab](voice-lab.md), successful signed Debug build and installation, and an iOS bundle served to the iPhone 18 Pro (iOS 27.2). Physical audio checks remain in 04.02.
+- [ ] **04.02** Verify microphone/speech permissions, locale/assets, on-device availability, capture, playback, echo behavior, and cleanup on a physical iPhone. User reported the lab worked on iPhone 18 Pro (iOS 27.2); detailed route and cleanup checks are still pending.
+- [ ] **04.03** Test direct mobile text requests through the single OpenAI-compatible text adapter. The user reported HTTP 200 and an out-of-sequence choice. The simulator verified nonzero choices, early and provider-specific finish markers, separate streaming usage frames, and the distinction between a reachable endpoint and readable assistant text. A normal streamed reply passed. Live practice requests with the reference model remain open. [Connection test details](voice-lab.md#optional-endpoint-test)
+- [x] **04.04** Verify explicit interruption stops playback and generation. The simulator handed interrupted playback to a new capture, sent only the delivered assistant prefix in later context, and closed a cancelled stream before recap generation. [Simulator evidence](development.md#verification-evidence)
+- [ ] **04.05** Evaluate automatic turn detection and speaking interruption; keep explicit turn controls as the baseline and record measured limitations. The simulator measured explicit playback interruption. Its local recognition model failed to load during the silence and turn detection trials. [Simulator speech evidence](development.md#local-speech-recognition-on-the-simulator)
+- [x] **04.06** Verify finalized text, stable turn order, partial captions, delivery progress, late events, and transcript-off behavior with synthetic speech and loopback inference. After simulator relaunch, SQLite retained ordered turns only for the opted-in conversation. Physical recognition accuracy remains part of **04.02**. [Simulator evidence](development.md#verification-evidence).
 - [ ] **04.07** **Deferred — removed from MVP:** ChatGPT authorization and its mobile spike, per the user's scope reduction on 8 November 2026. This task does not gate later phases.
-- [ ] **04.08** Test speaker and supported wired/Bluetooth routes, disconnection, calls, silent mode, screen locking, backgrounding, and process termination.
-- [ ] **04.09** Test network loss, timeout, expired/removed keys, rate limits, and quota exhaustion; measure stable/poor-network latency and verify no audio buffering for later upload.
+- [ ] **04.08** Test speaker and supported wired/Bluetooth routes, disconnection, calls, silent mode, screen locking, backgrounding, and process termination. The simulator exercised real backgrounding and process termination and replayed native audio interruption and route-change notifications. Physical audio and system events remain open. [Simulator evidence](development.md#verification-evidence)
+- [ ] **04.09** Test network loss, timeout, expired/removed keys, rate limits, and quota exhaustion. The simulator verified a dropped reply, rejected credentials, and explicit recovery with the original model. Measure stable and poor-network latency and verify audio cleanup on the physical device. [Simulator evidence](development.md#verification-evidence)
 - [ ] **04.10** Run creation and 5/10/15-minute samples with synthetic content under an explicitly bounded live-test request allowance; record usage/price assumptions, recognition quality, latency, and context limits.
-- [ ] **04.11** Select the native speech implementation, supported iPhone/OS range, reference endpoint/model, adapter contracts, request/context/output limits, and achievable performance targets. Resolve any failure of the required local-speech path before proceeding.
-- [ ] **04.12** Remove/isolate experimental code and keep other integration work out of the production path. Keep one supported speech stack and record the tested endpoint capabilities in the docs.
+- [ ] **04.11** Select the native speech implementation, supported iPhone/OS range, reference endpoint/model, adapter contracts, request/context/output limits, and achievable performance targets. The Release app launched and ran offline creation on the iOS 17.2 simulator, which reported local recognition unavailable. iOS 16.4 is the build minimum. The reference endpoint and supported physical iPhone/OS range remain open. [Release simulator evidence](development.md#release-on-ios-172)
+- [x] **04.12** Isolate Voice Lab to the iOS development build and keep one speech stack. The clean Release build omitted lab controls, and the development simulator still opened the lab from Settings. [Tested endpoint capabilities](voice-lab.md#optional-endpoint-test), [verification evidence](development.md#verification-evidence).
 
 Completion gate: native speech plus direct BYOK works on a documented iPhone/OS range with reliable interruption, source handling, and acceptable measured latency/usage. Any required voice shortfall is resolved before full integration.
 
@@ -92,18 +92,18 @@ Completion gate: native speech plus direct BYOK works on a documented iPhone/OS 
 
 Prerequisites: Phases 01, 03, and 04.
 
-- [ ] **05.01** Set up isolated local development/test/pilot database configurations and migrations; no API, auth service, hosted database, or server queue.
-- [ ] **05.02** Implement connection metadata and SecureStore credentials, replacement, expiry errors, explicit disconnect, and orphaned-key cleanup without Repartee sign-in.
-- [ ] **05.03** Implement HTTPS endpoint validation, origin-bound credentials, redirect restrictions, manual model IDs, and a synthetic connection test with a quota-use notice.
-- [ ] **05.04** Create SQLite tables/constraints for AppSettings, EndpointConfig, drafts, agents, brief/notes revisions, sessions, optional turns, recaps, memory, and reminders.
-- [ ] **05.05** Add minimal local operation receipts, generations, work metadata, usage records, and deletion markers; never persist raw retry payloads when saving is off.
-- [ ] **05.06** Implement revision checks, transactions, pagination, input limits, stable errors, and agent-scoped repository queries.
-- [ ] **05.07** Implement the foreground generation coordinator with bounded retries, source-revision checks, and cancellation for deletion/superseded work; persist work metadata only when sources are durable.
-- [ ] **05.08** Implement one local setup/practice interaction coordinator and typed provider/speech events; ignore stale generations and serialize queued recap/memory work with interactive inference while foregrounded.
-- [ ] **05.09** Add local duration/request/context limits, reported-usage accounting, and explicit unknown-cost handling; never imply provider-wide budget enforcement.
-- [ ] **05.10** Add bounded content-free local diagnostics; no hosted analytics or default content upload.
-- [ ] **05.11** Implement transcript retention checks, backup exclusions/device data protection, deletion invalidation, and restart-safe full-reset markers before feature persistence grows.
-- [ ] **05.12** Verify migrations, rollback, duplicate operations, missing secure entries, full/locked/unavailable local storage, stale events, and no raw persisted text with saving off.
+- [x] **05.01** Set up isolated local development/test/pilot database configurations and migrations. Debug and Release use separate local files, and automated tests use temporary databases. Evidence is in the [storage implementation](../src/services/storage/device-store.native.ts) and [verification record](development.md#verification-evidence).
+- [x] **05.02** Store one connection’s settings in SQLite and bind its device-only Keychain credential to the saved origin and revision. Preserve the connection on upgrade, report missing or rejected credentials, and clear orphaned credentials on a fresh install. Disconnect preserves the library. [Simulator evidence](development.md#verification-evidence)
+- [x] **05.03** Implement HTTPS endpoint validation, origin-bound credentials, redirect restrictions, manual model IDs, and a synthetic connection test with a quota-use notice. Evidence is in the [connection panel](../src/features/connection/endpoint-panel.tsx) and [adapter tests](../tests/integration/openai-compatible.test.ts).
+- [x] **05.04** Create SQLite tables and constraints for settings, endpoint configuration, drafts, agents, brief and notes revisions, sessions, opted-in turns, and reminders. Recaps and saved preferences live in validated session records. Memory projects those records within the agent’s current epoch. [Migrations](../src/services/storage/database.ts), [data model](data-model.md), [storage tests](../tests/integration/local-library.test.ts).
+- [x] **05.05** Add minimal local operation receipts, generations, work metadata, usage records, and deletion markers. The worked-case simulator retained unique activation receipts, recap source revisions, and content-free request records. Separate reset and deletion checks cover retries and late work. [Data model](data-model.md#entities), [storage tests](../tests/integration/local-library.test.ts), [simulator evidence](development.md#verification-evidence).
+- [x] **05.06** Implement revision checks, transactions, pagination, input limits, stable errors, and agent-scoped repository queries. [SQLite checks](../tests/integration/local-library.test.ts) cover stale writes, rollback, scoped history and revisions, and recovery. The simulator verified stale notes protection, notes consent, scoped pagination, and historical revision pinning across relaunch.
+- [x] **05.07** Bind foreground draft and recap work to its source revision. Cancel it on deletion or supersession, including while credentials load. Draft requests send once per action. Recaps permit one repair for invalid output, then use explicit retry when the source is available. Only retained turns can support retry after restart. [Simulator evidence](development.md#verification-evidence)
+- [x] **05.08** Share one foreground reservation across audio, setup guidance, practice, recaps, and connection operations. Keep the reservation until native audio stops. Typed operation events reject stale callbacks. Recap work can be retried after a conflicting operation, and memory is projected locally from retained summaries. [Simulator evidence](development.md#verification-evidence)
+- [x] **05.09** Bound practice duration, turns, request time, output tokens, and context. Show reported input and output counts separately, mark missing counts, and leave cost unknown.
+- [x] **05.10** Keep the latest 100 attempted AI requests in local diagnostics. Store request purpose, elapsed time, normalized status, output limit, and reported usage. [Simulator evidence](development.md#verification-evidence)
+- [x] **05.11** Enforce transcript opt-in in SQLite, exclude the database directory from backup, apply iOS data protection, invalidate pending writes on deletion, and persist the local-reset marker until device cleanup succeeds. [Native storage module](../modules/repartee-storage/ios/ReparteeStorageModule.swift), [verification](development.md#verification-evidence)
+- [x] **05.12** Verify migrations, rollback, duplicate operations, missing secure entries, full/locked/unavailable local storage, stale events, and no raw persisted text with saving off. [Simulator and automated evidence](development.md#verification-evidence)
 
 Completion gate: local records, credentials, events, and foreground generation honor retention, origin, revision, and deletion boundaries. Recovery is limited to durable sources.
 
@@ -111,18 +111,18 @@ Completion gate: local records, credentials, events, and foreground generation h
 
 Prerequisites: Phases 02 and 05.
 
-- [ ] **06.01** Implement local draft create/list/read services and the collecting/reviewable/compiling/activated/discarded/expired lifecycle.
-- [ ] **06.02** Merge finalized spoken and typed setup into one revisioned stream; persist only the structured draft and permitted raw dialogue.
-- [ ] **06.03** Write the setup-guide instructions to extract the goal, ask one material question at a time, preserve user constraints, and avoid invented personal details.
-- [ ] **06.04** Integrate structured draft generation and validate its schema, provenance, required fields, and consistency with the request; reject invalid outputs and use bounded retries.
-- [ ] **06.05** Support manual field edits and transcript corrections; prevent stale generation results from overwriting them.
-- [ ] **06.06** Implement the prompt compiler from accepted brief fields and application-owned templates; keep notes and memory in separate reference context.
-- [ ] **06.07** Encode the shared behavior: explanations when needed, return to conversation, relevant follow-ups, uncertainty, and no scoring or readiness judgments.
-- [ ] **06.08** Store immutable accepted brief/configuration revisions, exact compiled agent instructions, template/renderer/model metadata, compact provenance, and hashes; never retain a full setup dialogue as provenance.
-- [ ] **06.09** Implement activation against the exact reviewed draft revision, atomically publishing the agent, initial notes, and configuration with one idempotent result.
-- [ ] **06.10** Close setup capture and drain final messages before review; reject late draft changes once compilation starts, and preserve the draft after failures.
-- [ ] **06.11** Implement structured-draft resume/discard/expiry; explain that exact unsaved dialogue cannot be restored. Purge saved setup transcripts on activation and retain only compact provenance/content-free receipts.
-- [ ] **06.12** Verify the example goal set, unrelated goals, missing objectives, corrected speech, malicious notes, stale revisions, duplicate activation, and drafting/provider failures.
+- [x] **06.01** Implement local draft creation, listing, resumption, and lifecycle. Reviewability derives from the saved goal and structured brief. Compilation and activation share a transaction. Discard and expiry remove draft content. [Lifecycle](data-model.md#draft-lifecycle), [storage tests](../tests/integration/local-library.test.ts).
+- [x] **06.02** Put finalized speech in the same editable goal or answer field as typed input. Save the corrected goal and structured draft, with follow-up answers kept in memory until sent.
+- [x] **06.03** Write the [setup-guide instructions](../src/services/drafting/draft-guide.ts) for a coherent goal, one material follow-up, preservation of explicit edits, and user-stated evidence for personal details. Behavioral quality with live models remains part of Phase 13.
+- [x] **06.04** Generate structured drafts through the [configured endpoint](../src/services/drafting/draft-guide.ts). Validate shape and source references before saving. Each tap sends at most one request. A failure retains the previous draft for a user-initiated retry. See the [tests](../tests/integration/draft-guide.test.ts) and [simulator evidence](development.md#verification-evidence).
+- [x] **06.05** Let users correct recognized text and protect direct edits. Revision checks and cancellation prevent stale suggestions from overwriting a newer draft.
+- [x] **06.06** Compile reviewed briefs with an application-owned template. The [compiler](../src/domain/agent-prompt.ts) receives only the accepted brief. Notes and memory are separate inputs for the runtime context in 08.03.
+- [x] **06.07** Encode explanations followed by a return to conversation, relevant questions, uncertainty, and no scoring or readiness judgments in the [agent prompt](../src/domain/agent-prompt.ts).
+- [x] **06.08** Store immutable accepted brief revisions with the exact compiled instructions, template and renderer versions, configured drafting model when known, compact field origins, and a SHA-256 fingerprint. Older revisions receive fingerprints of their existing prompts. Agent detail exposes the accepted revision and prompt. [Simulator evidence](development.md#verification-evidence)
+- [x] **06.09** Publish the exact reviewed draft revision, initial notes, and compiled configuration in one transaction. Repeating activation of the same draft revision returns the existing agent. Evidence covers rollback in [automated SQLite tests](../tests/integration/local-library.test.ts) and duplicate publication on the [simulator](development.md#verification-evidence).
+- [x] **06.10** Wait for finalized speech before review. Explicit pause discards the pending result, and late callbacks or outdated revisions cannot modify a published draft.
+- [x] **06.11** Resume and discard structured drafts, expire them after 30 inactive days on launch or return to the foreground, and show how to re-enter an unsent answer. Activation removes the draft and keeps its receipt and compact provenance. Setup dialogue is transient by default.
+- [x] **06.12** Verify the 12 [authored creation cases](creation-examples.md#simulator-replay) with simulator fixtures, including unrelated goals, missing objectives, corrected speech, malicious notes, stale revisions, duplicate activation, and drafting/provider failures. Live model fidelity remains in **13.03**.
 
 Completion gate: a rough goal produces a faithful, reviewable brief and one persistent agent with traceable instructions. No model response can activate or silently redefine the agent.
 
@@ -130,16 +130,17 @@ Completion gate: a rough goal produces a faithful, reviewable brief and one pers
 
 Prerequisites: Phases 02, 04, and 06.
 
-- [ ] **07.01** Implement account-free onboarding and provider setup when inference is first needed; let users enter/save their initial goal before connecting, and explain local data and provider processing.
-- [ ] **07.02** Build the goal-entry screen with speaking, typed setup, optional notes, and permission-denied fallback.
-- [ ] **07.03** Connect creation to local speech and the selected text adapter, with visible microphone state, explicit turn/interrupt controls, pause, and explicit resume.
-- [ ] **07.04** Render follow-up questions and an evolving brief from finalized messages; clearly distinguish suggestions from user-stated information.
-- [ ] **07.05** Implement transcript correction, direct field editing, and conversational refinement while preserving confirmed edits. Preview brief editing/review/cancel components exist; durable drafting, protected provenance, and AI refinement remain pending. See [components](components.md).
-- [ ] **07.06** Build review with purpose, area, approach, scope, scenario, and proposed opening; offer Create agent, Refine, and Save draft.
-- [ ] **07.07** Handle lost connection, missing credentials, capability/generation failure, revision conflict, duplicate submission, cancellation, and structured-draft resumption.
-- [ ] **07.08** Build the Agents list with names/objectives, unfinished drafts, and empty-state example goals that enter the normal creation flow.
-- [ ] **07.09** Build basic agent detail with the accepted brief/notes and Start first conversation; creation must not start recording automatically.
-- [ ] **07.10** Verify a clear goal, a vague goal, and a corrected spoken goal all reach the expected saved agent on-device, including leaving and reopening setup.
+- [x] **07.01** Offer account-free [provider setup](../src/app/connection.tsx) from Settings and after entering a goal. The [creation screen](../src/app/create.tsx) saves the goal before opening connection setup and shows the destination and contents of the first requested model call.
+- [x] **07.02** Support speaking, typed setup, and optional notes. The simulator verified that denied recognition leaves typed setup available.
+- [x] **07.03** Connect the same draft flow to local recognition and the selected endpoint. Show microphone state and explicit Finish and Pause controls. Continuing after Pause takes a new Speak action.
+- [x] **07.04** Render one follow-up question, goal choices, and an evolving brief from finalized typed input. Label suggestions and edits separately. The [simulator run](development.md#verification-evidence) exercised a restored follow-up and protected edit.
+- [x] **07.05** Correct final speech before submission, edit structured fields, and refine through follow-up questions. The draft validator and state protect confirmed edits.
+- [x] **07.06** Show purpose, area, approach, scope, preparation scenario, and the proposed opening in [review](../src/features/agents/brief-review.tsx). Offer Create agent, Refine, and Save draft. Review and activation use the same [brief resolver](../src/domain/reviewed-draft.ts).
+- [x] **07.07** Handle lost connection, missing credentials, capability and generation failures, revision conflict, duplicate submission, cancellation, and structured-draft resumption. The simulator replaced only a missing key and returned to the same draft. [Simulator evidence](development.md#verification-evidence), [draft tests](../tests/integration/draft-guide.test.ts).
+- [x] **07.08** Show agents, unfinished drafts, and example goals that enter the normal creation flow.
+- [x] **07.09** Show accepted brief and notes on agent detail, with a separate action to start a conversation. Publication opens detail with the microphone off.
+- [x] **07.10** Verified a clear typed goal offline and a vague spoken goal with a corrected follow-up on the simulator. Both resumed after relaunch and published the reviewed brief. Recognition events and endpoint replies were synthetic. [Verification evidence](development.md#verification-evidence)
+- [x] **07.11** Offer creation transcript opt-in before setup. Keep submitted setup dialogue while the draft is active and purge it on activation, discard, expiry, or reset. The simulator verified migration, relaunch, and cleanup. [Retention rules](data-model.md#draft-lifecycle), [verification](development.md#verification-evidence).
 
 Completion gate: a user can create a useful agent through the intended goal-first experience, with a working typed setup fallback and recoverable drafts.
 
@@ -147,19 +148,19 @@ Completion gate: a user can create a useful agent through the intended goal-firs
 
 Prerequisites: Phases 04, 05, and 07.
 
-- [ ] **08.01** Build conversation setup from the agent's suggested intention/focus and target duration; reuse saved Prepare context and ask only for missing scenario details.
-- [ ] **08.02** Create sessions from an accepted active agent revision; reject stale revisions, archived/deleted agents, unusable connections, and competing local interactions.
-- [ ] **08.03** Compose runtime context from application rules, the accepted agent configuration, today's brief, notes, compatible memory when available, and current exchanges.
-- [ ] **08.04** Implement persistent session metadata separately from transient listening/responding/speaking/muted states, optional text persistence, and recap availability.
-- [ ] **08.05** Integrate native recognition/TTS with direct text inference; resolve the selected user credential securely and stop local capture/playback immediately on cancellation.
-- [ ] **08.06** Implement Build, Refresh, and Prepare behavior, including explanations during rehearsal and a return to the scenario afterward.
-- [ ] **08.07** Build the conversation screen with focus, intention, timer, audio state, live partial/final text, and a visible transcript-saving choice established before start. Controlled approach/length/retention and conversation UI now exist in the preview; actual timing/speech/events remain pending.
-- [ ] **08.08** Implement mute, pause/resume, explicit interruption, and end, including provider cancellation and unheard-output handling.
-- [ ] **08.09** Implement foreground/background, lock-screen, call, route-change, and app-termination behavior; returning to the foreground must not resume capture.
-- [ ] **08.10** Implement target wrap-up, local active/lifetime caps, paused expiry, request deadlines, and startup reconciliation of abandoned sessions.
-- [ ] **08.11** Implement explicit reconnection with a new generation and available context; reject stale events and avoid automatic replay or provider switching.
-- [ ] **08.12** Expose partial/unsaved speech and finish as interrupted when recovery is impossible; after process death, preserve metadata and only opted-in saved turns.
-- [ ] **08.13** Verify each intention with the same saved agent and confirm session steering leaves the lasting objective/configuration unchanged.
+- [x] **08.01** Build [conversation setup](../src/app/agents/[agentId]/setup.tsx) with suggested intention, focus, and duration. Preserve the saved Prepare scenario when the situation is unchanged. Ask for the situation when it is absent.
+- [x] **08.02** Start from the current accepted agent and check connection, audio readiness, and foreground availability before creating a session. Storage tests reject stale, archived, and deleted agents and missing connections. The simulator verified that busy and backgrounded starts leave practice inactive. [Simulator evidence](development.md#verification-evidence)
+- [x] **08.03** Compose runtime context from the exact accepted prompt, today’s setup, selected notes, compatible recap memory, saved preferences, and bounded delivered exchanges. [Practice context](../src/services/practice/context.ts)
+- [x] **08.04** Keep listening, responding, speaking, and mute state transient. SQLite saves session metadata, recap state, and only opted-in finalized turns. Relaunch restores saved records and resolves pending recap states according to their available source. [Simulator evidence](development.md#verification-evidence)
+- [x] **08.05** Integrate the [native speech bridge](../src/services/voice/native.ts) with the [practice runtime](../src/features/conversations/practice-runtime.ts) and configured text provider. Evidence includes native playback on the simulator and synthetic finalized speech through JSON and streaming. Physical capture remains a separate gate.
+- [x] **08.06** Implement Build, Refresh, and Prepare request behavior, including guidance and a return to the rehearsal. Simulator fixtures verified the intention-specific context, same-agent recap continuity, and playback of the explanation and return. [Case evidence](creation-examples.md#simulator-replay).
+- [x] **08.07** Show focus, intention, timer, audio state, partial/final text, and the selected transcript mode on the [practice screen](../src/features/conversations/live-practice.tsx). Establish the retention choice in setup before any turn.
+- [x] **08.08** Implement mute, pause, resume, explicit interruption, and end. The [runtime tests](../tests/integration/practice.test.ts) verify cancellation, late-event rejection, and recording only the delivered portion of interrupted speech.
+- [x] **08.09** Implement foreground/background, lock-screen, call, route-change, and app-termination behavior. Simulator backgrounding and termination plus injected iOS audio notifications verified cancellation, playback cleanup, and explicit resume. Physical lock, call, and accessory checks remain in **13.07**. [Verification evidence](development.md#verification-evidence)
+- [x] **08.10** Implement target wrap-up, active and lifetime limits, pause expiry, request deadlines, and startup reconciliation. The accelerated simulator clock verified the 20-active-minute, 30-total-minute, and five-minute pause boundaries through the practice screen. [Simulator evidence](development.md#verification-evidence)
+- [x] **08.11** Resume explicitly with the original endpoint and model and revalidate the session’s saved context. Start a new request generation on the next finalized turn. A background transition cancels a pending resume check. [Simulator evidence](development.md#verification-evidence)
+- [x] **08.12** Label discarded partial speech, preserve finalized turns according to the transcript setting, and record an interruption when the user ends during failed recovery. Relaunch marks active sessions interrupted and restores only opted-in finalized turns. [Simulator evidence](development.md#verification-evidence)
+- [x] **08.13** Run each intention with the same saved agent through simulator fixtures and confirm that the accepted brief stays unchanged. See [verification evidence](development.md#verification-evidence) and [SQLite tests](../tests/integration/local-library.test.ts).
 
 Completion gate: a created agent can conduct and safely end a useful spoken conversation in all three intentions on a real device.
 
@@ -167,16 +168,16 @@ Completion gate: a created agent can conduct and safely end a useful spoken conv
 
 Prerequisites: Phase 08 and the foreground generation coordinator from Phase 05.
 
-- [ ] **09.01** Persist session metadata in both modes and finalized turns only when transcript saving was enabled; test that raw text never enters files/state/diagnostics/work payloads with saving off.
-- [ ] **09.02** Handle duplicate/out-of-order events, bounded final-event draining, source revision watermarks, and delivery/coverage before recap generation.
-- [ ] **09.03** Separate session completion from pending/ready/failed_retryable/unavailable_source_lost/not_applicable recap states as defined in [data model](data-model.md).
-- [ ] **09.04** Generate structured recaps in the foreground from available finalized/delivered turns: subjects, takeaways, revisit questions, next conversation, optional expression suggestion, and coverage.
-- [ ] **09.05** Validate attribution/evidence against available source; retain turn links only for saved transcripts, and save paraphrases without exact quotations when the source is ephemeral. Reject scoring and invented achievements.
-- [ ] **09.06** Implement bounded repair/retry while source exists; allow explicit retry after restart only for retained sources, and show unavailable source clearly otherwise.
-- [ ] **09.07** Build recap UI that can be left while the app stays foregrounded; explain background cancellation/source expiry and offer transcript navigation only when turns exist.
-- [ ] **09.08** Build paginated History and per-agent session lists with intention filters, duration, date, and completed/interrupted status.
-- [ ] **09.09** Keep setup dialogue out of practice history and display historical purpose when a session used an older agent revision.
-- [ ] **09.10** Demonstrate creation → conversation → saved recap → restart → second session with transcripts off, plus opt-in transcript retrieval and source-loss recovery cases.
+- [x] **09.01** Persist session metadata in both modes and finalized user and delivered partner text only with opt-in. The [SQLite integration test](../tests/integration/local-library.test.ts) checks both modes and enforces a foreign key against transcript-off writes. The [simulator run](development.md#verification-evidence) confirms zero stored turns in both transcript-off sessions.
+- [x] **09.02** Freeze the source revision and delivery coverage at session close. [Practice tests](../tests/integration/practice.test.ts) cover duplicate/late events, final recognition within the drain, and cutoff without a final event.
+- [x] **09.03** Store recap state independently of session completion. [SQLite tests](../tests/integration/local-library.test.ts) verify recovery of ready, retryable, and lost-source sessions.
+- [x] **09.04** Generate structured recaps in the foreground with subjects, takeaways, revisit questions, next focus, optional phrasing, and coverage. See [simulator verification](development.md#verification-evidence).
+- [x] **09.05** Validate cited turns, attribution, and phrasing against the available source. Keep links only with a retained transcript and reject quoted markup and copied phrases in transcript-off summaries. [Tests](../tests/integration/recaps.test.ts) cover invalid sources, scoring fields, and example readiness claims.
+- [x] **09.06** Allow one repair after an invalid structured reply. A user can retry while eligible source remains. [Simulator verification](development.md#verification-evidence) covers retained retry and lost ephemeral source after restart.
+- [x] **09.07** Show recap availability, source expiry, and available transcript links in [Session recap](../src/app/sessions/[sessionId]/recap.tsx). [Foreground jobs](../src/services/recaps/jobs.ts) continue across screens and cancel when the app leaves the foreground.
+- [x] **09.08** Page History and per-agent session lists through SQLite in groups of 12. The lists filter by intention and show duration, date, and completed/interrupted status. [Simulator evidence](development.md#verification-evidence)
+- [x] **09.09** Keep setup dialogue out of practice history. The history card and recap show the historical purpose when a session used an older agent revision. [Simulator evidence](development.md#verification-evidence)
+- [x] **09.10** Verify the native flow from creation to a saved Build recap, restart, and a Refresh conversation on the same agent with transcripts off. After another restart, verify the Refresh source-loss screen and retry a Prepare recap from its opted-in transcript. [Simulator evidence](development.md#verification-evidence)
 
 Completion gate: the complete loop works with durable agents/recaps and optional transcripts; source loss and failed generation are represented honestly without hidden transcript storage.
 
@@ -184,16 +185,16 @@ Completion gate: the complete loop works with durable agents/recaps and optional
 
 Prerequisites: Phase 09.
 
-- [ ] **10.01** Define compact memory with concepts, unresolved questions, explicit preferences, source session/recap versions, compatible brief revision, and memory epoch.
-- [ ] **10.02** Generate/update memory only from eligible retained recaps, preserving partial coverage and excluding deleted or pre-reset sessions.
-- [ ] **10.03** Inject relevant bounded memory into new conversations, with a fallback to brief/notes when memory is absent, stale, or rebuilding.
-- [ ] **10.04** Build memory inspection/reset, invalidate old-epoch work, and end active interactions that still use reset material.
-- [ ] **10.05** Build Edit agent through conversational or direct brief edits, using a new draft based on the current accepted revision. Preview direct edits, change review, new-agent/repurpose choices, and immutable sample-brief references exist; durable edit drafts/publication remain pending.
-- [ ] **10.06** Show the proposed brief changes and memory consequence; publish a new immutable revision only after explicit application and after an active conversation ends.
-- [ ] **10.07** Implement new-agent versus repurpose choices for material area/objective changes; repurposing starts a new memory boundary while preserving visible history.
-- [ ] **10.08** Implement notes revisions, archive/restore, and agent list filtering; restored agents do not silently re-enable reminders.
-- [ ] **10.09** Keep practice, recap, and memory generation unable to publish brief changes; session-only preferences must stay scoped to that session.
-- [ ] **10.10** Verify two agents with the same knowledge area remain isolated, repeat conversations use relevant memory, and resets/repurposing prevent old context from returning.
+- [x] **10.01** Keep bounded concepts, questions, and explicitly saved preferences. Source session IDs, recap versions, and the current memory epoch scope the projection.
+- [x] **10.02** Project memory locally from eligible retained recaps. Preserve partial coverage and exclude missing sources or pre-reset sessions. [Memory projection](../src/domain/continuity.ts)
+- [x] **10.03** Include bounded memory in new conversations, with a fallback to the brief and selected notes when sources are missing or stale or space is limited. [Practice context](../src/services/practice/context.ts)
+- [x] **10.04** Let users inspect sources and reset memory from agent detail. Reset interrupts practice for that agent and excludes all earlier epochs, including late recaps.
+- [x] **10.05** Save and resume an edit draft based on the accepted revision. Support direct field editing and an optional AI proposal from a typed change request.
+- [x] **10.06** Show the memory consequence and all changed brief fields before applying. Commit only the reviewed draft revision and require the current conversation to end first.
+- [x] **10.07** Default changes to area or purpose to a separate agent. Explicit repurposing starts a new memory epoch and preserves the old brief on historical sessions. [Simulator evidence](development.md#verification-evidence)
+- [x] **10.08** Save notes revisions, archive and restore agents, and separate archived agents in the Agents list. Restoring leaves the revisit schedule off.
+- [x] **10.09** Keep publication separate from practice and recap generation. Session steering stays in the session. Only a user-confirmed save from a recap creates a future preference.
+- [x] **10.10** Verified same-area agent isolation and reset across SQLite relaunch on the iPhone simulator. The local endpoint fixture received the correct prior recap in a repeat conversation. SQLite tests also verify repurposing and rejection of stale source versions. [SQLite checks](../tests/integration/local-library.test.ts)
 
 Completion gate: returning conversations have useful continuity, and the user controls lasting changes without hidden objective drift.
 
@@ -201,14 +202,14 @@ Completion gate: returning conversations have useful continuity, and the user co
 
 Prerequisites: Phases 09–10 and reminder scope resolved in 01.03.
 
-- [ ] **11.01** Implement per-agent cadence, chosen local time/time zone, anchor date, next due date, enabled state, snooze, and revision.
-- [ ] **11.02** Advance the anchor only after a completed practice session with finalized user speech; setup, empty attempts, and interruptions do not reset it.
-- [ ] **11.03** Show agents due for a revisit and a relevant next-conversation suggestion regardless of notification permission.
-- [ ] **11.04** Build opt-in reminder settings and request notification permission only when the user enables them.
-- [ ] **11.05** Schedule one local notification for the next due date using generic text and a stored occurrence key; an ignored reminder stays due without repeated notifications.
-- [ ] **11.06** Implement snooze, cadence/time-zone edits, foreground reconciliation, cancellation, and prevention of duplicate or immediate catch-up notifications.
-- [ ] **11.07** Route notification taps to existing agent detail without starting audio; handle deleted/archived agents and reset local data.
-- [ ] **11.08** Verify denied permission, zones/daylight-saving boundaries, restart, archive/restore, deletion/reset, and repeated scheduling.
+- [x] **11.01** Save per-agent schedule settings and snooze in SQLite. Derive the next due date from the selected wall time, zone, and anchor.
+- [x] **11.02** Advance the anchor only after a completed practice session with finalized user speech. SQLite tests cover empty and interrupted sessions.
+- [x] **11.03** Show due agents and next-conversation suggestions independent of notification permission.
+- [x] **11.04** Allow in-app schedules and a separate device alert opt-in. The explicit device alert action can request permission.
+- [x] **11.05** Schedule one generic local notification per future occurrence. The simulator delivered a one-shot alert and kept the agent due afterward.
+- [x] **11.06** Support snooze, cadence and zone edits, foreground reconciliation, and cancellation. Tests cover duplicate and overdue occurrences.
+- [x] **11.07** Open agent detail for current notification responses and Agents for stale responses, without starting practice. Synthetic tap events verified both routes on the simulator.
+- [x] **11.08** Verify denied permission, time zones and daylight-saving boundaries, restart, archive and restore, deletion and reset, and repeated scheduling. XCTest denied the real iOS prompt on a fresh simulator. The agent remained due in-app and iOS had no pending alert. [Verification evidence](development.md#verification-evidence)
 
 Completion gate: users can return on their own or through an optional reliable reminder without notifications exposing their goals or starting capture.
 
@@ -216,16 +217,18 @@ Completion gate: users can return on their own or through an optional reliable r
 
 Prerequisites: Phases 05–11. Retention and stale-result/deletion checks must already protect earlier work.
 
-- [ ] **12.01** Build Settings with the single AI connection, permission status, transcript-saving default, local/provider retention explanations, and data controls.
-- [ ] **12.02** Implement deletion for drafts, transcripts alone, sessions, agents, and all local data; show affected data, errors, and retry.
-- [ ] **12.03** Stop affected audio/requests, exclude pending-deletion content from reads/context, invalidate pending results, and apply local deletion generations.
-- [ ] **12.04** Purge dependent content and notifications; when deleting a transcript alone, remove transcript links/quoted evidence while keeping the clearly labeled saved recap.
-- [ ] **12.05** Invalidate/rebuild memory and revisit dates from remaining eligible recaps after session deletion; reject late events/results that would restore deleted content.
-- [ ] **12.06** Finish draft expiry, setup-turn cleanup, unreferenced revisions, transient recap-source expiry, temporary audio cleanup, and startup crash reconciliation.
-- [ ] **12.07** Implement restart-safe full local reset, including SQLite content, orphaned secure entries, endpoint configuration, pending work, and device notifications.
-- [ ] **12.08** Implement provider disconnect separately from data deletion: remove credentials and cancel requests while preserving agents; label local removal versus provider-side revocation accurately.
-- [ ] **12.09** Verify backup exclusions and storage disclosure; document configured-endpoint processing and uncertainty without promising provider-side erasure from local deletion.
-- [ ] **12.10** Test deletion/reset during drafting, activation, speech, recap/memory generation, app backgrounding, and process restart, including stale results and failed key removal.
+- [x] **12.01** Settings shows the AI connection, device permission status, transcript default, provider retention copy, and local data controls.
+- [x] **12.02** Delete drafts from creation, transcripts or sessions from recaps, agents from detail, or the current library from Settings. Each action describes its scope and reports errors.
+- [x] **12.03** Commit scoped removal atomically and stop affected audio and requests. Missing records and revised recap sources reject late writes. The reset marker blocks new writes while device cleanup runs.
+- [x] **12.04** Purge transcript turns and citations and remove copied passages from the remaining summary. Session and agent deletion remove dependent records and reconcile alerts.
+- [x] **12.05** Rebuild memory from remaining recaps and the revisit anchor from remaining qualifying sessions. Tests cover stale results after deletion.
+- [x] **12.06** Expire inactive drafts on launch and foreground return. Activation and expiry remove setup draft content. Prune unreferenced brief and notes revisions while preserving current, edit, and session references. Reconcile interrupted sessions and pending recaps on startup, and clear expired recap sources on foreground return. Native speech streams buffers in memory and releases capture and playback resources on stop. [Simulator evidence](development.md#verification-evidence)
+- [x] **12.07** Mark the SQLite reset and invalidate connection settings in one transaction. Relaunch resumes Keychain and alert cleanup and preserves the ID counter.
+- [x] **12.08** Disconnect separately from data deletion. Cancel current inference, remove the local connection and key, and keep agents and history.
+- [x] **12.09** Verify the SQLite directory’s backup exclusion on the simulator and show the configured provider’s separate retention in Settings.
+- [x] **12.10** Verify discard and background cancellation during drafting, agent deletion during credential lookup, transcript deletion during recap generation, stale activation after reset, reset during recap generation and while speech stops, and relaunch with cleanup pending. Memory reset invalidates in-flight recap work. [Simulator and automated evidence](development.md#verification-evidence)
+- [x] **12.11** Require explicit permission for the saved endpoint before sending user text. Support revocation while retaining the connection and keep synthetic testing available without approval. [Simulator evidence](development.md#verification-evidence)
+- [x] **12.12** Put the iPhone retention, sharing, and deletion explanations in a local Privacy and data screen. Verify the Settings route with the embedded Release bundle and sharing status with VoiceOver. [Simulator evidence](development.md#verification-evidence)
 
 Completion gate: retained data and derived context can be removed predictably, and completed deletion cannot be undone by asynchronous work.
 
@@ -233,18 +236,18 @@ Completion gate: retained data and derived context can be removed predictably, a
 
 Prerequisites: Phases 07–12. Tests for critical behavior should have been added alongside their implementation; this phase integrates them.
 
-- [ ] **13.01** Map every acceptance criterion in [features](features.md) and [agent creation](agent-creation.md) to an implemented path and verification evidence.
-- [ ] **13.02** Run end-to-end flows for spoken creation, typed setup fallback, refinement, activation, all three session intentions, recaps, restart, and repeat conversations.
-- [ ] **13.03** Review creation and conversation outputs using the agreed example set: fidelity to goals, limited questioning, explanations, relevant follow-ups, and honest uncertainty.
-- [ ] **13.04** Test user-supplied notes and model output that attempt to override instructions, fabricate sources, access another agent, alter objectives, or introduce scores.
-- [ ] **13.05** Run integration checks for cross-agent context isolation, duplicate activation, stale revisions/generations, provider changes, secret origin binding, and transcript-off non-persistence.
-- [ ] **13.06** Exercise provider timeouts, unsupported parameters, rate/quota limits, malformed streams/JSON, unavailable local storage/secure storage, source loss, and context overflow.
+- [x] **13.01** Map all 61 criteria in [features](features.md) and [agent creation](agent-creation.md) to implementation and verification. The [acceptance evidence](acceptance.md) identifies incomplete and unverified cases separately.
+- [x] **13.02** Verify spoken creation with correction, typed setup, refinement, activation, all three session intentions, recaps, restart, and repeat conversations through native flows on the simulator. The fixtures use synthetic recognition and local inference responses. [Simulator evidence](development.md#verification-evidence)
+- [ ] **13.03** Review live creation and conversation outputs for fidelity to goals, limited questioning, explanations, relevant follow-ups, and honest uncertainty. [Scripted simulator replay](creation-examples.md#simulator-replay) verifies app handling for the agreed examples. Live model output review remains open.
+- [x] **13.04** Test instruction-like notes, fabricated draft and recap sources, requests for another agent’s data, attempted objective changes, and scores. Local fixtures verified request isolation and structured-output rejection. Free-form response quality remains in **13.03**. [Verification evidence](development.md#verification-evidence)
+- [x] **13.05** Verify cross-agent context isolation, duplicate activation, stale source and event rejection, provider changes, credential origin binding, and zero stored transcript-off turns. [Simulator and automated evidence](development.md#verification-evidence)
+- [x] **13.06** Exercise provider timeouts, unsupported parameters, rate and quota limits, malformed streams and JSON, unavailable local and secure storage, source loss, and context overflow with simulator fixtures and automated checks. [Verification evidence](development.md#verification-evidence)
 - [ ] **13.07** Repeat physical-device audio tests on the supported device/OS matrix, including routes, calls, backgrounding, locks, forced termination, and poor networks.
-- [ ] **13.08** Audit accessibility: text scaling, VoiceOver labels/focus, touch targets, contrast, reduced motion, captions, keyboard handling, and explicit audio states.
-- [ ] **13.09** Verify reminders and data/credential controls end to end, including provider disconnect, full reset, and stale taps for missing agents.
-- [ ] **13.10** Check local diagnostics, runtime state persistence, build artifacts, and crash output for exposed keys, turns, notes, goals, prompts, or recaps.
-- [ ] **13.11** Measure latency, interruption, recap availability, cleanup, and user-side usage against Phase 01/04 targets; record device/model/network conditions and unknown-cost limitations.
-- [ ] **13.12** Fix release-blocking defects, rerun affected checks, and document remaining limitations rather than silently relaxing requirements.
+- [x] **13.08** Audit text scaling, VoiceOver labels and focus, touch targets, contrast, reduced motion, captions, keyboard handling, and explicit audio states. Simulator checks covered native review and practice, maximum text size, keyboard entry and saving, the iOS Reduce Motion preference, and VoiceOver review traversal. [Verification evidence](development.md#verification-evidence)
+- [x] **13.09** Verify reminders and data/credential controls end to end, including provider disconnect, full reset, and stale taps for missing agents. The simulator checked native scheduling, Keychain removal, and cleanup after relaunch. [Verification evidence](development.md#verification-evidence)
+- [x] **13.10** Check local diagnostics, runtime state persistence, build artifacts, and crash output for exposed keys, turns, notes, goals, prompts, or recaps. The simulator audit found and fixed private data in the iOS HTTP cache. [Verification evidence](development.md#verification-evidence).
+- [ ] **13.11** Measure latency, interruption, recap availability, cleanup, and user-side usage against Phase 01/04 targets. [Simulator timing](development.md#practice-and-recap-timing) covers finalized text to native playback, native stop, stream cancellation, and recap saves with reported fixture usage. Physical audio and live provider measurements remain open.
+- [ ] **13.12** Fix release-blocking defects, rerun affected checks, and document remaining limitations. The current Release simulator checks, 169 automated tests, and 11 browser flows passed. Physical audio and live model checks still gate release. [Verification evidence](development.md#verification-evidence)
 
 Completion gate: the supported product paths and material failure cases pass, with evidence for privacy, reliability, accessibility, and conversation quality.
 
@@ -252,15 +255,15 @@ Completion gate: the supported product paths and material failure cases pass, wi
 
 Prerequisites: Phase 13 and the selected release path from Phase 01.
 
-- [ ] **14.01** Finalize app identity, icon, splash assets, bundle identifiers, signing, version/build numbers, permission text, and required release configuration.
-- [ ] **14.02** Configure reproducible local/release builds, versioned SQLite migrations, and compatibility checks for installed local data; no backend deployment.
-- [ ] **14.03** Install the release candidate on isolated pilot test devices/data and verify the production configuration has no test credentials or shared inference keys.
-- [ ] **14.04** Exercise migration failure recovery and app upgrades without losing accepted configurations/history; verify the documented limitations of device-only data and no cloud restore.
-- [ ] **14.05** Prepare accurate local/provider privacy and retention copy, support contact, deletion/reset instructions, and distribution metadata; verify current platform requirements and signing/distribution expenses before release.
-- [ ] **14.06** Write support guidance for provider outage/quota/auth errors, local generation failure, reset failure, key rotation, source loss, and speech-device incompatibility.
-- [ ] **14.07** Provide local health/error diagnostics and user-visible usage information without requiring hosted monitoring, analytics, or secret/content uploads.
-- [ ] **14.08** Create and distribute the pilot build through the selected private iOS channel; verify the intended open-source license and repository material before any publication.
-- [ ] **14.09** Smoke-test clean install: connect a provider, create an agent, converse with transcripts off, revisit, opt into a reminder/transcript, disconnect, and delete all test data.
+- [ ] **14.01** Finalize app identity, icon, splash assets, bundle identifiers, signing, version/build numbers, permission text, and required release configuration. The icon, light and dark launch screens, version 0.1.0, build 1, and permission text passed local Release simulator verification. Distribution signing and the registered bundle ID remain open. [Build evidence](development.md#verification-evidence)
+- [x] **14.02** Verify clean local Debug and Release simulator builds, versioned SQLite migrations, and compatibility with installed local data. [Build commands and verification](development.md#clean-ios-simulator-builds).
+- [ ] **14.03** Install the release candidate on isolated pilot test devices/data and verify the production configuration has no test credentials or shared inference keys. A fresh simulator installed the Release app with empty endpoint settings and passed the build artifact scan. Pilot devices remain open. [Build evidence](development.md#verification-evidence)
+- [x] **14.04** Exercise migration failure recovery and app upgrades without losing accepted configurations or history. The simulator preserved the library across a failed upgrade and retry. The app stores data on-device and documents the absence of cloud restore. [Verification evidence](development.md#verification-evidence)
+- [ ] **14.05** Prepare accurate local/provider privacy and retention copy, support contact, deletion/reset instructions, and distribution metadata. The pilot draft covers tester information, data controls, Apple distribution requirements, and published program pricing. The Release app includes the local Privacy and data screen. The publisher still needs to supply a support contact, confirm the signing team, and publish the policy URL. [Pilot draft](pilot.md)
+- [x] **14.06** Write support guidance for provider outage, quota and authentication errors, local generation failure, reset failure, key rotation, source loss, and speech-device incompatibility. [Troubleshooting](troubleshooting.md)
+- [x] **14.07** Provide **AI usage and diagnostics** in Settings with request statuses, response times, token counts, and a clear-history action. The simulator verified these controls and local persistence.
+- [ ] **14.08** Create and distribute the pilot build through the selected private iOS channel. The source audit verified the project MIT license, checked for local data and credential patterns, and verified the in-app typeface and icon notices. Publication rights for the design references and actual pilot distribution remain open. [Source and assets](pilot.md#source-and-assets)
+- [x] **14.09** Smoke-test clean install by connecting a provider, creating an agent, conversing with transcripts off, revisiting, opting into a reminder and transcript, disconnecting, and deleting test data. Verified on a new iPhone simulator with a Debug build and loopback inference fixture. [Verification evidence](development.md#verification-evidence)
 - [ ] **14.10** Collect pilot feedback on discovery, brief accuracy, conversation usefulness, native speech, BYOK setup, and retention expectations; review voluntarily supplied content-free reliability/usage evidence.
 - [ ] **14.11** Fix pilot blockers and update documentation with the actual providers, versions, limits, retention behavior, and known limitations.
 - [ ] **14.12** Record the MVP acceptance decision and remaining backlog. If public release is part of the agreed scope, complete submission/review and release the validated build; otherwise record public launch as a separate follow-up.

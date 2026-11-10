@@ -1,19 +1,29 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
-import { useTheme } from '@/ui/theme';
+import { Icon, Masthead } from '@/ui/editorial';
+import { fonts, useTheme } from '@/ui/theme';
 
 export default function TabLayout() {
   const { colors } = useTheme();
   return (
     <Tabs
       screenOptions={{
-        headerStyle: { backgroundColor: colors.canvas },
-        headerTintColor: colors.text,
-        headerShadowVisible: false,
+        header: ({ options, route }) => (
+          <Masthead
+            title={route.name === 'index' ? 'Persistent Agents' : (options.title ?? '')}
+            home
+            settings={route.name !== 'settings'}
+          />
+        ),
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.secondary,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
+        tabBarStyle: {
+          backgroundColor: colors.canvas,
+          borderTopColor: colors.border,
+          minHeight: 62,
+          paddingTop: 6,
+        },
         tabBarItemStyle: { minHeight: 48 },
+        tabBarLabelStyle: { fontFamily: fonts.semibold, fontSize: 11, letterSpacing: 0.4 },
       }}
     >
       <Tabs.Screen
@@ -21,14 +31,11 @@ export default function TabLayout() {
         options={{
           title: 'Agents',
           tabBarAccessibilityLabel: 'Agents',
-          headerTitle: 'Repartee',
-          tabBarIcon: ({ focused, size }) => (
-            <Ionicons
-              accessible={false}
-              aria-hidden={true}
-              name="chatbubbles-outline"
+          tabBarIcon: ({ focused }) => (
+            <Icon
+              name="head-cog-outline"
               color={focused ? colors.accent : colors.secondary}
-              size={size}
+              size={24}
             />
           ),
         }}
@@ -38,13 +45,11 @@ export default function TabLayout() {
         options={{
           title: 'History',
           tabBarAccessibilityLabel: 'History',
-          tabBarIcon: ({ focused, size }) => (
-            <Ionicons
-              accessible={false}
-              aria-hidden={true}
-              name="time-outline"
+          tabBarIcon: ({ focused }) => (
+            <Icon
+              name="text-box-edit-outline"
               color={focused ? colors.accent : colors.secondary}
-              size={size}
+              size={23}
             />
           ),
         }}
@@ -54,14 +59,8 @@ export default function TabLayout() {
         options={{
           title: 'Settings',
           tabBarAccessibilityLabel: 'Settings',
-          tabBarIcon: ({ focused, size }) => (
-            <Ionicons
-              accessible={false}
-              aria-hidden={true}
-              name="options-outline"
-              color={focused ? colors.accent : colors.secondary}
-              size={size}
-            />
+          tabBarIcon: ({ focused }) => (
+            <Icon name="tune" color={focused ? colors.accent : colors.secondary} size={24} />
           ),
         }}
       />

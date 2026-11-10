@@ -1,6 +1,6 @@
 # Technical architecture
 
-Phase 1 baseline, 8 November 2026. This describes the target architecture. Phase 3 now implements a fixture-based client foundation; persistence, inference, and speech are still pending. See [development evidence](development.md). React Native/Expo and open-source development are confirmed. The app stores data locally and calls one user-configured OpenAI-compatible endpoint directly. Other provider integrations and account authorization are deferred. [Phase 1 decisions](phase-1-decisions.md) contains the provider research, cost boundary, and outstanding feasibility gates.
+This describes the target architecture. See [development evidence](development.md) for the local library, assisted drafting, and practice paths running in the iOS simulator. The React Native and Expo app stores data locally and calls one user-configured OpenAI-compatible endpoint directly. [Phase 1 decisions](phase-1-decisions.md) contains the provider scope, cost boundary, and feasibility gates.
 
 ## Client foundation and boundaries
 
@@ -34,7 +34,9 @@ There is no Repartee backend, account service, hosted database, inference relay,
 
 SQLite is the source of truth for agents, revisions, notes, structured drafts, session metadata, recaps, memory, and reminders. Raw text turns are persisted only under the transcript preference captured at interaction start. In-memory speech buffers, partial captions, and transient context never enter general persisted state. See [data model](data-model.md).
 
-Store the API key in SecureStore, with non-secret metadata and an opaque reference in SQLite. Changing the endpoint origin clears the old key and requires a key for the new origin. Clear stale secure entries when the corresponding local installation metadata is absent. A failed secure write must not leave a connection presented as usable. Remove credentials explicitly on disconnect/reset. See the storage references in [Phase 1 decisions](phase-1-decisions.md).
+Startup migrates the schema, reconciles interrupted sessions, and validates restored records in one transaction. If opening fails, SQLite rolls back the changes and the app offers **Try again** against the existing library.
+
+SQLite holds the connection settings and the reference to the active credential. SecureStore binds the key to the origin and settings revision. On replacement, the app stages the new key before switching the SQLite reference, then removes the superseded key. The existing connection survives a failed replacement. On upgrade, an existing database allows the app to migrate its legacy Keychain record. A fresh database clears orphaned Keychain entries. Disconnect and reset invalidate the settings before clearing credentials. [Phase 1 storage decisions](phase-1-decisions.md)
 
 Local does not mean encrypted by SQLite itself. Use the platform sandbox/data-protection facilities, appropriate device-bound secret storage, and verified backup exclusions; do not advertise application-level database encryption until implemented and verified. No app-level encryption or biometric lock is promised by this specification. Explain that there is no cloud recovery and that losing local data loses saved agents.
 
@@ -42,11 +44,13 @@ Local does not mean encrypted by SQLite itself. Use the platform sandbox/data-pr
 
 Use one configuration for setup, conversation, recaps, and memory. A running interaction snapshots its configuration revision and model. Apply endpoint/model edits only after the current setup/practice interaction and generation requests have ended or been explicitly cancelled. Preserve its saved draft/records and stop audio before applying the change. Retrying old work after an endpoint change requires showing the new destination before sending its context. There is no provider registry, connection picker, account authorization, or automatic fallback.
 
+Saving or testing an endpoint keeps its configuration available locally. Drafts, practice, and recaps require separate permission for the exact saved URL. The configured provider checks permission when resolved and again before dispatch. The synthetic connection probe can run with permission off. Revoking permission cancels foreground work and keeps the endpoint and key saved.
+
 | Capability | Required handling |
 | --- | --- |
 | Text generation | One OpenAI-compatible Chat Completions text adapter, with OpenAI as the default base URL. |
 | Streaming | Normalize text deltas, completion, error, and usage. Permit nonstreaming text endpoints with a visible latency limitation; do not mistake partial output for a completed structured result. |
-| Structured output | Use a provider-supported schema mode when available, otherwise JSON prompting with local schema validation and one repair attempt. |
+| Structured output | Validate the result locally. With JSON prompting, drafting uses an explicit retry and recap generation can make one bounded repair attempt. |
 | Model selection | Manual model ID; model discovery is deferred. |
 | Cancellation | Abort locally, stop queued speech, invalidate the request generation, and ignore late events. Remote cancellation/billing termination is not guaranteed. |
 | Context | Assemble explicit text history within a known/configured budget. No dependency on hosted conversation storage. |
@@ -56,13 +60,17 @@ The singleton configuration contains an HTTPS base URL, model ID, credential if 
 
 Do not send keys in URLs or logs. Reject URL credentials, insecure remote URLs, and cross-origin redirects; bind secrets to the configured origin. A user-triggered synthetic connection test precedes sending personal content. Show capability failures explicitly instead of claiming every OpenAI-compatible service supports audio, schema output, or every parameter. Unauthenticated HTTPS endpoints can omit the key; LAN HTTP support is deferred.
 
-Normalize permission/authentication failure, unavailable model, unsupported parameter, quota/rate limit, timeout, malformed output, and network loss. Avoid automatic retry after an ambiguous completion because it can duplicate charges. Local result commits are idempotent even when a provider lacks request idempotency. Mock responses and failure fixtures require no credentials in development or CI.
+On iOS, Expo fetch uses an ephemeral session without an HTTP cache, cookie storage, or URL credential storage. Startup clears the app’s previous shared HTTP cache, including the cache database and sidecars. Inference requires the native transport and successful cleanup. An older development client needs a new native build before it can run inference with the current JavaScript.
+
+Normalize permission/authentication failure, unavailable model, unsupported parameters, provider context limits, quota/rate limits, timeout, malformed output, and network loss. Map known provider error codes to fixed user-facing messages. Use fixed hints for known rejected settings. Avoid automatic retry after an ambiguous completion because it can duplicate charges. Local result commits are idempotent even when a provider lacks request idempotency. Mock responses and failure fixtures require no real credentials in development or CI.
 
 ## Agent creation and prompt compilation
 
 A setup guide receives the goal, current draft, optional notes, and necessary recent dialogue. It proposes structured fields and at most one material next question. Validate schema, required area/objective, field provenance, and consistency locally. A model readiness flag cannot activate an agent.
 
-Compile the accepted brief with application-owned templates. Keep notes and memory as delimited reference material. Save the exact accepted instructions, brief, compact provenance, template/renderer versions, drafting model identifier, and hash. Compilation itself requires no additional inference call. The behavior contract is in [agent creation](agent-creation.md), with schemas and renderer inputs in [creation contract](creation-contract.md).
+Compile the accepted brief with application-owned templates. Keep notes and memory as delimited reference material. Save the exact compiled instructions, brief, compact provenance, template and renderer versions, and configured drafting model ID when an AI proposal contributed. Hash the UTF-8 bytes of the compiled instructions with SHA-256 and verify the fingerprint before using a saved prompt. Migration fingerprints the existing prompt and leaves unknown model IDs and dates empty. Compilation itself requires no additional inference call. [Agent creation](agent-creation.md), [creation contract](creation-contract.md)
+
+Practice sends today’s setup, optional notes, compatible saved preferences, and eligible recap summaries as a separate JSON context message with the user role. System instructions contain the accepted prompt and app rules. The endpoint receives only the selected agent’s context and has no tools for looking up or changing local records. The model still generates free-form practice replies. Recap validation checks citation IDs and roles and rejects common forms of user scoring, but it cannot verify every paraphrase against its source.
 
 Review stops capture and drains accepted final speech before presenting a draft revision. Create agent checks that exact revision and atomically saves one agent/configuration in SQLite; repeated activation returns the same result. Stale generation cannot overwrite manual edits or a discarded draft. Editing an agent uses the same flow against its current revision and cannot publish during a practice session.
 
@@ -85,12 +93,14 @@ On interruption, stop playback immediately, abort generation, clear queued chunk
 3. Begin audio only after the user's start action and successful preparation. Microphone state reflects actual capture.
 4. Sequence finalized user turns and streamed assistant responses with local request/connection generations. Persist finalized turns only when saving is enabled; keep partial captions transient.
 5. Pause/mute/interrupt/end act locally immediately. Pause stops capture, generation, and playback. Mute stops capture but can let current playback finish.
-6. On network loss, stop capture, report unsaved speech, and offer an explicit retry/resume. Never replay a submitted turn automatically. A new generation invalidates old callbacks.
+6. On network loss, pause practice. Resume checks audio readiness, the original endpoint and model, and the session’s saved context. A pending resume check is cancelled if the app leaves the foreground. The next finalized turn starts a new request generation with available context.
 7. Backgrounding, device lock, calls, and route interruptions stop audio and cancel in-flight inference. Foregrounding never resumes capture automatically. Test native events alongside React Native AppState. [AppState](https://reactnative.dev/docs/appstate).
-8. On end, drain final events for a bounded window, freeze the source revision/coverage, mark the session terminal, and attempt a recap independently of the screen.
+8. On end, drain final events for a bounded window, freeze the source revision and coverage, mark the session terminal, and attempt a recap independently of the screen. If the user ends during failed recovery, record an interruption and leave recap generation to an explicit retry when an eligible source exists.
 9. A process restart marks nonterminal sessions interrupted. Metadata and opted-in finalized turns survive; unsaved speech and in-memory-only transcripts cannot be recovered.
 
-The app runs one interaction at a time per installation, enforced by a local coordinator. There is no account-wide or cross-device lock. App termination can leave a remote request finishing; no server termination guarantee is possible. Session context is reconstructed from local data, never an assumed resumed audio stream.
+If a session close fails to save, audio stays stopped and the app offers **Retry saving session**. The retry uses the frozen recap source, end time, and active duration from the first save attempt.
+
+The local coordinator gives one foreground task at a time access to speech capture, playback, inference, or connection changes. Cancelled capture and playback release the reservation after the native stop settles. A busy recap remains available for explicit retry when its source is still eligible. App termination can leave a remote request finishing. Session context is reconstructed from local data.
 
 ## Limits and measurements
 
@@ -104,7 +114,7 @@ These are engineering starting points, not measured results or billing guarantee
 | Concurrency | One setup/practice interaction; serialize recap/memory inference with interactive work to avoid hidden parallel usage. |
 | Input sizes | Name 120, area 500, objective 2,000, notes 20,000 characters; also enforce per-model context budgets. No silent truncation. |
 | Context | Reserve space for output; bounded notes, memory, and recent turns. Compact transient older turns only with preserved constraints; otherwise offer wrap-up. |
-| Requests | Explicit timeout/cancellation; one repair attempt for invalid structured output; user-controlled retry after ambiguous network failure. Numeric token/time limits per adapter follow Phase 04. |
+| Requests | Use explicit timeouts and cancellation. Drafting sends one request per action. Recap validation can request one repair. Retry ambiguous network failures only on user action. Numeric token and time limits per adapter follow Phase 04. |
 | Response latency | Initial target: median under two seconds, p95 under four seconds from end of speech to first audible response on the reference setup. Measure recognition delay separately. |
 | Interruption | Target local playback stop within 250 ms of explicit action. |
 | Recap | Target within 15 seconds on the reference setup; leaving its screen is allowed. No background completion guarantee. |
@@ -113,7 +123,7 @@ Latency depends on the user's endpoint/model and network. Phase 04 records refer
 
 ## Recaps, memory, and foreground work
 
-The generation coordinator is an in-app service, not a server worker. Persist small work metadata only when its sources are durable. Validate source revisions, deletion generation, and memory reset boundary immediately before publishing. Missing sources invalidate the work rather than triggering invented results.
+Generation runs in the app while it is foregrounded. Draft and recap jobs watch their source revisions from credential lookup through response validation. Deleting or superseding the source aborts its request. A memory reset cancels in-flight recap work from the previous epoch. The store checks source revisions again before applying results. A retry after restart requires retained source turns.
 
 With transcripts off, recap source is RAM-only and has a bounded lifetime: until success, explicit dismissal, process death, or five minutes after session end. Backgrounding cancels the request; offer retry on return only if the source still exists within that lifetime. Clear it after success. Do not persist a retry payload or runtime prompt containing those turns. With transcripts on, failed recaps can be retried from saved turns after restart; no hidden automatic startup charges.
 
@@ -126,6 +136,8 @@ Deletion/reset cancels affected requests and invalidates pending commits. Remove
 Schedule one local notification per opted-in agent; reconcile on startup/foreground, completed sessions, and settings changes. Keep generic notification text and an occurrence key to prevent duplicates. No notification starts audio. See [data model](data-model.md) for cadence/time-zone rules. [Expo Notifications](https://docs.expo.dev/versions/latest/sdk/notifications/).
 
 No operator-hosted analytics or content collection is required. Keep bounded local diagnostics with event type, latency, status, and reported usage, excluding keys, endpoint query strings, goals, notes, prompts, and turns. User-initiated diagnostic sharing, if added, needs a preview; do not silently upload logs or crash content.
+
+**AI usage and diagnostics** shows the most recent 100 HTTP attempts. It adds the input and output counts the endpoint supplied and counts missing metrics separately. A recorded reply status describes transport and text completion. Structured draft or recap validation happens afterward. Requested output limits describe the request sent, while billed cost remains unknown in Repartee.
 
 Settings must distinguish disconnecting a provider, deleting a transcript, resetting memory, deleting an agent/session, and deleting all local data. Disconnecting a provider clears its credentials and cancels its work but preserves agents. Local deletion does not imply provider-side erasure. Processing/retention disclosure belongs to the configured endpoint; custom services cannot inherit another provider's privacy promises.
 

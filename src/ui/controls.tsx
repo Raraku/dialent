@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText, Row, Stack } from './primitives';
-import { useTheme } from './theme';
+import { useReduceMotion, useTheme } from './theme';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 export function IconButton({
@@ -72,7 +72,12 @@ export function SectionHeader({
         )}
       </View>
       {action && (
-        <Pressable onPress={action.onPress} accessibilityRole="button" style={styles.textAction}>
+        <Pressable
+          onPress={action.onPress}
+          accessibilityRole="button"
+          accessibilityLabel={action.label}
+          style={styles.textAction}
+        >
           <AppText kind="caption" style={{ color: colors.accent, fontWeight: '600' }}>
             {action.label}
           </AppText>
@@ -244,8 +249,15 @@ export function EditorSheet({
   onClose: () => void;
 }>) {
   const { colors } = useTheme();
+  const reduceMotion = useReduceMotion();
+  if (reduceMotion === null) return null;
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible
+      transparent
+      animationType={reduceMotion ? 'none' : 'slide'}
+      onRequestClose={onClose}
+    >
       <KeyboardAvoidingView
         style={styles.overlay}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -266,7 +278,11 @@ export function EditorSheet({
             </View>
             <IconButton label="Close editor" icon="close" onPress={onClose} />
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetBody}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            contentContainerStyle={styles.sheetBody}
+          >
             {children}
           </ScrollView>
           <View style={[styles.sheetFooter, { borderTopColor: colors.border }]}>{footer}</View>

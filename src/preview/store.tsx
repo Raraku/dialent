@@ -1,16 +1,136 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useState,
   useSyncExternalStore,
   type PropsWithChildren,
 } from 'react';
+import { AppState } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { openDeviceStore } from '@/services/storage/device-store';
+import { bindRecapForeground, recapJobs } from '@/features/conversations/recap-runtime';
+import { releasePracticeRuntime } from '@/features/conversations/practice-runtime';
+import { cancelForeground } from '@/services/foreground';
+import { savedConnection } from '@/services/inference/connection-keychain';
+import { bindInferenceActivity } from '@/services/inference/activity';
+import { clearReminderNotifications } from '@/services/reminders/notifications';
+import { resumeLocalReset } from '@/services/storage/reset';
+import { AppText, Button, Notice, Screen } from '@/ui/primitives';
+import { useTheme } from '@/ui/theme';
 import { createPreviewStore, type PreviewStore } from './model';
 
 const PreviewContext = createContext<PreviewStore | null>(null);
-export function PreviewProvider({ children }: PropsWithChildren) {
-  const [store] = useState(createPreviewStore);
+
+function StartupScreen({ children }: PropsWithChildren) {
+  const { colors } = useTheme();
+  return (
+    <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <Screen>{children}</Screen>
+    </SafeAreaView>
+  );
+}
+
+function ResetRecovery({ store }: { store: PreviewStore }) {
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let mounted = true;
+    const clearConnection = async () => {
+      recapJobs(store).purge();
+      await Promise.all([releasePracticeRuntime(), cancelForeground()]);
+      return savedConnection.clear();
+    };
+    void resumeLocalReset(store, clearConnection, clearReminderNotifications).then((result) => {
+      if (mounted && !result.ok) setError(result.error.message);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [attempt, store]);
+  return (
+    <StartupScreen>
+      <Notice title={error ? 'Local reset needs attention' : 'Clearing local data'}>
+        {error || 'Repartee is removing the saved connection and device alerts.'}
+      </Notice>
+      {Boolean(error) && (
+        <Button
+          label="Retry local reset"
+          onPress={() => {
+            setError('');
+            setAttempt(attempt + 1);
+          }}
+        />
+      )}
+    </StartupScreen>
+  );
+}
+
+function OpenStore({ store, children }: PropsWithChildren<{ store: PreviewStore }>) {
+  const pending = useSyncExternalStore(
+    store.subscribe,
+    () => store.getSnapshot().resetPending,
+    () => store.getSnapshot().resetPending,
+  );
+  if (pending) return <ResetRecovery store={store} />;
   return <PreviewContext.Provider value={store}>{children}</PreviewContext.Provider>;
+}
+
+export function PreviewProvider({ children }: PropsWithChildren) {
+  const [store, setStore] = useState<PreviewStore | null>();
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let mounted = true;
+    void Promise.resolve().then(() => {
+      if (!mounted) return;
+      try {
+        setStore(openDeviceStore() ?? createPreviewStore());
+      } catch {
+        setStore(null);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [attempt]);
+
+  useEffect(() => {
+    if (store) return bindRecapForeground(store);
+  }, [store]);
+  useEffect(() => {
+    if (!store?.localStorage) return;
+    if (!store.getSnapshot().resetPending) void savedConnection.load();
+    return bindInferenceActivity(store.captureInferenceActivity);
+  }, [store]);
+  useEffect(() => {
+    if (!store?.localStorage) return;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') store.expireDrafts();
+    });
+    return () => subscription.remove();
+  }, [store]);
+
+  if (!store)
+    return (
+      <StartupScreen>
+        {store === null ? (
+          <>
+            <Notice title="Could not open local data">Try opening your saved data again.</Notice>
+            <Button
+              label="Try again"
+              onPress={() => {
+                setStore(undefined);
+                setAttempt((value) => value + 1);
+              }}
+            />
+          </>
+        ) : (
+          <AppText accessibilityLiveRegion="polite">Opening Repartee…</AppText>
+        )}
+      </StartupScreen>
+    );
+  return <OpenStore store={store}>{children}</OpenStore>;
 }
 export function usePreview() {
   const store = useContext(PreviewContext);

@@ -19,22 +19,22 @@ test('a typed goal becomes a resumable preview draft without leaking it into the
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Create an agent', exact: true }).click();
+  await page.getByRole('button', { name: 'Create a new agent', exact: true }).click();
   await page.getByRole('textbox', { name: 'Your goal' }).fill('Discuss ecology with friends.');
-  await page.getByRole('button', { name: 'Add notes (optional)', exact: true }).click();
+  await page.getByRole('button', { name: 'Add reference notes (optional)', exact: true }).click();
   await page
     .getByRole('textbox', { name: 'Reference notes', exact: true })
     .fill('Explore local habitats.');
-  await page.getByRole('button', { name: 'Save preview draft', exact: true }).click();
-  await expect(page.getByText('Added to preview drafts', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Return to agents', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(page.getByText('Draft saved', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Agents', exact: true }).click();
   await page
     .getByRole('button', { name: 'Resume draft: Discuss ecology with friends.', exact: true })
     .click();
   await expect(page.getByRole('textbox', { name: 'Your goal' })).toHaveValue(
     'Discuss ecology with friends.',
   );
-  await page.getByRole('button', { name: 'Add notes (optional)', exact: true }).click();
+  await page.getByRole('button', { name: 'Add reference notes (optional)', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Reference notes', exact: true })).toHaveValue(
     'Explore local habitats.',
   );
@@ -45,18 +45,36 @@ test('an agent supports setup, a paused preview, and an honest empty recap', asy
   await page.goto('/');
   await page.getByRole('button', { name: 'Open Index tradeoffs', exact: true }).click();
   await page.getByRole('button', { name: 'Start a conversation', exact: true }).click();
+  await page.getByRole('radio', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByText('Conversation focus', { exact: true })).toBeVisible();
   await page.getByRole('radio', { name: 'Prepare', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('textbox', { name: 'The situation' }).fill('');
   await expect(
-    page.getByRole('button', { name: 'Open conversation preview', exact: true }),
+    page.getByRole('button', { name: 'Start spoken conversation', exact: true }),
   ).toBeDisabled();
   await page
     .getByRole('textbox', { name: 'The situation' })
     .fill('Explain a query plan at a team meeting.');
-  await page.getByRole('button', { name: 'Open conversation preview', exact: true }).click();
+  await page.getByRole('textbox', { name: "Today's focus" }).fill('');
+  await page.getByRole('button', { name: 'Optional rehearsal details' }).click();
+  await page.getByRole('textbox', { name: 'Audience', exact: true }).fill('Backend engineers');
+  const eventDate = page.getByRole('textbox', { name: 'Event date (YYYY-MM-DD)' });
+  await eventDate.fill('2026-11-31');
+  await page.getByRole('button', { name: 'Start spoken conversation', exact: true }).click();
+  await expect(
+    page.getByText('Enter the event date as YYYY-MM-DD or leave it blank.'),
+  ).toBeVisible();
+  await eventDate.fill('2026-11-30');
+  await page.getByRole('radio', { name: '15 min', exact: true }).click();
+  await page.getByRole('button', { name: 'Start spoken conversation', exact: true }).click();
+  await expect(page.getByText(/00:0[0-9] \/ 15:00/)).toBeVisible();
   await expect(page.getByText('Preview only · Microphone off', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Pause preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Interrupt & speak', exact: true }).click();
+  await expect(page.getByText('Your turn · Preview only', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(page.getByText('Paused · Audio off', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'End preview', exact: true }).click();
+  await page.getByRole('button', { name: 'End', exact: true }).click();
   await expect(page.getByText('No recap in this preview', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'View sample recap', exact: true }).click();
   await expect(page.getByText('What we covered', { exact: true })).toBeVisible();
@@ -71,7 +89,19 @@ test('history opens a recap and missing agents offer recovery', async ({ page })
   await page.goto('/agents/missing-agent');
   await expect(page.getByText('Agent not found', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Create an agent', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create a new agent', exact: true })).toBeVisible();
+});
+
+test('Prepare keeps a new situation editable until the user is done', async ({ page }) => {
+  await page.goto('/agents/agent-kubernetes/setup');
+  await page.getByRole('radio', { name: 'Prepare', exact: true }).click();
+  const situation = page.getByRole('textbox', { name: 'The situation' });
+  await expect(situation).toHaveValue('');
+  await situation.pressSequentially('Explain a rollout to my team.');
+  await expect(situation).toHaveValue('Explain a rollout to my team.');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByText('Explain a rollout to my team.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start spoken conversation' })).toBeEnabled();
 });
 
 test('brief edits are reviewed before applying and cancellation leaves the agent alone', async ({
@@ -150,10 +180,84 @@ test('the transcript default can be overridden for an individual preview', async
   const sessionSwitch = page.getByRole('switch', { name: 'Save full transcript', exact: true });
   await expect(sessionSwitch).toBeChecked();
   await sessionSwitch.click();
-  await page.getByRole('button', { name: 'Open conversation preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Start spoken conversation', exact: true }).click();
   await expect(
-    page.getByText('Transcript choice: Off · Preview only', { exact: true }),
+    page.getByText('Transcript choice: Off · No audio recorded', { exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Mute preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Mute mic', exact: true }).click();
   await expect(page.getByText('Microphone muted · Preview', { exact: true })).toBeVisible();
+});
+
+test('a quick goal can be refined, reviewed, and published as its own agent', async ({ page }) => {
+  await page.goto('/');
+  await page
+    .getByRole('button', { name: 'Understand inflation for everyday conversations', exact: true })
+    .click();
+  await expect(page.getByRole('textbox', { name: 'Your goal' })).toHaveValue(
+    'Understand inflation for everyday conversations',
+  );
+  await page.getByRole('button', { name: 'Review agent', exact: true }).click();
+  await expect(page.getByText('Draft ready to create', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Scope, boundaries & notes' }).click();
+  await expect(page.getByText('No notes added.', { exact: true })).not.toBeVisible();
+  await page.getByRole('button', { name: 'Refine', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Knowledge area' }).fill('Everyday inflation');
+  await page
+    .getByRole('textbox', { name: 'Conversation approach' })
+    .fill('Use examples from grocery shopping.');
+  await page.getByRole('button', { name: 'Review agent', exact: true }).click();
+  await expect(
+    page.getByText('Use examples from grocery shopping.', { exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Create agent', exact: true }).last().click();
+  await expect(
+    page.getByRole('heading', { name: 'Everyday inflation', level: 1, exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Go back', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Open Everyday inflation', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', {
+      name: 'Resume draft: Understand inflation for everyday conversations',
+      exact: true,
+    }),
+  ).toHaveCount(0);
+});
+
+test('changing a Quick Start goal clears defaults but keeps explicit edits', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Keep database fundamentals fresh', exact: true }).click();
+  const goal = page.getByRole('textbox', { name: 'Your goal' });
+  const area = page.getByRole('textbox', { name: 'Knowledge area' });
+  await goal.fill('Discuss local habitats with friends.');
+  await page.getByRole('button', { name: 'Review agent', exact: true }).click();
+  await expect(page.getByText('Add a knowledge area to give this agent a topic.')).toBeVisible();
+  await expect(area).toHaveValue('');
+  await expect(page.getByRole('radio', { name: 'Build', exact: true })).toBeChecked();
+
+  await area.fill('Local ecology');
+  await page.getByRole('radio', { name: 'Refresh', exact: true }).click();
+  await goal.fill('Keep my knowledge of local habitats fresh.');
+  await expect(area).toHaveValue('Local ecology');
+  await expect(page.getByRole('radio', { name: 'Refresh', exact: true })).toBeChecked();
+});
+
+test('the recap can mark a revisit and carries the suggested topic into a five-minute refresh', async ({
+  page,
+}) => {
+  await page.goto('/history');
+  await page.getByRole('button', { name: 'Read Index tradeoffs recap' }).click();
+  await page.getByRole('button', { name: 'Remind me in 7 days' }).click();
+  await expect(page.getByText(/No notification is scheduled/)).toBeVisible();
+  await page.getByRole('button', { name: 'Remove preview reminder' }).click();
+  await expect(page.getByText(/No notification is scheduled/)).not.toBeVisible();
+  await page.getByRole('button', { name: 'Practice next conversation' }).click();
+  await expect(page.getByRole('radio', { name: 'Refresh', exact: true })).toBeChecked();
+  await expect(page.getByRole('radio', { name: '5 min', exact: true })).toBeChecked();
+  await expect(
+    page
+      .getByText('Refresh B-tree leaf node splits and write locks.', { exact: true })
+      .filter({ visible: true }),
+  ).toBeVisible();
 });

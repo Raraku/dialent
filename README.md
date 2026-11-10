@@ -6,9 +6,9 @@ Start with a goal, shape a persistent agent, and return for multiple conversatio
 
 ## Current implementation
 
-Phase 3 provides a navigable foundation with synthetic fixtures: Agents, History, Settings, goal entry, an example brief, agent detail, session setup, a conversation preview, and recap screens. It includes light/dark UI controls, expandable agent briefs, reviewed brief-edit and notes sheets, approach/length selectors, transcript switches, conversation controls, runtime domain schemas, service contracts, and local checks.
+The iOS build saves drafts, reviewed agents, practice history, and recaps locally. You can connect one OpenAI-compatible endpoint, ask for help drafting a brief, and practise with the saved agent in Build, Refresh, or Prepare. The browser preview uses authored sample data for navigation and layout.
 
-The preview makes no AI requests, records no audio, and accepts no API keys. Its state lives in memory and resets on reload. SQLite, secure credential storage, actual goal discovery, speech, and model inference are later phases. Read the [component inventory](docs/components.md) for the implemented interactions and the [implementation plan](docs/mvp-plan.md) for phase status.
+Spoken practice uses on-device recognition and native playback. Transcript saving is optional. A saved recap can suggest the focus for your next conversation. See [simulator verification](docs/development.md#verification-evidence) and the [implementation plan](docs/mvp-plan.md) for the remaining feature and device checks.
 
 ## Run locally
 

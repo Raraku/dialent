@@ -89,7 +89,7 @@ Keep a short, inspectable continuity note scoped to the agent and its current me
 
 Memory is a convenience summary, not an assessment. Users can inspect and reset it. Deleted sessions cannot remain as hidden memory. If memory is unavailable or rebuilding, start from the accepted agent brief and notes rather than blocking a conversation.
 
-Memory records discussed concepts and explicitly stated future preferences; it does not modify the accepted brief or prompt. Proposed permanent changes go through agent editing. A material objective change requires a new memory boundary so old context does not silently steer the repurposed agent.
+Memory supplies discussed concepts and preferences the user explicitly saves from a recap. During practice, a request to remember a preference can point the user to that control. The accepted brief takes precedence over remembered preferences. Permanent changes go through agent editing, and repurposing starts a fresh memory boundary.
 
 ## Behavioral review before release
 
