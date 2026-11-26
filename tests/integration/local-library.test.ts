@@ -11,7 +11,10 @@ import { agentContextNotes, agentMemory, agentPreferences, nextFocus } from '@/d
 import type { Agent, Intention, Result, SessionId } from '@/domain/contracts';
 import { revisitDue } from '@/domain/revisit';
 import type { LocalDatabase } from '@/services/storage/database';
-import { createConnectionMetadata } from '@/services/storage/endpoint-metadata';
+import {
+  createConnectionMetadata,
+  createFirecrawlPermission,
+} from '@/services/storage/endpoint-metadata';
 import { openLocalLibrary } from '@/services/storage/library';
 import { resumeLocalReset } from '@/services/storage/reset';
 import { practiceInstructions } from '@/services/practice/context';
@@ -52,6 +55,7 @@ const connection = {
   modelId: 'fixture',
 };
 const dropRevisionMetadata = `
+  ALTER TABLE settings DROP COLUMN firecrawl_enabled;
   DROP TABLE draft_transcripts;
   DROP TABLE endpoint_config;
   ALTER TABLE brief_revisions DROP COLUMN renderer_version;
@@ -61,6 +65,26 @@ const dropRevisionMetadata = `
 `;
 
 describe('SQLite library', () => {
+  it('leaves Firecrawl off when upgrading a v12 library and clears consent on reset', () => {
+    const { db, adapter } = sqlite();
+    try {
+      openLocalLibrary(adapter);
+      db.exec('ALTER TABLE settings DROP COLUMN firecrawl_enabled; PRAGMA user_version = 12;');
+      const store = openLocalLibrary(adapter);
+      const permission = createFirecrawlPermission(adapter);
+      expect(permission.read()).toBe(false);
+      permission.write(true);
+      expect(permission.read()).toBe(true);
+      expect(store.reset().ok).toBe(true);
+      expect(permission.read()).toBe(false);
+      expect(() => permission.write(true)).toThrow('Local reset is pending.');
+      expect(store.finishReset().ok).toBe(true);
+      expect(permission.read()).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
   it('rolls back an upgrade when a restored record fails validation and can retry after repair', () => {
     const { db, adapter } = sqlite();
     try {
@@ -94,6 +118,7 @@ describe('SQLite library', () => {
       );
       const review = value(store.saveGoal('Review another example.', '', undefined, details));
       db.exec(`DROP TABLE draft_transcripts;
+        ALTER TABLE settings DROP COLUMN firecrawl_enabled;
         DROP INDEX practice_sessions_started;
         DROP INDEX practice_sessions_agent_started;
         CREATE INDEX practice_sessions_agent_started ON practice_sessions(agent_id, started_at DESC);
@@ -111,7 +136,7 @@ describe('SQLite library', () => {
 
       update.run(JSON.stringify(review.details), review.id);
       const restored = openLocalLibrary(adapter);
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 12 });
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 13 });
       expect(restored.getSnapshot().agents).toEqual([agent]);
       expect(restored.getSnapshot().drafts).toEqual([review]);
       expect(restored.getSnapshot().sessions[0]?.status).toBe('interrupted');
@@ -1862,7 +1887,7 @@ describe('SQLite library', () => {
 
       const second = sqlite(path);
       const resumed = openLocalLibrary(second.adapter);
-      expect(second.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 12 });
+      expect(second.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 13 });
       expect(resumed.getSnapshot().drafts).toEqual([draft.value]);
       expect(resumed.saveGoal('Stale edit.', '', draft.value.id, details, 2).ok).toBe(false);
       const agent = resumed.publishDraft(draft.value.id, draft.value.revision);

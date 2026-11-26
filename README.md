@@ -8,6 +8,10 @@ Start with a goal, shape a persistent agent, and return for multiple conversatio
 
 The iOS build saves drafts, reviewed agents, practice history, and recaps locally. You can connect one OpenAI-compatible endpoint, ask for help drafting a brief, and practise with the saved agent in Build, Refresh, or Prepare. The browser preview uses authored sample data for navigation and layout.
 
+To let agents look up current information during practice, open **Settings → Manage AI connection → Firecrawl web search**, enter your Firecrawl API key, and enable search. Use a model that supports Chat Completions function calling. A model turn that can choose to search starts with a JSON completion. After a lookup, the answer uses the endpoint’s stream setting. Firecrawl receives the query, and your AI endpoint receives the result snippets. You can remove the Firecrawl key from the same screen. [Firecrawl Search API](https://docs.firecrawl.dev/api-reference/endpoint/search)
+
+With a saved global OpenRouter connection (`https://openrouter.ai/api/v1`) and a model that supports tool calling, you can enable **OpenRouter web search and fetch** in **Manage AI connection**. It uses your saved OpenRouter key and takes priority over Firecrawl for practice replies when both are enabled. OpenRouter uses Exa for search and its own fetch engine to read public pages. [OpenRouter web search](https://openrouter.ai/docs/guides/features/server-tools/web-search), [OpenRouter web fetch](https://openrouter.ai/docs/guides/features/server-tools/web-fetch)
+
 Spoken practice uses on-device recognition and native playback. Transcript saving is optional. A saved recap can suggest the focus for your next conversation. See [simulator verification](docs/development.md#verification-evidence) and the [implementation plan](docs/mvp-plan.md) for the remaining feature and device checks.
 
 ## Run locally

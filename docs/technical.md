@@ -46,6 +46,10 @@ Use one configuration for setup, conversation, recaps, and memory. A running int
 
 Saving or testing an endpoint keeps its configuration available locally. Drafts, practice, and recaps require separate permission for the exact saved URL. The configured provider checks permission when resolved and again before dispatch. The synthetic connection probe can run with permission off. Revoking permission cancels foreground work and keeps the endpoint and key saved.
 
+Firecrawl is an optional provider for web search during practice. Its opt-in is stored in SQLite and its key is stored separately in Keychain. A compatible model can request one search per reply to a user turn. Repartee sends a short query to Firecrawl’s search endpoint, then passes up to three result snippets to the text model. The request that offers search uses JSON. The follow-up uses the connection’s streaming preference. Cancelling the practice reply aborts both requests and the search. [Firecrawl Search API](https://docs.firecrawl.dev/api-reference/endpoint/search)
+
+The global OpenRouter connection can opt in to hosted web search and fetch. Consent lives with the saved endpoint and requires its own saved credential. The practice adapter offers up to one Exa search and one OpenRouter page fetch in a single Chat Completions request using the endpoint’s streaming preference. OpenRouter handles the tool calls and uses the saved OpenRouter API key for the request. When both web options are enabled for that connection, practice uses the OpenRouter tools. [OpenRouter web search](https://openrouter.ai/docs/guides/features/server-tools/web-search), [OpenRouter web fetch](https://openrouter.ai/docs/guides/features/server-tools/web-fetch)
+
 | Capability | Required handling |
 | --- | --- |
 | Text generation | One OpenAI-compatible Chat Completions text adapter, with OpenAI as the default base URL. |

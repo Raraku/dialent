@@ -3,6 +3,7 @@ import { requestIdSchema, type EventEnvelope, type ModelEvent } from '@/domain/c
 import type { ModelRequest, TextGenerationPort } from '@/services/ports';
 import { testConnection } from '@/services/inference/connection-test';
 import { bindInferenceActivity, type InferenceActivity } from '@/services/inference/activity';
+import { openRouterBaseUrl } from '@/services/inference/openrouter-web';
 import {
   createOpenAICompatibleProvider,
   defaultBaseUrl,
@@ -159,6 +160,84 @@ describe('OpenAI-compatible connection', () => {
       code: 'invalid_response',
     });
   });
+
+  it.each(['Firecrawl', 'OpenRouter'])(
+    'can save a context note when %s web tools are enabled',
+    async (webProvider) => {
+      const searchWeb = vi.fn(async () => ({ results: [] }));
+      const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+        Response.json({
+          choices: [
+            {
+              finish_reason: 'tool_calls',
+              message: {
+                tool_calls: [
+                  {
+                    id: 'call_note',
+                    type: 'function',
+                    function: {
+                      name: 'save_context',
+                      arguments: JSON.stringify({ text: 'I use basalt.' }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      );
+      const hosted = webProvider === 'OpenRouter';
+      const adapter = provider(fetch, hosted ? { openRouterWebTools: true } : { searchWeb }, {
+        baseUrl: openRouterBaseUrl,
+        streaming: false,
+      });
+
+      const events = await collect(adapter, undefined, { ...request, offerContextTool: true });
+      expect(events.at(-1)?.payload).toMatchObject({
+        type: 'response.completed',
+        context_note: 'I use basalt.',
+      });
+      expect(searchWeb).not.toHaveBeenCalled();
+      const { tools } = JSON.parse(String(fetch.mock.lastCall?.[1].body));
+      expect(tools).toContainEqual(
+        expect.objectContaining({
+          type: 'function',
+          function: expect.objectContaining({ name: 'save_context' }),
+        }),
+      );
+      expect(tools).toHaveLength(hosted ? 3 : 2);
+    },
+  );
+
+  it('streams the final answer from OpenRouter with both hosted web tools in a single request', async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      wire(sse(delta(content), terminal, '[DONE]')),
+    );
+    const adapter = provider(fetch, { openRouterWebTools: true }, { baseUrl: openRouterBaseUrl });
+    const events = await collect(adapter);
+    expect(events.map(({ payload }) => payload)).toEqual([
+      { type: 'text.delta', text: content },
+      { type: 'response.completed', transport: 'streaming' },
+    ]);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(fetch.mock.lastCall?.[1].body))).toMatchObject({
+      stream: true,
+      tools: [
+        { type: 'openrouter:web_search', parameters: { max_uses: 1 } },
+        { type: 'openrouter:web_fetch', parameters: { max_uses: 1 } },
+      ],
+      stop_server_tools_when: [{ type: 'step_count_is', step_count: 2 }],
+    });
+  });
+
+  it.each(['https://openrouter.ai.example/api/v1', 'https://eu.openrouter.ai/api/v1'])(
+    'keeps hosted tools out of requests to %s',
+    async (baseUrl) => {
+      const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json(completion));
+      await collect(provider(fetch, { openRouterWebTools: true }, { baseUrl, streaming: false }));
+      expect(JSON.parse(String(fetch.mock.lastCall?.[1].body))).not.toHaveProperty('tools');
+    },
+  );
 
   it('keeps only reported counts and content-free request diagnostics', async () => {
     const records: InferenceActivity[] = [];

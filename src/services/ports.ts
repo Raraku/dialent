@@ -56,6 +56,13 @@ export type ModelRequest = {
 export interface TextGenerationPort {
   stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<EventEnvelope<ModelEvent>>;
 }
+export const maxSearchQueryLength = 500;
+export type WebSearch = (
+  query: string,
+  signal: AbortSignal,
+) => Promise<
+  { results: readonly { url: string; title: string; description: string }[] } | { error: string }
+>;
 export interface SpeechPort {
   availability(): Promise<Result<{ local_recognition: boolean; locale: string }>>;
   recognize(onEvent: (event: EventEnvelope<SpeechEvent>) => void): Promise<Result<void>>;

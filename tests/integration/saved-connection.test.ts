@@ -6,11 +6,13 @@ import {
   getEndpointIdentity,
 } from '@/services/inference/configured-provider';
 import { generateText } from '@/services/inference/generate-text';
+import { openRouterBaseUrl } from '@/services/inference/openrouter-web';
 import {
   createSavedConnectionStore,
   type ConnectionMetadataStore,
   type ConnectionVault,
 } from '@/services/inference/saved-connection';
+import { savedFirecrawl } from '@/services/search/firecrawl-keychain';
 
 const settings = {
   baseUrl: 'https://test.example/api/v1/',
@@ -58,6 +60,7 @@ describe('saved connection', () => {
         version: 1,
         tested: true,
         textSharingAllowed: false,
+        openRouterWebToolsAllowed: false,
         settings: { ...settings, baseUrl: 'https://test.example/api/v1' },
       },
     });
@@ -162,6 +165,103 @@ describe('saved connection', () => {
       ok: true,
       value: { textSharingAllowed: false },
     });
+  });
+
+  it('defaults OpenRouter tools off and binds the opt-in to a saved global OpenRouter credential', async () => {
+    const vault = fakeVault();
+    const metadata = fakeMetadata();
+    const store = createSavedConnectionStore(vault, metadata);
+    const openRouter = { ...settings, baseUrl: `${openRouterBaseUrl}/` };
+    await store.save(openRouter, true);
+    expect(await store.load()).toMatchObject({ value: { openRouterWebToolsAllowed: false } });
+    expect(await store.setOpenRouterWebTools(true)).toMatchObject({ ok: true });
+    expect(vault.write).toHaveBeenCalledOnce();
+    const reopened = createSavedConnectionStore(vault, metadata);
+    expect(reopened.mayUseOpenRouterWebTools()).toBe(true);
+    expect(await reopened.load()).toMatchObject({ value: { openRouterWebToolsAllowed: true } });
+
+    await reopened.save({ ...openRouter, apiKey: '' }, true);
+    expect(reopened.mayUseOpenRouterWebTools()).toBe(false);
+    expect(await reopened.setOpenRouterWebTools(true)).toMatchObject({ ok: false });
+    await reopened.save(openRouter, true);
+    expect(reopened.mayUseOpenRouterWebTools()).toBe(false);
+    await reopened.setOpenRouterWebTools(true);
+    await reopened.save({ ...openRouter, baseUrl: 'https://eu.openrouter.ai/api/v1' }, true);
+    expect(await reopened.setOpenRouterWebTools(true)).toMatchObject({ ok: false });
+    await reopened.save(openRouter, true);
+    expect(reopened.mayUseOpenRouterWebTools()).toBe(false);
+  });
+
+  it('uses the saved OpenRouter key for hosted tools and resumes Firecrawl when opted out', async () => {
+    const store = createSavedConnectionStore(fakeVault(), fakeMetadata());
+    const identity = {
+      destination: `${openRouterBaseUrl}/chat/completions`,
+      modelId: settings.modelId,
+    };
+    await store.save({ ...settings, baseUrl: openRouterBaseUrl }, true);
+    await store.setTextSharing(openRouterBaseUrl, true);
+    await store.setOpenRouterWebTools(true);
+    const load = vi.spyOn(savedConnection, 'load').mockImplementation(store.load);
+    const sharing = vi
+      .spyOn(savedConnection, 'mayShareText')
+      .mockImplementation(store.mayShareText);
+    const webTools = vi
+      .spyOn(savedConnection, 'mayUseOpenRouterWebTools')
+      .mockImplementation(store.mayUseOpenRouterWebTools);
+    const firecrawl = vi
+      .spyOn(savedFirecrawl, 'load')
+      .mockResolvedValue({ ok: true, value: 'fixture-firecrawl-key' });
+    const response = {
+      choices: [{ finish_reason: 'stop', message: { content: 'Fixture reply.' } }],
+    };
+    const send = vi.fn(async (_url: string, _init: RequestInit) => Response.json(response));
+    const request = {
+      request_id: requestIdSchema.parse('openrouter-practice'),
+      generation: 1,
+      purpose: 'conversation' as const,
+      instructions: 'Use plain text.',
+      messages: [{ role: 'user' as const, content: 'Look up a source on geology.' }],
+    };
+    async function prepare(allowWebTools: boolean) {
+      const result = await getConfiguredProvider(identity, send, { allowWebTools });
+      if (!result.ok) throw new Error(result.error.message);
+      return () => generateText(result.value.provider, request, new AbortController().signal, 1000);
+    }
+    const body = () => JSON.parse(String(send.mock.lastCall?.[1].body));
+    try {
+      const answer = await prepare(true);
+      expect(await answer()).toEqual({ ok: true, value: 'Fixture reply.' });
+      expect(firecrawl).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledExactlyOnceWith(
+        identity.destination,
+        expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: `Bearer ${settings.apiKey}` }),
+        }),
+      );
+      expect(body()).toMatchObject({
+        tools: [{ type: 'openrouter:web_search' }, { type: 'openrouter:web_fetch' }],
+      });
+
+      const opening = await prepare(false);
+      expect(await opening()).toMatchObject({ ok: true });
+      expect(body()).not.toHaveProperty('tools');
+      expect(firecrawl).not.toHaveBeenCalled();
+
+      await store.setOpenRouterWebTools(false);
+      expect(await answer()).toMatchObject({ ok: false, error: { code: 'cancelled' } });
+      expect(send).toHaveBeenCalledTimes(2);
+      const fallback = await prepare(true);
+      expect(await fallback()).toMatchObject({ ok: true });
+      expect(firecrawl).toHaveBeenCalledOnce();
+      expect(body()).toMatchObject({
+        tools: [{ type: 'function', function: { name: 'web_search' } }],
+      });
+    } finally {
+      load.mockRestore();
+      sharing.mockRestore();
+      webTools.mockRestore();
+      firecrawl.mockRestore();
+    }
   });
 
   it('can revoke sharing when the saved Keychain item cannot be read', async () => {

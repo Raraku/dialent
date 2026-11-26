@@ -61,7 +61,7 @@ export default function SettingsScreen() {
   function confirmReset() {
     Alert.alert(
       'Delete all local data?',
-      'This removes all agents, drafts, notes, sessions, recaps, transcripts, memory, revisit schedules, preferences, AI request history, and the saved AI connection from this iPhone.',
+      'This removes all agents, drafts, notes, sessions, recaps, transcripts, memory, revisit schedules, preferences, AI request history, and saved provider settings and keys from this iPhone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -110,7 +110,7 @@ export default function SettingsScreen() {
         <AppText kind="heading">OpenAI endpoint</AppText>
         <AppText muted>
           {localStorage
-            ? 'Manage the endpoint, model, and key used when you request AI help.'
+            ? 'Manage your AI endpoint and optional web tools for practice.'
             : 'Set up your endpoint and model in the iPhone app.'}
         </AppText>
         {localStorage && (

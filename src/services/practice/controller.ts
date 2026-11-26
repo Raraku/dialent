@@ -42,7 +42,7 @@ type Dependencies = {
   sessionId: SessionId;
   instructions: PracticePrompt;
   voice: VoiceBridge;
-  resolveProvider: () => Promise<Result<TextGenerationPort>>;
+  resolveProvider: (allowWebTools: boolean) => Promise<Result<TextGenerationPort>>;
   canRun: () => boolean;
   nearTarget: () => boolean;
   record: (turn: PracticeTurn) => Result<void>;
@@ -187,7 +187,7 @@ export function createPracticeController({
       connected && request === controller && !controller.signal.aborted && canRun();
     update({ phase: 'responding', error: '' });
     try {
-      const configured = await resolveProvider();
+      const configured = await resolveProvider(!opening);
       if (!live()) return;
       if (!configured.ok) {
         pauseWithError(configured.error.message);

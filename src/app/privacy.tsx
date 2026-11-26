@@ -15,8 +15,8 @@ export default function PrivacyScreen() {
         <AppText kind="heading">On your iPhone</AppText>
         <AppText>
           Repartee saves your agents, drafts, notes, practice history, recaps, and conversation
-          memory on this iPhone. Your AI key stays in Keychain. Repartee has no cloud library or
-          account.
+          memory on this iPhone. Your AI and Firecrawl keys stay in Keychain. Repartee has no cloud
+          library or account.
         </AppText>
         <AppText>
           Spoken setup and practice process microphone audio on the iPhone during each turn.
@@ -42,6 +42,16 @@ export default function PrivacyScreen() {
         <AppText>
           Use Stop sharing text in AI connection to turn off future sharing and keep your
           connection. The connection test uses a sample prompt.
+        </AppText>
+        <AppText>
+          If you enable Firecrawl, it receives search queries your agent writes during practice.
+          Queries can include words from the conversation. Search results go to your AI endpoint.
+          You can turn off web search and remove the key in AI connection.
+        </AppText>
+        <AppText>
+          If you enable OpenRouter web tools, OpenRouter can send search queries and public page
+          URLs from practice to the services that run those tools. You can turn off OpenRouter web
+          tools in AI connection.
         </AppText>
         {localStorage && (
           <Button
@@ -72,8 +82,8 @@ export default function PrivacyScreen() {
           usage and diagnostics.
         </AppText>
         <AppText>
-          Use Delete all local data in Settings to remove the library, saved connection and key,
-          diagnostics, and reminders from this iPhone. Ask your provider about deleting text it
+          Use Delete all local data in Settings to remove the library, saved connections and keys,
+          diagnostics, and reminders from this iPhone. Ask your providers about deleting text they
           already received.
         </AppText>
       </Card>

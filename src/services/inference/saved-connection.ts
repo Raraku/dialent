@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Result } from '@/domain/contracts';
 import { validateConnection } from './openai-compatible';
+import { openRouterBaseUrl } from './openrouter-web';
 
 const endpointSchema = z.strictObject({
   baseUrl: z.string().max(2048),
@@ -14,6 +15,7 @@ const recordSchema = z.strictObject({
   settings: settingsSchema,
   tested: z.boolean(),
   textSharingAllowed: z.boolean().default(false),
+  openRouterWebToolsAllowed: z.boolean().default(false),
 });
 const slots = ['a', 'b'] as const;
 const vaultItems = ['legacy', ...slots] as const;
@@ -22,6 +24,7 @@ export const endpointMetadataSchema = z.strictObject({
   settings: endpointSchema,
   tested: z.boolean(),
   textSharingAllowed: z.boolean().optional(),
+  openRouterWebToolsAllowed: z.boolean().optional(),
   revision: revisionSchema,
   credentialRef: z.enum(slots).nullable(),
 });
@@ -45,6 +48,17 @@ export interface ConnectionVault {
 export interface ConnectionMetadataStore {
   read(): EndpointMetadata | 'legacy' | null;
   write(value: EndpointMetadata | null): void;
+}
+
+function hasOpenRouterCredential(
+  entry: EndpointMetadata | 'legacy' | null,
+): entry is EndpointMetadata {
+  return (
+    entry !== null &&
+    entry !== 'legacy' &&
+    entry.settings.baseUrl === openRouterBaseUrl &&
+    entry.credentialRef !== null
+  );
 }
 
 function unavailable(message: string): Result<never> {
@@ -101,6 +115,7 @@ export function createSavedConnectionStore(
       settings,
       tested: record.tested,
       textSharingAllowed: record.textSharingAllowed,
+      ...(record.openRouterWebToolsAllowed ? { openRouterWebToolsAllowed: true } : {}),
       revision,
       credentialRef,
     });
@@ -116,6 +131,14 @@ export function createSavedConnectionStore(
           entry?.settings.baseUrl === baseUrl &&
           entry.textSharingAllowed === true
         );
+      } catch {
+        return false;
+      }
+    },
+    mayUseOpenRouterWebTools(): boolean {
+      try {
+        const entry = metadata.read();
+        return hasOpenRouterCredential(entry) && entry.openRouterWebToolsAllowed === true;
       } catch {
         return false;
       }
@@ -156,7 +179,11 @@ export function createSavedConnectionStore(
                 return unavailable(
                   'The saved connection is invalid. Save new details or clear it.',
                 );
-              const record = { ...legacy.data, settings: settings.value };
+              const record = {
+                ...legacy.data,
+                settings: settings.value,
+                openRouterWebToolsAllowed: false,
+              };
               await commit(record, entry);
               return { ok: true, value: record };
             }
@@ -190,7 +217,14 @@ export function createSavedConnectionStore(
           return validated.ok
             ? {
                 ok: true,
-                value: { version: 1, settings: validated.value, tested, textSharingAllowed },
+                value: {
+                  version: 1,
+                  settings: validated.value,
+                  tested,
+                  textSharingAllowed,
+                  openRouterWebToolsAllowed:
+                    hasOpenRouterCredential(entry) && entry.openRouterWebToolsAllowed === true,
+                },
               }
             : unavailable('The saved connection is invalid. Save new details or clear it.');
         } catch {
@@ -222,6 +256,11 @@ export function createSavedConnectionStore(
               previous !== 'legacy' &&
               previous?.textSharingAllowed === true &&
               previous.settings.baseUrl === settings.value.baseUrl,
+            openRouterWebToolsAllowed:
+              hasOpenRouterCredential(previous) &&
+              previous.openRouterWebToolsAllowed === true &&
+              settings.value.baseUrl === openRouterBaseUrl &&
+              Boolean(settings.value.apiKey),
           };
           await commit(record, previous);
           return { ok: true, value: record };
@@ -248,6 +287,25 @@ export function createSavedConnectionStore(
           return { ok: true, value: undefined };
         } catch {
           return unavailable('Could not update text sharing on this iPhone. Try again.');
+        }
+      });
+    },
+    setOpenRouterWebTools(allowed: boolean): Promise<Result<void>> {
+      return serial(async () => {
+        try {
+          const current = metadata.read();
+          if (!hasOpenRouterCredential(current))
+            return {
+              ok: false,
+              error: {
+                code: 'credential_unavailable',
+                message: 'Save an API key for the global OpenRouter endpoint first.',
+              },
+            };
+          metadata.write({ ...current, openRouterWebToolsAllowed: allowed });
+          return { ok: true, value: undefined };
+        } catch {
+          return unavailable('Could not update OpenRouter web tools on this iPhone. Try again.');
         }
       });
     },

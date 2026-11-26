@@ -15,6 +15,7 @@ import { cancelForeground } from '@/services/foreground';
 import { savedConnection } from '@/services/inference/connection-keychain';
 import { bindInferenceActivity } from '@/services/inference/activity';
 import { clearReminderNotifications } from '@/services/reminders/notifications';
+import { savedFirecrawl } from '@/services/search/firecrawl-keychain';
 import { resumeLocalReset } from '@/services/storage/reset';
 import { AppText, Button, Notice, Screen } from '@/ui/primitives';
 import { useTheme } from '@/ui/theme';
@@ -39,7 +40,11 @@ function ResetRecovery({ store }: { store: PreviewStore }) {
     const clearConnection = async () => {
       recapJobs(store).purge();
       await Promise.all([releasePracticeRuntime(), cancelForeground()]);
-      return savedConnection.clear();
+      const [endpoint, search] = await Promise.all([
+        savedConnection.clear(),
+        savedFirecrawl.clear(),
+      ]);
+      return endpoint.ok ? search : endpoint;
     };
     void resumeLocalReset(store, clearConnection, clearReminderNotifications).then((result) => {
       if (mounted && !result.ok) setError(result.error.message);
@@ -51,7 +56,7 @@ function ResetRecovery({ store }: { store: PreviewStore }) {
   return (
     <StartupScreen>
       <Notice title={error ? 'Local reset needs attention' : 'Clearing local data'}>
-        {error || 'Repartee is removing the saved connection and device alerts.'}
+        {error || 'Repartee is removing saved credentials and device alerts.'}
       </Notice>
       {Boolean(error) && (
         <Button

@@ -48,8 +48,8 @@ export function openPracticeRuntime(
     sessionId: session.id,
     instructions: instructions.value,
     voice,
-    async resolveProvider() {
-      const configured = await getConfiguredProvider(connection, nativeFetch);
+    async resolveProvider(allowWebTools) {
+      const configured = await getConfiguredProvider(connection, nativeFetch, { allowWebTools });
       return configured.ok ? { ok: true, value: configured.value.provider } : configured;
     },
     canRun() {
