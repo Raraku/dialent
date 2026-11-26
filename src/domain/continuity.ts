@@ -1,6 +1,9 @@
 import {
   maxMemoryPreferences,
+  maxContextNotes,
   type Agent,
+  type ContextNote,
+  type ContextNoteId,
   type MemoryPreference,
   type MemoryPreferenceId,
   type MemorySource,
@@ -52,6 +55,22 @@ export function agentPreferences(
   if (!ids) return available.slice(0, maxMemoryPreferences);
   const byId = new Map(available.map((item) => [item.id, item]));
   const pinned = ids.flatMap((id) => byId.get(id) ?? []);
+  return pinned.length === ids.length ? pinned : [];
+}
+
+export function agentContextNotes(
+  agent: Agent,
+  sessions: readonly Session[],
+  ids?: readonly ContextNoteId[],
+): (ContextNote & { source: SessionId })[] {
+  const available = sessions
+    .filter((session) => inCurrentMemory(agent, session))
+    .flatMap((session) =>
+      (session.context_notes ?? []).map((item) => ({ ...item, source: session.id })),
+    )
+    .sort((a, b) => b.saved_at.localeCompare(a.saved_at));
+  if (!ids) return available.slice(0, maxContextNotes);
+  const pinned = ids.flatMap((id) => available.find((item) => item.id === id) ?? []);
   return pinned.length === ids.length ? pinned : [];
 }
 

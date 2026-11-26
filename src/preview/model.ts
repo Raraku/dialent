@@ -9,6 +9,10 @@ import {
   practiceTurnSchema,
   recapSchema,
   modelIdSchema,
+  contextNoteInputSchema,
+  contextNoteSchema,
+  contextNoteTextLimit,
+  maxContextNotes,
   maxMemoryPreferences,
   memoryPreferenceTextLimit,
   memoryPreferenceSchema,
@@ -27,8 +31,16 @@ import {
   type RecapStatus,
   type MemoryPreference,
   type MemoryPreferenceId,
+  type ContextNote,
+  type ContextNoteId,
 } from '@/domain/contracts';
-import { agentMemory, agentPreferences, canRememberPreference } from '@/domain/continuity';
+import {
+  agentContextNotes,
+  agentMemory,
+  agentPreferences,
+  canRememberPreference,
+} from '@/domain/continuity';
+import { compileAgentPrompt } from '@/domain/agent-prompt';
 import { matchesEditDraft, type AgentEditDraft, type EditDraftVersion } from '@/domain/agent-edit';
 import {
   changedFieldOrigins,
@@ -58,6 +70,7 @@ import {
   type RevisitSchedule,
 } from '@/domain/revisit';
 import { practiceInstructions, type PracticeContext } from '@/services/practice/context';
+import type { ContextAttachment } from '@/services/practice/attachments';
 import { practiceLimitReached } from '@/services/practice/limits';
 import { foregroundBusyMessage, foregroundInUse } from '@/services/foreground';
 import {
@@ -186,9 +199,15 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
   let nextId = persistence?.nextId ?? 0;
   let lastPracticeSequence = 0;
   let activityGeneration = 0;
+  let activeAttachments: readonly ContextAttachment[] = [];
   let closingBoundary: { id: SessionId; at: number; activeSeconds: number } | undefined;
   const listeners = new Set<() => void>();
-  const commit = <T>(next: PreviewSnapshot, value: T, changes?: PracticeWrite): Result<T> => {
+  const commit = <T>(
+    next: PreviewSnapshot,
+    value: T,
+    changes?: PracticeWrite,
+    startingAttachments?: readonly ContextAttachment[],
+  ): Result<T> => {
     if (state.resetPending && next.resetPending)
       return {
         ok: false,
@@ -208,6 +227,8 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
       return error instanceof NotesRevisionConflict ? notesChanged : storageError;
     }
     state = committed;
+    if (!busy()) activeAttachments = [];
+    else if (startingAttachments) activeAttachments = startingAttachments;
     if (closingBoundary && (state.activeSession?.id !== closingBoundary.id || !busy()))
       closingBoundary = undefined;
     listeners.forEach((listener) => listener());
@@ -303,17 +324,16 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
     };
   }
 
-  function clearAgentPreferences(snapshot: PreviewSnapshot, id: AgentId): PreviewSnapshot {
-    if (
-      !snapshot.sessions.some(
-        (session) => session.agent_id === id && session.saved_preferences?.length,
-      )
-    )
-      return snapshot;
+  function clearSavedMemory(snapshot: PreviewSnapshot, id: AgentId): PreviewSnapshot {
+    const hasSavedMemory = (session: Session) =>
+      session.agent_id === id &&
+      (session.saved_preferences?.length || session.context_notes?.length);
+    if (!snapshot.sessions.some(hasSavedMemory)) return snapshot;
     const sessions = snapshot.sessions.map((session) => {
-      if (session.agent_id !== id || !session.saved_preferences?.length) return session;
+      if (!hasSavedMemory(session)) return session;
       const updated = { ...session };
       delete updated.saved_preferences;
+      delete updated.context_notes;
       return updated;
     });
     return {
@@ -395,7 +415,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
         : result.value;
     const next =
       mode !== 'new_agent' && agent.memory_epoch !== current.memory_epoch
-        ? clearAgentPreferences(state, id)
+        ? clearSavedMemory(state, id)
         : state;
     return commit(
       {
@@ -532,6 +552,8 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
         if (context) {
           const session = state.activeSession?.id === id ? state.activeSession : null;
           const agent = state.agents.find((item) => item.id === session?.agent_id);
+          if (session && busy() && activeAttachments.length)
+            context.attachments = activeAttachments;
           if (
             session &&
             agent?.memory_epoch === session.memory_epoch &&
@@ -546,6 +568,11 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
                 state.sessions,
                 session.memory_preference_ids,
               );
+            const contextNotes = [
+              ...(session.context_notes ?? []),
+              ...agentContextNotes(agent, state.sessions, session.context_note_ids ?? []),
+            ];
+            if (contextNotes.length) context.contextNotes = contextNotes;
           }
           return { ok: true, value: context };
         }
@@ -1070,6 +1097,83 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
         undefined,
       );
     },
+    rememberContext(id: SessionId, sequence: number, text: string): Result<ContextNote> {
+      const session = state.activeSession;
+      const agent = state.agents.find((item) => item.id === session?.agent_id);
+      if (
+        !agent ||
+        agent.archived ||
+        !session?.connection ||
+        session.id !== id ||
+        session.status !== 'active' ||
+        session.source_revision !== sequence ||
+        !session.finalized_user_turn_count ||
+        session.brief_revision !== agent.revision ||
+        session.memory_epoch !== agent.memory_epoch ||
+        closingBoundary?.id === id
+      )
+        return {
+          ok: false,
+          error: { code: 'source_lost', message: 'This conversation is no longer active.' },
+        };
+      const parsed = contextNoteInputSchema.safeParse({ text });
+      if (!parsed.success)
+        return {
+          ok: false,
+          error: {
+            code: 'invalid_input',
+            message: `Keep the note within ${contextNoteTextLimit} characters.`,
+          },
+        };
+      const existing = [
+        ...(session.context_notes ?? []),
+        ...agentContextNotes(agent, state.sessions),
+      ];
+      const same = existing.find(
+        (item) => item.text.toLowerCase() === parsed.data.text.toLowerCase(),
+      );
+      if (same)
+        return {
+          ok: true,
+          value: contextNoteSchema.parse({ id: same.id, text: same.text, saved_at: same.saved_at }),
+        };
+      if (existing.length >= maxContextNotes)
+        return {
+          ok: false,
+          error: {
+            code: 'invalid_input',
+            message: 'Remove a saved context note from Conversation memory to make room.',
+          },
+        };
+      const note = contextNoteSchema.parse({
+        ...parsed.data,
+        id: `context-note-${++nextId}`,
+        saved_at: new Date().toISOString(),
+      });
+      const updated = { ...session, context_notes: [note, ...(session.context_notes ?? [])] };
+      return commit({ ...state, activeSession: updated }, note);
+    },
+    removeContextNote(id: AgentId, noteId: ContextNoteId): Result<SessionId | null> {
+      const agent = state.agents.find((item) => item.id === id);
+      const note =
+        agent && agentContextNotes(agent, state.sessions).find((item) => item.id === noteId);
+      const source = note && state.sessions.find((session) => session.id === note.source);
+      if (!source?.context_notes)
+        return {
+          ok: false,
+          error: { code: 'not_found', message: 'This saved context note is no longer available.' },
+        };
+      const active =
+        busy(id) && state.activeSession?.context_note_ids?.includes(noteId)
+          ? state.activeSession
+          : null;
+      const next = active ? closedPracticeState(active, 'interrupted') : state;
+      const remaining = source.context_notes.filter((item) => item.id !== noteId);
+      const updated = { ...source };
+      if (remaining.length) updated.context_notes = remaining;
+      else delete updated.context_notes;
+      return commit(replaceSavedSession(next, updated), active?.id ?? null);
+    },
     rememberPreference(id: SessionId, text: string): Result<MemoryPreference> {
       const source = state.sessions.find((session) => session.id === id);
       const agent = state.agents.find((item) => item.id === source?.agent_id);
@@ -1153,7 +1257,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
       const next = active ? closedPracticeState(active, 'interrupted') : state;
       return commit(
         {
-          ...clearAgentPreferences(next, id),
+          ...clearSavedMemory(next, id),
           agents: next.agents.map((item) =>
             item.id === id ? { ...item, memory_epoch: item.memory_epoch + 1 } : item,
           ),
@@ -1174,6 +1278,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
       saveTranscript,
       connection,
       useNotes = false,
+      attachments = [],
     }: {
       agent: Agent;
       intention: Intention;
@@ -1184,6 +1289,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
       saveTranscript?: boolean;
       connection?: PracticeConnection;
       useNotes?: boolean;
+      attachments?: readonly ContextAttachment[];
     }): Result<SessionId> {
       const expiration = expirePracticeSession();
       if (!expiration.ok) return expiration;
@@ -1273,21 +1379,25 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
           ok: false,
           error: { code: 'invalid_input', message: 'Check the focus and situation length.' },
         };
-      if (persistence) {
+      if (persistence || attachments.length) {
         try {
-          const configuration = persistence.briefConfiguration(current.id, current.revision);
-          if (!configuration) return unavailableBrief;
+          const configuration = persistence?.briefConfiguration(current.id, current.revision);
+          if (persistence && !configuration) return unavailableBrief;
           const instructions = practiceInstructions(session.data, {
-            compiledPrompt: configuration.compiledPrompt,
+            compiledPrompt: configuration?.compiledPrompt ?? compileAgentPrompt(current.brief),
             notes: useNotes ? current.notes : '',
+            attachments,
             memory: agentMemory(current, state.sessions),
             preferences: agentPreferences(current, state.sessions),
+            contextNotes: agentContextNotes(current, state.sessions),
           });
           if (!instructions.ok) return instructions;
           if (instructions.value.memorySources.length)
             session.data.memory_sources = instructions.value.memorySources;
           if (instructions.value.preferenceIds.length)
             session.data.memory_preference_ids = instructions.value.preferenceIds;
+          if (instructions.value.contextNoteIds.length)
+            session.data.context_note_ids = instructions.value.contextNoteIds;
         } catch {
           return storageError;
         }
@@ -1296,6 +1406,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
         { ...state, activeSince: Date.now(), activeSession: session.data },
         id,
         useNotes ? { startNotesRevision: current.notes_revision } : undefined,
+        attachments.map(({ name, text }) => ({ name, text })),
       );
       if (result.ok) lastPracticeSequence = 0;
       return result;

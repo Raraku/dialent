@@ -51,6 +51,7 @@ export type ModelRequest = {
   purpose: ModelPurpose;
   instructions: string;
   messages: readonly { role: 'user' | 'assistant'; content: string }[];
+  offerContextTool?: true;
 };
 export interface TextGenerationPort {
   stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<EventEnvelope<ModelEvent>>;

@@ -261,3 +261,33 @@ test('the recap can mark a revisit and carries the suggested topic into a five-m
       .filter({ visible: true }),
   ).toBeVisible();
 });
+
+test('conversation setup imports, edits and removes a reference attachment', async ({ page }) => {
+  await page.goto('/agents/agent-kubernetes/setup');
+  const add = page.getByRole('button', { name: 'Add attachment', exact: true });
+  const choose = async (name: string, content: string) => {
+    const chooser = page.waitForEvent('filechooser');
+    await add.click();
+    await (
+      await chooser
+    ).setFiles({
+      name,
+      mimeType: 'text/plain',
+      buffer: Buffer.from(content),
+    });
+  };
+  await choose('invalid.zip', 'Unsupported');
+  await expect(page.getByText('Choose one of the supported file formats.')).toBeVisible();
+  await choose('cluster.csv', 'node,role\na,worker');
+  const text = page.getByRole('textbox', { name: 'Context from cluster.csv' });
+  await expect(text).toHaveValue('node,role\na,worker');
+  await text.fill('Example worker node');
+  await page.getByRole('button', { name: 'Hide cluster.csv' }).click();
+  await page.getByRole('button', { name: 'Review cluster.csv' }).click();
+  await expect(text).toHaveValue('Example worker node');
+  await page.getByRole('button', { name: 'Remove cluster.csv' }).click();
+  await expect(page.getByText('cluster.csv')).toHaveCount(0);
+  await choose('brief.md', '# Deployment notes');
+  await page.getByRole('button', { name: 'Start spoken conversation', exact: true }).click();
+  await expect(page.getByText('Preview only · Microphone off', { exact: true })).toBeVisible();
+});

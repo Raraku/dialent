@@ -12,10 +12,16 @@ import { nextFocus } from '@/domain/continuity';
 import { fixtureSessions } from '@/fixtures/data';
 import { usePreview } from '@/preview/store';
 import { usePracticeSetup } from '@/features/conversations/use-practice-setup';
+import {
+  ConversationAttachments,
+  type AttachmentDraft,
+} from '@/features/conversations/conversation-attachments';
+
 import { closePracticeWithRecap, sessionSeconds } from '@/features/conversations/practice-runtime';
 import { practiceLimitReached } from '@/services/practice/limits';
 import { voiceReadiness } from '@/services/voice/readiness';
 import { practiceNotesLimit } from '@/services/practice/context';
+import { attachmentProblem } from '@/services/practice/attachments';
 import { Disclosure, ToggleRow } from '@/ui/controls';
 import {
   Action,
@@ -95,6 +101,8 @@ export default function SetupScreen() {
     event_date: agent?.brief.scenario?.event_date ?? '',
   });
   const [editing, setEditing] = useState(false);
+  const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
+  const [pickingAttachment, setPickingAttachment] = useState(false);
   const [notesChoice, setNotesChoice] = useState<{ agentId: string; revision: number } | null>(
     null,
   );
@@ -148,6 +156,7 @@ export default function SetupScreen() {
       },
       saveTranscript,
       useNotes,
+      attachments,
       ...(connection ? { connection } : {}),
     });
     if (!result.ok) setError(result.error.message);
@@ -275,6 +284,19 @@ export default function SetupScreen() {
             </AppText>
           </View>
         </Stack>
+        {!active && (
+          <ConversationAttachments
+            files={attachments}
+            onChange={(files) => {
+              setAttachments(files);
+              setError('');
+            }}
+            picking={pickingAttachment}
+            onPicking={setPickingAttachment}
+            disabled={readiness.busy}
+            preview={!localStorage}
+          />
+        )}
         <Stack style={{ gap: 8 }}>
           <View style={layout.inline}>
             <Icon name="shield-check-outline" color={colors.secondary} />
@@ -422,6 +444,8 @@ export default function SetupScreen() {
             disabled={
               !focus.trim() ||
               needsSituation ||
+              pickingAttachment ||
+              Boolean(attachmentProblem(attachments)) ||
               (localStorage &&
                 (readiness.busy || !readiness.endpoint || voiceIssue !== null || notesTooLong))
             }

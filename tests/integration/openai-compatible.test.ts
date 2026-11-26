@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { requestIdSchema, type EventEnvelope, type ModelEvent } from '@/domain/contracts';
-import type { TextGenerationPort } from '@/services/ports';
+import type { ModelRequest, TextGenerationPort } from '@/services/ports';
 import { testConnection } from '@/services/inference/connection-test';
 import { bindInferenceActivity, type InferenceActivity } from '@/services/inference/activity';
 import {
@@ -39,9 +39,13 @@ function provider(
   return result.value.provider;
 }
 
-async function collect(adapter: TextGenerationPort, signal = new AbortController().signal) {
+async function collect(
+  adapter: TextGenerationPort,
+  signal = new AbortController().signal,
+  input: ModelRequest = request,
+) {
   const events: EventEnvelope<ModelEvent>[] = [];
-  for await (const event of adapter.stream(request, signal)) events.push(event);
+  for await (const event of adapter.stream(input, signal)) events.push(event);
   return events;
 }
 
@@ -72,6 +76,90 @@ const delta = (content: string) => ({
 const terminal = { choices: [{ index: 0, finish_reason: 'stop', delta: {} }] };
 
 describe('OpenAI-compatible connection', () => {
+  it.each(['json', 'streaming'])('reads one complete %s save-context call', async (format) => {
+    const call = { index: 0, id: 'call_note', type: 'function' } as const;
+    const args = '{"text":"I use basalt in the workshop."}';
+    const choice = (fields: unknown, finish: string | null = null) => ({
+      choices: [{ index: 0, finish_reason: finish, delta: fields }],
+    });
+    const send = vi.fn<FetchTransport>().mockImplementation(async () =>
+      format === 'json'
+        ? Response.json({
+            choices: [
+              {
+                finish_reason: 'tool_calls',
+                message: {
+                  tool_calls: [{ ...call, function: { name: 'save_context', arguments: args } }],
+                },
+              },
+            ],
+          })
+        : wire(
+            sse(
+              choice({ role: 'assistant' }),
+              choice({
+                tool_calls: [
+                  { ...call, function: { name: 'save_context', arguments: args.slice(0, 12) } },
+                ],
+              }),
+              choice({
+                tool_calls: [
+                  { index: 0, id: null, function: { name: null, arguments: args.slice(12) } },
+                ],
+              }),
+              choice({}, 'tool_calls'),
+              '[DONE]',
+            ),
+          ),
+    );
+    const adapter = provider(send);
+    const events = await collect(adapter, undefined, { ...request, offerContextTool: true });
+    expect(events.map(({ payload }) => payload)).toEqual([
+      {
+        type: 'response.completed',
+        transport: format,
+        context_note: 'I use basalt in the workshop.',
+      },
+    ]);
+    expect(JSON.parse(String(send.mock.calls[0]![1].body))).toMatchObject({
+      tools: [{ type: 'function', function: { name: 'save_context' } }],
+    });
+    const unsolicited = await collect(adapter);
+    expect(unsolicited.at(-1)?.payload.type).toBe('response.failed');
+    expect(JSON.parse(String(send.mock.calls[1]![1].body))).not.toHaveProperty('tools');
+  });
+
+  it.each([
+    ['stop', 'save_context', '{"text":"Complete arguments with the wrong finish."}'],
+    ['tool_calls', 'save_context', '{"text":"Incomplete'],
+    ['tool_calls', 'other', '{"text":"Unknown function."}'],
+    [
+      'tool_calls',
+      'save_context',
+      '{"text":"Attempt to select a target.","agentId":"another-agent"}',
+    ],
+  ])('rejects an invalid tool response (%s, %s)', async (finish, name, args) => {
+    const adapter = provider(async () =>
+      Response.json({
+        choices: [
+          {
+            finish_reason: finish,
+            message: {
+              tool_calls: [
+                { id: 'call_note', type: 'function', function: { name, arguments: args } },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const events = await collect(adapter, undefined, { ...request, offerContextTool: true });
+    expect(events.at(-1)?.payload).toMatchObject({
+      type: 'response.failed',
+      code: 'invalid_response',
+    });
+  });
+
   it('keeps only reported counts and content-free request diagnostics', async () => {
     const records: InferenceActivity[] = [];
     const dispose = bindInferenceActivity(() => (record) => records.push(record));

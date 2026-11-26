@@ -26,8 +26,18 @@ export default function PrivacyScreen() {
         <AppText kind="heading">Text you share with AI</AppText>
         <AppText>
           After you allow sharing, Repartee sends relevant text directly to your saved AI endpoint.
-          Requests can include goals, briefs, selected notes, finalized speech, and recap summaries.
-          Your provider controls how it uses and retains the text.
+          Requests can include goals, briefs, selected notes, attachment excerpts, saved context,
+          finalized speech, and recap summaries. Your provider controls how it uses and retains the
+          text.
+        </AppText>
+        <AppText>
+          Files are read on this phone. Repartee sends the reviewed text and filename for the
+          conversation, then discards the attachment. The discussion may appear in transcripts or
+          recaps.
+        </AppText>
+        <AppText>
+          Notes you ask an agent to remember are kept in Conversation memory. You can remove them
+          there.
         </AppText>
         <AppText>
           Use Stop sharing text in AI connection to turn off future sharing and keep your

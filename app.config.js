@@ -12,6 +12,9 @@ module.exports = ({ config }) => {
     'Material Design Icons': join(__dirname, 'assets/licenses/Material-Design-Icons.txt'),
     'Apache License 2.0': join(__dirname, 'assets/licenses/Apache-2.0.txt'),
     'Expo vector icons': join(vectorIcons, 'LICENSE'),
+    fflate: join(dirname(require.resolve('fflate/package.json')), 'LICENSE'),
+    saxes: join(__dirname, 'assets/licenses/saxes.txt'),
+    xmlchars: join(dirname(require.resolve('xmlchars/package.json')), 'LICENSE'),
   };
   const licenseNotices = Object.fromEntries(
     Object.entries(sources).map(([name, path]) => [name, readFileSync(path, 'utf8')]),

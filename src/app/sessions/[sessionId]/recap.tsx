@@ -329,7 +329,7 @@ function PracticeRecap({ session }: { session: Session }) {
       transcriptOnly ? 'Delete this transcript?' : 'Delete this conversation?',
       (transcriptOnly
         ? 'The transcript and links to it will be removed. Any saved recap will remain with copied passages removed.'
-        : 'This removes the session, its transcript, its recap, and preferences saved from it. Future memory and revisits will use the remaining history.') +
+        : 'This removes the session, its transcript, its recap, and memory saved from it. Future memory and revisits will use the remaining history.') +
         (endsPractice ? ' The current conversation with this agent will end.' : ''),
       [
         { text: 'Cancel', style: 'cancel' },

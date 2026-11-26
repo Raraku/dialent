@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { describe, expect, it, vi } from 'vitest';
 import { compileAgentPrompt } from '@/domain/agent-prompt';
-import { agentMemory, agentPreferences, nextFocus } from '@/domain/continuity';
+import { agentContextNotes, agentMemory, agentPreferences, nextFocus } from '@/domain/continuity';
 import type { Agent, Intention, Result, SessionId } from '@/domain/contracts';
 import { revisitDue } from '@/domain/revisit';
 import type { LocalDatabase } from '@/services/storage/database';
@@ -1607,6 +1607,107 @@ describe('SQLite library', () => {
       db.close();
     }
   });
+  it('retains explicitly saved context across restart and scopes it to the source agent', () => {
+    const { db, adapter } = sqlite();
+    const value = <T>(result: Result<T>) => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.value;
+    };
+    try {
+      const store = openLocalLibrary(adapter);
+      const draft = value(store.saveGoal('Discuss rock types clearly.', '', undefined, details));
+      const agent = value(store.publishDraft(draft.id, draft.revision));
+      const otherDraft = value(store.saveGoal('Discuss database indexes.', '', undefined, details));
+      const other = value(store.publishDraft(otherDraft.id, otherDraft.revision));
+      const start = {
+        connection,
+        intention: 'build',
+        focus: 'How rocks form',
+        minutes: 5,
+        situation: '',
+        saveTranscript: false,
+      } as const;
+      const source = value(store.beginSession({ ...start, agent }));
+      expect(store.rememberContext(source, 1, 'Unfinished').ok).toBe(false);
+      value(
+        store.recordPracticeTurn(source, {
+          sequence: 1,
+          role: 'user',
+          text: 'Remember that our workshop uses basalt.',
+          delivery: 'final',
+        }),
+      );
+      const note = value(store.rememberContext(source, 1, 'Our workshop uses basalt.'));
+      expect(value(store.rememberContext(source, 1, 'our workshop uses basalt.')).id).toBe(note.id);
+      expect(value(store.practiceContext(source)).contextNotes).toEqual([note]);
+      expect(value(store.retainedPracticeTurns(source))).toEqual([]);
+      const reopened = openLocalLibrary(adapter);
+      expect(reopened.rememberContext(source, 1, 'Late result').ok).toBe(false);
+      expect(agentContextNotes(agent, reopened.getSnapshot().sessions)).toEqual([
+        { ...note, source },
+      ]);
+
+      const unrelated = value(reopened.beginSession({ ...start, agent: other }));
+      expect(value(reopened.practiceContext(unrelated)).contextNotes).toBeUndefined();
+      value(reopened.endSession(unrelated));
+
+      const repeat = value(reopened.beginSession({ ...start, agent }));
+      const active = reopened.getSnapshot().activeSession!;
+      const instructions = value(
+        practiceInstructions(active, value(reopened.practiceContext(repeat))),
+      );
+      expect(JSON.parse(instructions.reference.split('\n')[1]!)).toMatchObject({
+        saved_context: [note.text],
+      });
+      expect(value(reopened.removeContextNote(agent.id, note.id))).toBe(repeat);
+      expect(reopened.getSnapshot().activeSession?.status).toBe('interrupted');
+      expect(agentContextNotes(agent, openLocalLibrary(adapter).getSnapshot().sessions)).toEqual(
+        [],
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+  it('keeps reviewed attachments through pause and resume without saving or carrying them forward', () => {
+    const { db, adapter } = sqlite();
+    const value = <T>(result: Result<T>) => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.value;
+    };
+    try {
+      const store = openLocalLibrary(adapter);
+      const draft = value(store.saveGoal('Discuss rock types clearly.', '', undefined, details));
+      const agent = value(store.publishDraft(draft.id, draft.revision));
+      const start = {
+        agent,
+        connection,
+        intention: 'build',
+        focus: 'How rocks form',
+        minutes: 5,
+        situation: '',
+        saveTranscript: true,
+      } as const;
+      const file = { name: 'field-notes.txt', text: 'Observations from an earlier field trip.' };
+      const id = value(store.beginSession({ ...start, attachments: [file] }));
+      value(store.pauseSession(id, true));
+      expect(value(store.practiceContext(id)).attachments).toEqual([file]);
+      value(store.resumePractice(id));
+      expect(value(store.practiceContext(id)).attachments).toEqual([file]);
+      const record = db.prepare('SELECT record FROM practice_sessions WHERE id = ?').get(id);
+      expect(JSON.stringify(record)).not.toContain(file.name);
+      expect(JSON.stringify(record)).not.toContain(file.text);
+      expect(store.getSnapshot().activeSession).not.toHaveProperty('attachments');
+      value(store.endSession(id));
+      expect(value(store.practiceContext(id)).attachments).toBeUndefined();
+      expect(
+        value(store.practiceContext(value(store.beginSession(start)))).attachments,
+      ).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+
   it('pins all three session modes to the same brief, honors transcript choice, and interrupts an abandoned session', () => {
     const { db, adapter } = sqlite();
     try {

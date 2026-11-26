@@ -130,6 +130,17 @@ export const memoryPreferenceSchema = z.strictObject({
 });
 export type MemoryPreference = z.infer<typeof memoryPreferenceSchema>;
 
+export const maxContextNotes = 6;
+export const contextNoteTextLimit = 500;
+const contextNoteIdSchema = text(120).brand<'ContextNoteId'>();
+export type ContextNoteId = z.infer<typeof contextNoteIdSchema>;
+export const contextNoteInputSchema = z.strictObject({ text: text(contextNoteTextLimit) });
+export const contextNoteSchema = contextNoteInputSchema.extend({
+  id: contextNoteIdSchema,
+  saved_at: z.iso.datetime(),
+});
+export type ContextNote = z.infer<typeof contextNoteSchema>;
+
 export const sessionSchema = z.strictObject({
   id: sessionIdSchema,
   agent_id: agentIdSchema,
@@ -138,6 +149,8 @@ export const sessionSchema = z.strictObject({
   memory_sources: z.array(memorySourceSchema).max(3).optional(),
   memory_preference_ids: z.array(memoryPreferenceIdSchema).max(maxMemoryPreferences).optional(),
   saved_preferences: z.array(memoryPreferenceSchema).max(maxMemoryPreferences).optional(),
+  context_note_ids: z.array(contextNoteIdSchema).max(maxContextNotes).optional(),
+  context_notes: z.array(contextNoteSchema).max(maxContextNotes).optional(),
   intention: intentionSchema,
   focus: text(500),
   scenario: scenarioSchema.nullable(),
@@ -218,6 +231,7 @@ export type ModelEvent =
       output_tokens?: number;
       transport?: 'streaming' | 'json';
       reached_output_limit?: true;
+      context_note?: string;
     }
   | { type: 'response.failed'; code: AppErrorCode; message?: string };
 export type SpeechEvent =

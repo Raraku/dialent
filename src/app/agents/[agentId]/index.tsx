@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Alert } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import type { Agent, MemoryPreferenceId } from '@/domain/contracts';
-import { agentMemory, agentPreferences, nextFocus } from '@/domain/continuity';
+import type { Agent, ContextNoteId, MemoryPreferenceId } from '@/domain/contracts';
+import { agentContextNotes, agentMemory, agentPreferences, nextFocus } from '@/domain/continuity';
 import { AgentBriefCard } from '@/features/agents/components';
 import { AgentBriefEditor, NotesEditor } from '@/features/agents/brief-editor';
 import { practiceIsOpen } from '@/features/agents/use-draft-dictation';
@@ -65,6 +65,7 @@ export default function AgentDetailScreen() {
   const previous = sessions.filter((session) => session.agent_id === agent.id);
   const memory = localStorage ? agentMemory(agent, previous) : [];
   const preferences = localStorage ? agentPreferences(agent, previous) : [];
+  const contextNotes = localStorage ? agentContextNotes(agent, previous) : [];
   const activeHere =
     activeSession?.agent_id === agent.id &&
     (activeSession.status === 'active' || activeSession.status === 'paused');
@@ -104,6 +105,29 @@ export default function AgentDetailScreen() {
           style: 'destructive',
           onPress: () => {
             const result = store.removePreference(current.id, id);
+            setMemoryError(result.ok ? '' : result.error.message);
+            if (result.ok && result.value) void releasePracticeRuntime(result.value);
+          },
+        },
+      ],
+    );
+  }
+  function confirmContextRemoval(current: Agent, id: ContextNoteId) {
+    const active = store.getSnapshot().activeSession;
+    const endsPractice =
+      (active?.status === 'active' || active?.status === 'paused') &&
+      active.context_note_ids?.includes(id);
+    Alert.alert(
+      'Remove this context note?',
+      'Future conversations will stop using it.' +
+        (endsPractice ? ' The current conversation will end.' : ''),
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove note',
+          style: 'destructive',
+          onPress: () => {
+            const result = store.removeContextNote(current.id, id);
             setMemoryError(result.ok ? '' : result.error.message);
             if (result.ok && result.value) void releasePracticeRuntime(result.value);
           },
@@ -265,6 +289,33 @@ export default function AgentDetailScreen() {
                 ))}
               </Disclosure>
             )}
+            <Disclosure title="Saved context">
+              {!agent.archived && (
+                <AppText muted>
+                  Say “Remember that…” during a conversation to save a note for next time.
+                </AppText>
+              )}
+              {contextNotes.map(({ id, source, text }) => (
+                <Stack key={id}>
+                  <AppText>{text}</AppText>
+                  <Button
+                    label="Open source conversation"
+                    variant="secondary"
+                    onPress={() =>
+                      router.push({
+                        pathname: '/sessions/[sessionId]/recap',
+                        params: { sessionId: source },
+                      })
+                    }
+                  />
+                  <Button
+                    label="Remove context note"
+                    variant="secondary"
+                    onPress={() => confirmContextRemoval(agent, id)}
+                  />
+                </Stack>
+              ))}
+            </Disclosure>
             <Disclosure title="Future conversation preferences">
               {preferences.length ? (
                 preferences.map(({ id, source, text }) => (

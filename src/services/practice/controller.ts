@@ -4,7 +4,7 @@ import {
   type Result,
   type SessionId,
 } from '@/domain/contracts';
-import { generateText } from '@/services/inference/generate-text';
+import { generateReply } from '@/services/inference/generate-text';
 import { foregroundBusyMessage, reserveForeground } from '@/services/foreground';
 import type { TextGenerationPort } from '@/services/ports';
 import type { VoiceBridge, VoiceEvent } from '@/services/voice/contracts';
@@ -14,6 +14,7 @@ import {
   practiceMessages,
   type PracticePrompt,
 } from './context';
+import { isContextSaveRequest } from './context-tool';
 
 type Phase =
   'idle' | 'starting' | 'listening' | 'finishing' | 'responding' | 'speaking' | 'stopping';
@@ -46,6 +47,8 @@ type Dependencies = {
   nearTarget: () => boolean;
   record: (turn: PracticeTurn) => Result<void>;
   pause: () => Result<void>;
+  saveContext?: (sequence: number, text: string) => Result<{ text: string }>;
+  refreshInstructions?: () => Result<PracticePrompt>;
 };
 
 let nextOperation = 0;
@@ -61,6 +64,8 @@ export function createPracticeController({
   nearTarget,
   record,
   pause,
+  saveContext,
+  refreshInstructions,
 }: Dependencies) {
   let state: Snapshot = {
     phase: 'idle',
@@ -192,7 +197,10 @@ export function createPracticeController({
         ? '\n\nThe session reached its target duration. Offer a brief wrap-up and one possible next angle.'
         : '';
       const prompt = { ...instructions, text: instructions.text + wrapUp };
-      const reply = await generateText(
+      const latest = state.turns.at(-1);
+      const offerContextTool =
+        !opening && saveContext && latest?.role === 'user' && isContextSaveRequest(latest.text);
+      const reply = await generateReply(
         configured.value,
         {
           request_id: requestIdSchema.parse(`practice-response-${sessionId}-${version}`),
@@ -200,6 +208,7 @@ export function createPracticeController({
           purpose: 'conversation',
           instructions: prompt.text,
           messages: practiceMessages(state.turns, prompt, opening),
+          ...(offerContextTool ? { offerContextTool: true } : {}),
         },
         controller.signal,
         maxPracticeReply,
@@ -207,22 +216,46 @@ export function createPracticeController({
       if (!live()) return;
       request = null;
       release();
+      let spoken: string;
       if (!reply.ok) {
-        pauseWithError(
-          reply.error.code === 'context_limit'
-            ? 'The model’s context limit was reached. End this session and try a shorter brief, fewer notes, or a model with a larger context window.'
-            : reply.error.message,
-        );
-        return;
+        if (
+          offerContextTool &&
+          (reply.error.code === 'unsupported_request' ||
+            reply.error.code === 'invalid_response' ||
+            reply.error.code === 'incomplete_reply')
+        ) {
+          spoken = 'I couldn’t save that note. You can add it under Brief and notes.';
+        } else {
+          pauseWithError(
+            reply.error.code === 'context_limit'
+              ? 'The model’s context limit was reached. End this session and try a shorter brief, fewer notes, or a model with a larger context window.'
+              : reply.error.message,
+          );
+          return;
+        }
+      } else if ('contextNote' in reply.value) {
+        if (!offerContextTool || !saveContext || !latest) return;
+        const result = saveContext(latest.sequence, reply.value.contextNote);
+        if (result.ok) {
+          const updated = refreshInstructions?.();
+          if (updated?.ok) instructions = updated.value;
+          spoken = `I saved this for future conversations. ${result.value.text}`;
+        } else {
+          spoken = `I couldn’t save that note. ${result.error.message}`;
+        }
+      } else {
+        spoken = offerContextTool
+          ? 'I didn’t save a note from that request. Tell me what you’d like to keep.'
+          : reply.value.text;
       }
       const id = begin('playback');
       if (!id) {
         pauseWithError(foregroundBusyMessage);
         return;
       }
-      update({ phase: 'starting', reply: { text: reply.value, offset: 0 } });
+      update({ phase: 'starting', reply: { text: spoken, offset: 0 } });
       try {
-        await voice.play(id, reply.value);
+        await voice.play(id, spoken);
       } catch {
         if (current?.id === id)
           pauseWithError('Could not play the reply. Check the audio output before resuming.');

@@ -1,4 +1,4 @@
-import type { Result } from '@/domain/contracts';
+import { contextNoteInputSchema, type Result } from '@/domain/contracts';
 import type { ModelRequest, TextGenerationPort } from '@/services/ports';
 import { modelErrorMessage } from './openai-compatible';
 
@@ -8,6 +8,23 @@ export async function generateText(
   signal: AbortSignal,
   maxCharacters: number,
 ): Promise<Result<string>> {
+  const reply = await generateReply(provider, request, signal, maxCharacters);
+  if (!reply.ok) return reply;
+  if ('text' in reply.value) return { ok: true, value: reply.value.text };
+  return incompleteReply;
+}
+
+const incompleteReply = {
+  ok: false,
+  error: { code: 'invalid_response', message: 'The endpoint did not return a complete reply.' },
+} as const;
+
+export async function generateReply(
+  provider: TextGenerationPort,
+  request: ModelRequest,
+  signal: AbortSignal,
+  maxCharacters?: number,
+): Promise<Result<{ text: string } | { contextNote: string }>> {
   let text = '';
   let sequence = 0;
   try {
@@ -26,22 +43,22 @@ export async function generateText(
           },
         };
       if (payload.type === 'response.completed') {
-        if (text.trim()) return { ok: true, value: text.trim() };
+        if (payload.context_note !== undefined) {
+          const note = contextNoteInputSchema.safeParse({ text: payload.context_note });
+          if (request.purpose === 'conversation' && request.offerContextTool && note.success)
+            return { ok: true, value: { contextNote: note.data.text } };
+          break;
+        }
+        if (text.trim()) return { ok: true, value: { text: text.trim() } };
         break;
       }
       text += payload.text;
-      if (text.length > maxCharacters) break;
+      if (maxCharacters !== undefined && text.length > maxCharacters) break;
     }
   } catch {
     // Return a content-free error even if a provider throws instead of sending a terminal event.
   }
   return signal.aborted
     ? { ok: false, error: { code: 'cancelled', message: 'Request cancelled.' } }
-    : {
-        ok: false,
-        error: {
-          code: 'invalid_response',
-          message: 'The endpoint did not return a complete reply.',
-        },
-      };
+    : incompleteReply;
 }

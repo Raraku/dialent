@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import type { AppErrorCode, EventEnvelope, ModelEvent, Result } from '@/domain/contracts';
 import type { ModelRequest, TextGenerationPort } from '@/services/ports';
+import {
+  contextToolDefinition,
+  contextToolName,
+  parseContextToolArguments,
+} from '@/services/practice/context-tool';
 import { beginInferenceActivity, reportedTokenSchema, type InferenceActivity } from './activity';
 import { parseResponseJson, readJson, readSse, ResponseBodyError } from './sse';
 
@@ -268,26 +273,35 @@ function selectTextChoice<T extends z.infer<typeof choiceSchema>>(
   fieldsFor: (choice: T) => z.infer<typeof textFields> | null | undefined,
   isConnectionTest: boolean,
   index?: number,
+  allowContext = false,
 ) {
   const preferred = primaryChoice(choices, index);
   if (!preferred) return;
 
   function read(choice: T) {
     checkProviderError(choice);
-    checkFinish(choice.finish_reason, isConnectionTest);
+    if (!allowContext || choice.finish_reason !== 'tool_calls')
+      checkFinish(choice.finish_reason, isConnectionTest);
     const fields = fieldsFor(choice);
-    if (fields?.tool_calls?.length || fields?.function_call != null)
+    const calls = fields?.tool_calls ?? [];
+    if ((!allowContext && calls.length) || fields?.function_call != null)
       throw new ProviderFailure(
         'invalid_response',
         'The model returned a tool call instead of a text reply.',
       );
     if (fields?.refusal?.trim())
       throw new ProviderFailure('invalid_response', 'The model refused the request.');
-    return { choice, text: assistantContent(fields?.content) };
+    return { choice, text: assistantContent(fields?.content), calls };
   }
 
   const reply = read(preferred);
-  if (index !== undefined || reply.text.trim()) return reply;
+  if (
+    index !== undefined ||
+    reply.text.trim() ||
+    reply.calls.length ||
+    preferred.finish_reason === 'tool_calls'
+  )
+    return reply;
   const alternative = choices.find((choice) => assistantContent(fieldsFor(choice)?.content).trim());
   return alternative ? read(alternative) : reply;
 }
@@ -295,7 +309,46 @@ function selectTextChoice<T extends z.infer<typeof choiceSchema>>(
 const noText = 'The model sent no assistant text. Reasoning alone cannot be used as a reply.';
 const noTextAtLimit = 'The model reached the output token limit before sending any assistant text.';
 
-/** A text-only, single-request adapter. Never retries or follows redirects. */
+const contextCallFragment = z.object({
+  index: z.literal(0).nullish(),
+  id: z.string().min(1).max(160).nullish(),
+  type: z.literal('function').nullish(),
+  function: z
+    .object({ name: z.literal(contextToolName).nullish(), arguments: z.string().nullish() })
+    .nullish(),
+});
+type ContextCall = { id?: string; named: boolean; args: string };
+const badContextCall = () =>
+  new ResponseBodyError('The model returned an incomplete or invalid save-context call.');
+
+function appendContextCall(
+  previous: ContextCall | undefined,
+  calls: unknown[],
+): ContextCall | undefined {
+  if (!calls.length) return previous;
+  const parsed = contextCallFragment.safeParse(calls[0]);
+  if (calls.length !== 1 || !parsed.success) throw badContextCall();
+  const { id, function: body } = parsed.data;
+  if (id && previous?.id && id !== previous.id) throw badContextCall();
+  const args = (previous?.args ?? '') + (body?.arguments ?? '');
+  if (args.length > 4096) throw badContextCall();
+  const callId = id ?? previous?.id;
+  return {
+    ...(callId ? { id: callId } : {}),
+    named: previous?.named === true || body?.name === contextToolName,
+    args,
+  };
+}
+
+function readContextCall(call: ContextCall | undefined, finish: string | null | undefined) {
+  if (!call && finish !== 'tool_calls') return;
+  const note =
+    call?.id && call.named && finish === 'tool_calls' && parseContextToolArguments(call.args);
+  if (!note) throw badContextCall();
+  return note;
+}
+
+/** A single-request adapter. Never retries or follows redirects. */
 export function createOpenAICompatibleProvider(
   draft: ConnectionDraft,
   transport: FetchTransport,
@@ -320,6 +373,7 @@ export function createOpenAICompatibleProvider(
   const provider: TextGenerationPort = {
     async *stream(request: ModelRequest, signal: AbortSignal) {
       const isConnectionTest = request.purpose === 'connection_test';
+      const allowContext = request.purpose === 'conversation' && request.offerContextTool === true;
       let sequence = 0;
       const event = (payload: ModelEvent): EventEnvelope<ModelEvent> => ({
         request_id: request.request_id,
@@ -358,6 +412,7 @@ export function createOpenAICompatibleProvider(
       let failure: AppErrorCode | undefined;
       let usage: ReturnType<typeof reportedUsage> = {};
       let reachedOutputLimit = false;
+      let contextNote: string | undefined;
       try {
         const response = await transport(connection.url, {
           method: 'POST',
@@ -378,6 +433,7 @@ export function createOpenAICompatibleProvider(
             messages: [{ role: 'system', content: request.instructions }, ...request.messages],
             [connection.legacyTokenLimit ? 'max_tokens' : 'max_completion_tokens']: maxTokens,
             stream: connection.streaming,
+            ...(allowContext ? { tools: [contextToolDefinition] } : {}),
             ...(connection.origin === 'https://api.openai.com' ? { store: false } : {}),
             ...(connection.streaming && connection.origin === 'https://api.openai.com'
               ? { stream_options: { include_usage: true } }
@@ -414,7 +470,8 @@ export function createOpenAICompatibleProvider(
         format = mime === 'text/event-stream' ? 'streaming' : 'json';
         if (format === 'streaming') {
           let reply = '';
-          let finish: 'stop' | 'length' | undefined;
+          let finish: 'stop' | 'length' | 'tool_calls' | undefined;
+          let contextCall: ContextCall | undefined;
           let choiceIndex: number | undefined;
           let sawChoice = false;
           let cappedBeforeText = false;
@@ -443,31 +500,45 @@ export function createOpenAICompatibleProvider(
               (choice) => choice.delta,
               isConnectionTest,
               choiceIndex,
+              allowContext,
             );
             if (!selected) continue;
-            const { choice, text } = selected;
+            const { choice, text, calls } = selected;
             sawChoice = true;
             // A role, reasoning, or finish frame can arrive before the reply's choice.
-            if (choiceIndex === undefined && !text.trim()) {
+            if (
+              choiceIndex === undefined &&
+              !text.trim() &&
+              !calls.length &&
+              choice.finish_reason !== 'tool_calls'
+            ) {
               cappedBeforeText ||= choice.finish_reason === 'length';
               continue;
             }
             choiceIndex ??= choice.index ?? 0;
             // Some providers repeat the stop choice in a content-free usage frame.
-            if (finish && text && !isConnectionTest)
-              throw new ResponseBodyError('The stream sent assistant text after the final choice.');
+            if (finish && (text || calls.length) && !isConnectionTest)
+              throw new ResponseBodyError(
+                'The stream sent assistant output after the final choice.',
+              );
+            contextCall = appendContextCall(contextCall, calls);
             if (text) {
               reply += text;
               if (reply.length > maxCharacters)
                 throw new ResponseBodyError('The assistant reply exceeded the text size limit.');
               yield event({ type: 'text.delta', text });
             }
-            if (choice.finish_reason === 'stop' || choice.finish_reason === 'length')
+            if (
+              choice.finish_reason === 'stop' ||
+              choice.finish_reason === 'length' ||
+              choice.finish_reason === 'tool_calls'
+            )
               finish ??= choice.finish_reason;
           }
           if (!sawChoice)
             throw new ResponseBodyError('The stream contained no Chat Completions choice.');
-          if (!reply) {
+          contextNote = readContextCall(contextCall, finish);
+          if (!reply && !contextNote) {
             if (cappedBeforeText) throw new ProviderFailure('reply_token_limit', noTextAtLimit);
             throw new ResponseBodyError(noText);
           }
@@ -484,18 +555,26 @@ export function createOpenAICompatibleProvider(
             jsonChoice,
             'The JSON reply was missing valid Chat Completions choices.',
           );
-          const selected = selectTextChoice(choices, (choice) => choice.message, isConnectionTest);
+          const selected = selectTextChoice(
+            choices,
+            (choice) => choice.message,
+            isConnectionTest,
+            undefined,
+            allowContext,
+          );
           if (!selected)
             throw new ResponseBodyError('The JSON reply contained no Chat Completions choice.');
-          const { choice, text } = selected;
+          const { choice, text, calls } = selected;
+          contextNote = readContextCall(appendContextCall(undefined, calls), choice.finish_reason);
           if (!text.trim() && choice.finish_reason === 'length')
             throw new ProviderFailure('reply_token_limit', noTextAtLimit);
-          if (!text.trim()) throw new ResponseBodyError(noText);
+          if (!text.trim() && !contextNote) throw new ResponseBodyError(noText);
           if (text.length > maxCharacters)
             throw new ResponseBodyError('The assistant reply exceeded the text size limit.');
           if (choice.finish_reason === null && !isConnectionTest)
             throw new ProviderFailure('incomplete_reply');
-          if (!controller.signal.aborted) yield event({ type: 'text.delta', text });
+          if (!controller.signal.aborted && text && !contextNote)
+            yield event({ type: 'text.delta', text });
           reachedOutputLimit = choice.finish_reason === 'length';
           if (reachedOutputLimit && !isConnectionTest)
             throw new ProviderFailure('reply_token_limit');
@@ -506,6 +585,7 @@ export function createOpenAICompatibleProvider(
           type: 'response.completed',
           transport: format,
           ...(reachedOutputLimit ? { reached_output_limit: true } : {}),
+          ...(contextNote ? { context_note: contextNote } : {}),
           ...usage,
         });
       } catch (error) {

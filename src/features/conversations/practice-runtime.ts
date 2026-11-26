@@ -31,7 +31,7 @@ export function openPracticeRuntime(
   voice: VoiceBridge,
   store: Pick<
     PreviewStore,
-    'getSnapshot' | 'practiceContext' | 'recordPracticeTurn' | 'pauseSession'
+    'getSnapshot' | 'practiceContext' | 'recordPracticeTurn' | 'pauseSession' | 'rememberContext'
   >,
 ): Result<Controller> {
   if (current?.id === session.id) return { ok: true, value: current.controller };
@@ -68,6 +68,8 @@ export function openPracticeRuntime(
       );
     },
     record: (turn) => store.recordPracticeTurn(session.id, turn),
+    saveContext: (sequence, text) => store.rememberContext(session.id, sequence, text),
+    refreshInstructions: () => readPracticeInstructions(session, store),
     pause: () => store.pauseSession(session.id, true),
   });
   current = { id: session.id, controller };
