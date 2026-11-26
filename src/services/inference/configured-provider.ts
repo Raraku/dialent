@@ -1,5 +1,8 @@
 import type { Result } from '@/domain/contracts';
+import { createFirecrawlSearch } from '@/services/search/firecrawl';
+import { savedFirecrawl } from '@/services/search/firecrawl-keychain';
 import { savedConnection } from './connection-keychain';
+import { openRouterBaseUrl } from './openrouter-web';
 import {
   createOpenAICompatibleProvider,
   modelErrorMessage,
@@ -29,7 +32,13 @@ export async function getEndpointIdentity(): Promise<Result<EndpointIdentity | n
 export async function getConfiguredProvider(
   expected: EndpointIdentity,
   fetch: FetchTransport,
-  limits?: Parameters<typeof createOpenAICompatibleProvider>[2],
+  {
+    allowWebTools = false,
+    ...limits
+  }: Pick<
+    NonNullable<Parameters<typeof createOpenAICompatibleProvider>[2]>,
+    'maxTokens' | 'maxCharacters' | 'timeoutMs'
+  > & { allowWebTools?: boolean } = {},
 ) {
   const saved = await savedConnection.load();
   if (!saved.ok) return saved;
@@ -40,14 +49,28 @@ export async function getConfiguredProvider(
     } as const;
   if (!saved.value.textSharingAllowed) return sharingRequired;
   const { settings } = saved.value;
+  const openRouterWebTools =
+    allowWebTools &&
+    saved.value.openRouterWebToolsAllowed &&
+    settings.baseUrl === openRouterBaseUrl &&
+    Boolean(settings.apiKey);
+  const firecrawl = allowWebTools && !openRouterWebTools ? await savedFirecrawl.load() : null;
   const result = createOpenAICompatibleProvider(
     settings,
     (url, init) => {
       if (!savedConnection.mayShareText(settings.baseUrl))
         throw new ProviderFailure('text_sharing_required');
+      if (openRouterWebTools && !savedConnection.mayUseOpenRouterWebTools())
+        throw new ProviderFailure('cancelled');
       return fetch(url, init);
     },
-    limits,
+    {
+      ...limits,
+      openRouterWebTools,
+      ...(firecrawl?.ok && firecrawl.value
+        ? { searchWeb: createFirecrawlSearch(firecrawl.value, fetch) }
+        : {}),
+    },
   );
   if (!result.ok) return result;
   if (

@@ -223,8 +223,10 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
           nextId,
           Number(next.resetPending),
         );
-        if (next.resetPending && !previous.resetPending)
+        if (next.resetPending && !previous.resetPending) {
           db.runSync('UPDATE endpoint_config SET legacy_pending = 0, record = NULL WHERE id = 1');
+          db.runSync('UPDATE settings SET firecrawl_enabled = 0 WHERE id = 1');
+        }
         if (activity) {
           db.runSync(
             'INSERT INTO inference_activity (record) VALUES (?)',

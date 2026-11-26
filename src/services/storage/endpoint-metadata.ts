@@ -27,3 +27,24 @@ export function createConnectionMetadata(db: LocalDatabase): ConnectionMetadataS
     },
   };
 }
+
+export function createFirecrawlPermission(db: LocalDatabase) {
+  function readSettings() {
+    const row = db.getFirstSync<{ reset_pending: number; firecrawl_enabled: number }>(
+      'SELECT reset_pending, firecrawl_enabled FROM settings WHERE id = 1',
+    );
+    if (!row) throw new Error('Web search settings were missing.');
+    return row;
+  }
+
+  return {
+    read() {
+      const row = readSettings();
+      return row.reset_pending === 0 && row.firecrawl_enabled === 1;
+    },
+    write(enabled: boolean) {
+      if (enabled && readSettings().reset_pending !== 0) throw new Error('Local reset is pending.');
+      db.runSync('UPDATE settings SET firecrawl_enabled = ? WHERE id = 1', Number(enabled));
+    },
+  };
+}

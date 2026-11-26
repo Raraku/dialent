@@ -3,6 +3,7 @@ import { requestIdSchema, type EventEnvelope, type ModelEvent } from '@/domain/c
 import type { TextGenerationPort } from '@/services/ports';
 import { testConnection } from '@/services/inference/connection-test';
 import { bindInferenceActivity, type InferenceActivity } from '@/services/inference/activity';
+import { openRouterBaseUrl } from '@/services/inference/openrouter-web';
 import {
   createOpenAICompatibleProvider,
   defaultBaseUrl,
@@ -72,6 +73,36 @@ const delta = (content: string) => ({
 const terminal = { choices: [{ index: 0, finish_reason: 'stop', delta: {} }] };
 
 describe('OpenAI-compatible connection', () => {
+  it('streams the final answer from OpenRouter with both hosted web tools in a single request', async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      wire(sse(delta(content), terminal, '[DONE]')),
+    );
+    const adapter = provider(fetch, { openRouterWebTools: true }, { baseUrl: openRouterBaseUrl });
+    const events = await collect(adapter);
+    expect(events.map(({ payload }) => payload)).toEqual([
+      { type: 'text.delta', text: content },
+      { type: 'response.completed', transport: 'streaming' },
+    ]);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(fetch.mock.lastCall?.[1].body))).toMatchObject({
+      stream: true,
+      tools: [
+        { type: 'openrouter:web_search', parameters: { max_uses: 1 } },
+        { type: 'openrouter:web_fetch', parameters: { max_uses: 1 } },
+      ],
+      stop_server_tools_when: [{ type: 'step_count_is', step_count: 2 }],
+    });
+  });
+
+  it.each(['https://openrouter.ai.example/api/v1', 'https://eu.openrouter.ai/api/v1'])(
+    'keeps hosted tools out of requests to %s',
+    async (baseUrl) => {
+      const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json(completion));
+      await collect(provider(fetch, { openRouterWebTools: true }, { baseUrl, streaming: false }));
+      expect(JSON.parse(String(fetch.mock.lastCall?.[1].body))).not.toHaveProperty('tools');
+    },
+  );
+
   it('keeps only reported counts and content-free request diagnostics', async () => {
     const records: InferenceActivity[] = [];
     const dispose = bindInferenceActivity(() => (record) => records.push(record));

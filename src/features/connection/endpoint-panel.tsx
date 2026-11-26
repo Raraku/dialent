@@ -8,6 +8,7 @@ import { releasePracticeRuntime } from '@/features/conversations/practice-runtim
 import { usePreview } from '@/preview/store';
 import { savedConnection } from '@/services/inference/connection-keychain';
 import type { EndpointIdentity } from '@/services/inference/configured-provider';
+import { openRouterBaseUrl } from '@/services/inference/openrouter-web';
 import {
   createOpenAICompatibleProvider,
   defaultBaseUrl,
@@ -33,10 +34,12 @@ const initialDraft = {
 
 export function EndpointPanel({
   ready = true,
+  showOpenRouterWebTools = false,
   onConnection = ignore,
   onTesting = ignore,
 }: {
   ready?: boolean;
+  showOpenRouterWebTools?: boolean;
   onConnection?: (connection: EndpointIdentity | null) => void;
   onTesting?: (testing: boolean) => void;
 }) {
@@ -45,8 +48,9 @@ export function EndpointPanel({
   const [saved, setSaved] = useState(false);
   const [verified, setVerified] = useState(false);
   const [textSharingAllowed, setTextSharingAllowed] = useState(false);
+  const [openRouterWebToolsAllowed, setOpenRouterWebToolsAllowed] = useState(false);
   const [activity, setActivity] = useState<
-    'idle' | 'loading' | 'saving' | 'testing' | 'clearing' | 'sharing'
+    'idle' | 'loading' | 'saving' | 'testing' | 'clearing' | 'sharing' | 'web_tools'
   >('idle');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -58,6 +62,8 @@ export function EndpointPanel({
   const canEdit = ready && activity === 'idle';
   const canSubmit = canEdit && preview.ok && (!needsReplacementKey || Boolean(draft.apiKey.trim()));
   const canChangeSharing = canEdit && preview.ok && (textSharingAllowed || (canSubmit && saved));
+  const hasSavedOpenRouter =
+    showOpenRouterWebTools && saved && draft.baseUrl === openRouterBaseUrl && Boolean(draft.apiKey);
 
   const start = useCallback(
     (kind: Exclude<typeof activity, 'idle'>) => {
@@ -104,17 +110,19 @@ export function EndpointPanel({
       setVerified(false);
       setSaved(false);
       setTextSharingAllowed(recovery?.textSharingAllowed === true);
+      setOpenRouterWebToolsAllowed(false);
       setNotice('');
       setDraft(recovery ? { ...recovery.settings, apiKey: '' } : initialDraft);
       setNeedsReplacementKey(recovery?.needsKey === true);
       setLoadFailed(true);
       setError(result.error.message);
     } else if (result.value) {
-      const { settings, tested, textSharingAllowed } = result.value;
+      const { settings, tested, textSharingAllowed, openRouterWebToolsAllowed } = result.value;
       setDraft(settings);
       setSaved(true);
       setVerified(tested);
       setTextSharingAllowed(textSharingAllowed);
+      setOpenRouterWebToolsAllowed(openRouterWebToolsAllowed);
       setNotice(
         tested
           ? 'Saved connection restored.'
@@ -143,6 +151,7 @@ export function EndpointPanel({
         setSaved(false);
         setVerified(false);
         setTextSharingAllowed(false);
+        setOpenRouterWebToolsAllowed(false);
         setLoadFailed(false);
         setNeedsReplacementKey(false);
         setNotice('');
@@ -182,6 +191,7 @@ export function EndpointPanel({
     setVerified(false);
     setSaved(true);
     setTextSharingAllowed(result.value.textSharingAllowed);
+    setOpenRouterWebToolsAllowed(result.value.openRouterWebToolsAllowed);
     setLoadFailed(false);
     setNeedsReplacementKey(false);
     setDraft(result.value.settings);
@@ -281,9 +291,10 @@ export function EndpointPanel({
     }
   }
 
-  async function changeTextSharing(allowed: boolean) {
-    if (!canChangeSharing) return;
-    const controller = start('sharing');
+  async function changePermission(kind: 'sharing' | 'web_tools', allowed: boolean) {
+    const isWebTools = kind === 'web_tools';
+    if (isWebTools ? !canEdit || !hasSavedOpenRouter : !canChangeSharing) return;
+    const controller = start(kind);
     if (!controller) return;
     setError('');
     setNotice('');
@@ -295,10 +306,16 @@ export function EndpointPanel({
         if (active.current === controller) setError(foregroundBusyMessage);
         return;
       }
-      const result = await savedConnection.setTextSharing(draft.baseUrl, allowed);
+      const result = isWebTools
+        ? await savedConnection.setOpenRouterWebTools(allowed)
+        : await savedConnection.setTextSharing(draft.baseUrl, allowed);
       if (active.current !== controller) return;
       if (!result.ok) {
         setError(result.error.message);
+        return;
+      }
+      if (isWebTools) {
+        setOpenRouterWebToolsAllowed(allowed);
         return;
       }
       setTextSharingAllowed(allowed);
@@ -350,6 +367,7 @@ export function EndpointPanel({
       setDraft(initialDraft);
       setSaved(false);
       setTextSharingAllowed(false);
+      setOpenRouterWebToolsAllowed(false);
       setLoadFailed(false);
       setNeedsReplacementKey(false);
       setNotice(
@@ -494,9 +512,18 @@ export function EndpointPanel({
             variant="secondary"
             disabled={!canChangeSharing}
             busy={activity === 'sharing'}
-            onPress={() => void changeTextSharing(!textSharingAllowed)}
+            onPress={() => void changePermission('sharing', !textSharingAllowed)}
           />
         </Stack>
+      )}
+      {hasSavedOpenRouter && (
+        <ToggleRow
+          label="OpenRouter web search and fetch"
+          value={openRouterWebToolsAllowed}
+          disabled={!canEdit}
+          onChange={(allowed) => void changePermission('web_tools', allowed)}
+          detail="Lets a tool-capable model search and read public pages during practice using your saved OpenRouter key. This takes priority over Firecrawl while enabled. OpenRouter may charge for tool use."
+        />
       )}
       {Boolean(notice) && <AppText accessibilityLiveRegion="polite">{notice}</AppText>}
       {Boolean(error) && <AppText accessibilityRole="alert">{error}</AppText>}

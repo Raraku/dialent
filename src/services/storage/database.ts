@@ -14,8 +14,8 @@ export interface LocalDatabase {
 export function migrateDatabase(db: LocalDatabase) {
   // The caller validates the restored library before committing this migration.
   const version = db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version;
-  if (version === 12) return;
-  if (version === undefined || version < 0 || version > 12)
+  if (version === 13) return;
+  if (version === undefined || version < 0 || version > 13)
     throw new Error('Unsupported local database version.');
   if (version === 0)
     db.execSync(`
@@ -181,12 +181,16 @@ export function migrateDatabase(db: LocalDatabase) {
       CREATE INDEX practice_sessions_agent_started ON practice_sessions(agent_id, started_at);
       CREATE INDEX IF NOT EXISTS practice_sessions_started ON practice_sessions(started_at);
     `);
+  if (version < 12)
+    db.execSync(`
+      CREATE TABLE draft_transcripts (
+        draft_id TEXT PRIMARY KEY NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+        messages TEXT NOT NULL CHECK (json_valid(messages) AND json_type(messages) = 'array'
+          AND json_array_length(messages) <= ${maxDraftTranscriptMessages})
+      );
+    `);
   db.execSync(`
-    CREATE TABLE draft_transcripts (
-      draft_id TEXT PRIMARY KEY NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
-      messages TEXT NOT NULL CHECK (json_valid(messages) AND json_type(messages) = 'array'
-        AND json_array_length(messages) <= ${maxDraftTranscriptMessages})
-    );
-    PRAGMA user_version = 12;
+    ALTER TABLE settings ADD COLUMN firecrawl_enabled INTEGER NOT NULL DEFAULT 0 CHECK (firecrawl_enabled IN (0, 1));
+    PRAGMA user_version = 13;
   `);
 }

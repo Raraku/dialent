@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { EndpointPanel } from '@/features/connection/endpoint-panel';
+import { FirecrawlPanel } from '@/features/connection/firecrawl-panel';
 import { AppText, Screen } from '@/ui/primitives';
 
 export default function ConnectionScreen() {
@@ -15,7 +16,8 @@ export default function ConnectionScreen() {
             Disconnecting removes the saved connection and key from this iPhone. Manage the key’s
             validity with your provider.
           </AppText>
-          <EndpointPanel />
+          <EndpointPanel showOpenRouterWebTools />
+          <FirecrawlPanel />
         </>
       ) : (
         <AppText muted>Set up the connection in the iPhone app.</AppText>
