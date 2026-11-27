@@ -7,11 +7,7 @@ import type { DraftSummary, Result } from '@/domain/contracts';
 import { usePreview } from '@/preview/store';
 import type { TextGenerationPort } from '@/services/ports';
 import { foregroundBusyMessage, reserveForeground } from '@/services/foreground';
-import {
-  draftReplyCharacters,
-  draftTokenLimit,
-  generateDraft,
-} from '@/services/drafting/draft-guide';
+import { draftTokenLimit, generateDraft } from '@/services/drafting/draft-guide';
 import { draftSourceIsCurrent, type DraftRequestSource } from '@/services/drafting/source';
 import {
   getConfiguredProvider,
@@ -93,7 +89,6 @@ export function useDraftRequest(enabled: boolean) {
     try {
       const configured = await getConfiguredProvider(endpoint, nativeFetch, {
         maxTokens: draftTokenLimit,
-        maxCharacters: draftReplyCharacters,
       });
       if (active.current !== controller) return;
       if (!configured.ok) {

@@ -280,3 +280,19 @@ for this step. The app keeps the latest available search excerpts in memory
 for the current conversation so a follow-up save can reuse them. Saved
 blocks count toward the agent’s existing six-item limit and are available
 under **What it remembers**. [OpenRouter web search](https://openrouter.ai/docs/guides/features/server-tools/web-search)
+
+### Remove response character caps
+
+On November 27, 2026, the remaining total response character caps were removed
+from agent creation, AI edits, recaps, and connection tests. Spoken replies were
+already uncapped. The provider and response collector no longer accept a
+character-limit option. Agent creation and AI edits now request 16,384 output
+tokens, and the adapter and local usage ledger accept that limit. Other output
+token limits, input budgets, structured-field validation, and the transport's
+512 KiB response-body guard remain in place.
+
+TypeScript, ESLint, formatting, and all 234 application tests pass. Regression
+fixtures cover JSON and streaming replies over the former caps for every request
+purpose, valid long draft/edit/recap JSON, and persistence of the larger token
+limit. No real endpoint requests were made. The iPhone was unavailable, so no
+device installation was performed. No simulator or development server was started.

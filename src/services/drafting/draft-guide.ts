@@ -8,8 +8,7 @@ import {
 import type { TextGenerationPort } from '@/services/ports';
 import { generateText } from '@/services/inference/generate-text';
 
-export const draftTokenLimit = 8192;
-export const draftReplyCharacters = 12_000;
+export const draftTokenLimit = 16384;
 const maxNotes = 4_000;
 const maxRequestCharacters = 12_000;
 
@@ -120,7 +119,6 @@ export async function generateDraft(
       messages: [{ role: 'user', content }],
     },
     signal,
-    draftReplyCharacters,
   );
   if (!result.ok) return result;
   let value: unknown;

@@ -14,9 +14,8 @@ export async function generateText(
   provider: TextGenerationPort,
   request: ModelRequest,
   signal: AbortSignal,
-  maxCharacters?: number,
 ): Promise<Result<string>> {
-  const reply = await generateReply(provider, request, signal, maxCharacters);
+  const reply = await generateReply(provider, request, signal);
   if (!reply.ok) return reply;
   if ('text' in reply.value) return { ok: true, value: reply.value.text };
   return incompleteReply;
@@ -38,7 +37,6 @@ export async function generateReply(
   provider: TextGenerationPort,
   request: ModelRequest,
   signal: AbortSignal,
-  maxCharacters?: number,
 ): Promise<Result<GeneratedReply>> {
   let text = '';
   let sequence = 0;
@@ -79,7 +77,6 @@ export async function generateReply(
         break;
       }
       text += payload.text;
-      if (maxCharacters !== undefined && text.length > maxCharacters) break;
     }
   } catch {
     // Return a content-free error even if a provider throws instead of sending a terminal event.

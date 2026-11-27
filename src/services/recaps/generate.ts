@@ -11,7 +11,6 @@ import { generateText } from '@/services/inference/generate-text';
 import type { TextGenerationPort } from '@/services/ports';
 
 export const recapTokenLimit = 4096;
-export const recapReplyLimit = 7000;
 const maxSourceCharacters = 8000;
 const maxSourceTurns = 20;
 let nextRequest = 0;
@@ -218,7 +217,6 @@ export async function generateRecap(
         messages: [{ role: 'user', content }],
       },
       signal,
-      recapReplyLimit,
     );
     if (!response.ok) return response;
     try {

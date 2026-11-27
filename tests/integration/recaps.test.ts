@@ -71,10 +71,14 @@ function providerFixture(...values: unknown[]) {
   const provider: TextGenerationPort = {
     async *stream(request) {
       const frame = { request_id: request.request_id, generation: request.generation };
+      const reply = values[requestCount++];
       yield {
         ...frame,
         sequence: 0,
-        payload: { type: 'text.delta', text: JSON.stringify(values[requestCount++]) },
+        payload: {
+          type: 'text.delta',
+          text: typeof reply === 'string' ? reply : JSON.stringify(reply),
+        },
       };
       yield { ...frame, sequence: 1, payload: { type: 'response.completed' } };
     },
@@ -83,6 +87,24 @@ function providerFixture(...values: unknown[]) {
 }
 
 describe('practice recaps', () => {
+  it('accepts valid recap JSON beyond the former response character cap', async () => {
+    const { session } = library(true);
+    const reply = JSON.stringify(response, null, 2).replaceAll('\n', `\n${' '.repeat(500)}`);
+    expect(reply.length).toBeGreaterThan(7000);
+    const fixture = providerFixture(reply);
+    const result = await generateRecap(
+      fixture.provider,
+      session(),
+      selectRecapSource(session(), turns)!,
+      new AbortController().signal,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: { next_conversation: response.next_conversation },
+    });
+    expect(fixture.count()).toBe(1);
+  });
+
   it.each(['transcript removal', 'session deletion', 'memory reset'] as const)(
     'cancels a recap waiting for its provider after %s',
     async (change) => {

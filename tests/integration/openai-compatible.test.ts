@@ -161,10 +161,18 @@ describe('OpenAI-compatible connection', () => {
     });
   });
 
-  it.each(['json', 'streaming'] as const)(
-    'accepts a complete long %s spoken reply while preserving the requested token limit',
-    async (transport) => {
-      const reply = 'Here is a longer explanation with a concrete example. '.repeat(100).trim();
+  it.each(
+    (['json', 'streaming'] as const).flatMap((transport) =>
+      (['conversation', 'draft', 'recap', 'connection_test'] as const).map((purpose) => ({
+        transport,
+        purpose,
+      })),
+    ),
+  )(
+    'accepts a complete long $transport $purpose reply while preserving the token limit',
+    async ({ transport, purpose }) => {
+      const reply = 'Here is a longer explanation with a concrete example. '.repeat(300).trim();
+      expect(reply.length).toBeGreaterThan(12_000);
       const response = () =>
         transport === 'json'
           ? Response.json({
@@ -181,7 +189,7 @@ describe('OpenAI-compatible connection', () => {
               ),
             );
       const send = vi.fn<FetchTransport>().mockImplementation(async () => response());
-      const events = await collect(provider(send));
+      const events = await collect(provider(send), undefined, { ...request, purpose });
       expect(
         events
           .filter(({ payload }) => payload.type === 'text.delta')
@@ -196,14 +204,6 @@ describe('OpenAI-compatible connection', () => {
         max_completion_tokens: 4096,
       });
       expect(send).toHaveBeenCalledTimes(1);
-
-      // Drafting, recaps, and the connection probe can still request their own text bounds.
-      const bounded = await collect(provider(async () => response(), { maxCharacters: 1000 }));
-      expect(bounded.at(-1)?.payload).toMatchObject({
-        type: 'response.failed',
-        code: 'invalid_response',
-        message: 'HTTP 200. The assistant reply exceeded the text size limit.',
-      });
     },
   );
 

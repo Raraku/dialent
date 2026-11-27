@@ -7,7 +7,7 @@ export const inferenceActivitySchema = z.strictObject({
   purpose: modelPurposeSchema,
   started_at: z.iso.datetime(),
   elapsed_ms: z.number().int().nonnegative(),
-  output_limit: z.number().int().positive().max(8192),
+  output_limit: z.number().int().positive().max(16384),
   outcome: z.enum(['completed', 'failed', 'cancelled']),
   code: z.enum(appErrorCodes).optional(),
   http_status: z.number().int().min(100).max(599).optional(),

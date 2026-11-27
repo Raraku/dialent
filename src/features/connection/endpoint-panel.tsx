@@ -238,7 +238,6 @@ export function EndpointPanel({
       if (!settings || active.current !== controller) return;
       const test = createOpenAICompatibleProvider(settings, nativeFetch, {
         maxTokens: testTokenLimit,
-        maxCharacters: 1000,
       });
       if (!test.ok) {
         setError(test.error.message);

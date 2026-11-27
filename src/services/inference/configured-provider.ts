@@ -37,7 +37,7 @@ export async function getConfiguredProvider(
     ...limits
   }: Pick<
     NonNullable<Parameters<typeof createOpenAICompatibleProvider>[2]>,
-    'maxTokens' | 'maxCharacters' | 'timeoutMs'
+    'maxTokens' | 'timeoutMs'
   > & { allowWebTools?: boolean } = {},
 ) {
   const saved = await savedConnection.load();

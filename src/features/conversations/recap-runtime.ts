@@ -2,7 +2,7 @@ import { nativeFetch } from '@/services/inference/native-fetch';
 import { AppState } from 'react-native';
 import type { PreviewStore } from '@/preview/model';
 import { getConfiguredProvider } from '@/services/inference/configured-provider';
-import { recapReplyLimit, recapTokenLimit } from '@/services/recaps/generate';
+import { recapTokenLimit } from '@/services/recaps/generate';
 import { createRecapJobs } from '@/services/recaps/jobs';
 
 type Store = Parameters<typeof createRecapJobs>[0]['store'];
@@ -25,7 +25,6 @@ export function recapJobs(store: Store) {
         };
       const configured = await getConfiguredProvider(session.connection, nativeFetch, {
         maxTokens: recapTokenLimit,
-        maxCharacters: recapReplyLimit,
       });
       return configured.ok ? { ok: true, value: configured.value.provider } : configured;
     },

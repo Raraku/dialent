@@ -74,7 +74,7 @@ describe('Firecrawl practice search', () => {
       });
     });
     const provider = makeProvider(transport, createFirecrawlSearch(key, transport));
-    const result = await generateText(provider, request, new AbortController().signal, 1000);
+    const result = await generateText(provider, request, new AbortController().signal);
     expect(result).toEqual({ ok: true, value: reply });
 
     expect(transport.mock.calls.map(([url]) => url)).toEqual([modelUrl, searchUrl, modelUrl]);
@@ -108,11 +108,11 @@ describe('Firecrawl practice search', () => {
     );
     const provider = makeProvider(transport, searchWeb);
     const signal = new AbortController().signal;
-    await expect(generateText(provider, request, signal, 1000)).resolves.toMatchObject({
+    await expect(generateText(provider, request, signal)).resolves.toMatchObject({
       ok: true,
     });
     await expect(
-      generateText(provider, { ...request, purpose: 'draft' }, signal, 1000),
+      generateText(provider, { ...request, purpose: 'draft' }, signal),
     ).resolves.toMatchObject({ ok: true });
     expect(searchWeb).not.toHaveBeenCalled();
     expect(JSON.parse(String(transport.mock.lastCall?.[1].body))).not.toHaveProperty('tools');
@@ -141,7 +141,7 @@ describe('Firecrawl practice search', () => {
       return { results: [source] };
     });
     const provider = makeProvider(transport, searchWeb);
-    await expect(generateText(provider, request, controller.signal, 1000)).resolves.toMatchObject({
+    await expect(generateText(provider, request, controller.signal)).resolves.toMatchObject({
       ok: false,
       error: { code: 'cancelled' },
     });

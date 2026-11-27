@@ -447,13 +447,11 @@ export function createOpenAICompatibleProvider(
   transport: FetchTransport,
   {
     maxTokens = voiceTokenLimit,
-    maxCharacters,
     timeoutMs = 30_000,
     searchWeb,
     openRouterWebTools = false,
   }: {
     maxTokens?: number;
-    maxCharacters?: number;
     timeoutMs?: number;
     searchWeb?: WebSearch;
     openRouterWebTools?: boolean;
@@ -466,13 +464,7 @@ export function createOpenAICompatibleProvider(
     openRouterWebTools &&
     connection.url === `${openRouterBaseUrl}/chat/completions` &&
     Boolean(connection.apiKey);
-  if (
-    !Number.isInteger(maxTokens) ||
-    maxTokens < 1 ||
-    maxTokens > 8192 ||
-    (maxCharacters !== undefined &&
-      (!Number.isInteger(maxCharacters) || maxCharacters < 1 || maxCharacters > 12_000))
-  )
+  if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 16384)
     return invalid('Select a valid output token limit.');
   const provider: TextGenerationPort = {
     async *stream(request: ModelRequest, signal: AbortSignal) {
@@ -825,8 +817,6 @@ export function createOpenAICompatibleProvider(
             contextCall = appendContextCall(contextCall, calls);
             if (text) {
               reply += text;
-              if (maxCharacters !== undefined && reply.length > maxCharacters)
-                throw new ResponseBodyError('The assistant reply exceeded the text size limit.');
               yield event({ type: 'text.delta', text });
             }
             if (
@@ -872,8 +862,6 @@ export function createOpenAICompatibleProvider(
           if (!text.trim() && choice.finish_reason === 'length')
             throw new ProviderFailure('reply_token_limit', noTextAtLimit);
           if (!text.trim() && !contextNote) throw new ResponseBodyError(noText);
-          if (maxCharacters !== undefined && text.length > maxCharacters)
-            throw new ResponseBodyError('The assistant reply exceeded the text size limit.');
           if (choice.finish_reason === null && !isConnectionTest)
             throw new ProviderFailure('incomplete_reply');
           if (!controller.signal.aborted && text && !contextNote)

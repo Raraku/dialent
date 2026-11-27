@@ -12,7 +12,14 @@ function provider(reply: unknown) {
     async *stream(request) {
       requests.push(request);
       const meta = { request_id: request.request_id, generation: request.generation };
-      yield { ...meta, sequence: 0, payload: { type: 'text.delta', text: JSON.stringify(reply) } };
+      yield {
+        ...meta,
+        sequence: 0,
+        payload: {
+          type: 'text.delta',
+          text: typeof reply === 'string' ? reply : JSON.stringify(reply),
+        },
+      };
       yield { ...meta, sequence: 1, payload: { type: 'response.completed' } };
     },
   };
@@ -20,6 +27,19 @@ function provider(reply: unknown) {
 }
 
 describe('AI agent revision', () => {
+  it('accepts valid revised brief JSON beyond the former response character cap', async () => {
+    const reply = JSON.stringify(accepted, null, 2).replaceAll('\n', `\n${' '.repeat(500)}`);
+    expect(reply.length).toBeGreaterThan(12_000);
+    const result = await generateAgentRevision(
+      provider(reply).adapter,
+      accepted,
+      'Keep the current brief.',
+      1,
+      new AbortController().signal,
+    );
+    expect(result).toEqual({ ok: true, value: accepted });
+  });
+
   it('sends only the draft brief and requested change, with every changed field available for review', async () => {
     const proposal = {
       ...accepted,

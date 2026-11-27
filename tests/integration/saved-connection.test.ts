@@ -130,7 +130,7 @@ describe('saved connection', () => {
       const prepared = await getConfiguredProvider(identity, send);
       if (!prepared.ok) throw new Error(prepared.error.message);
       const generate = () =>
-        generateText(prepared.value.provider, request, new AbortController().signal, 1000);
+        generateText(prepared.value.provider, request, new AbortController().signal);
       expect(await generate()).toEqual({ ok: true, value: 'Fixture reply.' });
       expect(send).toHaveBeenCalledTimes(1);
 
@@ -225,7 +225,7 @@ describe('saved connection', () => {
     async function prepare(allowWebTools: boolean) {
       const result = await getConfiguredProvider(identity, send, { allowWebTools });
       if (!result.ok) throw new Error(result.error.message);
-      return () => generateText(result.value.provider, request, new AbortController().signal, 1000);
+      return () => generateText(result.value.provider, request, new AbortController().signal);
     }
     const body = () => JSON.parse(String(send.mock.lastCall?.[1].body));
     try {

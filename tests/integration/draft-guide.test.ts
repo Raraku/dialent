@@ -7,11 +7,7 @@ import {
 } from '@/domain/draft-guidance';
 import { reviewedDraftBrief } from '@/domain/reviewed-draft';
 import { createAppStore, emptySnapshot } from '@/preview/model';
-import {
-  draftReplyCharacters,
-  draftTokenLimit,
-  generateDraft,
-} from '@/services/drafting/draft-guide';
+import { draftTokenLimit, generateDraft } from '@/services/drafting/draft-guide';
 import { createOpenAICompatibleProvider } from '@/services/inference/openai-compatible';
 import { draftSourceIsCurrent, type DraftRequestSource } from '@/services/drafting/source';
 
@@ -62,7 +58,12 @@ const proposal = {
 function fixture(reply: unknown, finish = 'stop') {
   const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
     Response.json({
-      choices: [{ message: { content: JSON.stringify(reply) }, finish_reason: finish }],
+      choices: [
+        {
+          message: { content: typeof reply === 'string' ? reply : JSON.stringify(reply) },
+          finish_reason: finish,
+        },
+      ],
     }),
   );
   const result = createOpenAICompatibleProvider(
@@ -73,13 +74,25 @@ function fixture(reply: unknown, finish = 'stop') {
       streaming: false,
     },
     fetch,
-    { maxTokens: draftTokenLimit, maxCharacters: draftReplyCharacters },
+    { maxTokens: draftTokenLimit },
   );
   if (!result.ok) throw new Error(result.error.message);
   return { ...result.value, fetch };
 }
 
 describe('goal discovery', () => {
+  it('accepts valid draft JSON beyond the former response character cap', async () => {
+    // JSON formatting counts toward response length but does not change the draft.
+    const reply = JSON.stringify(proposal, null, 2).replaceAll('\n', `\n${' '.repeat(500)}`);
+    expect(reply.length).toBeGreaterThan(12_000);
+    const result = await generateDraft(
+      fixture(reply).provider,
+      context,
+      new AbortController().signal,
+    );
+    expect(result).toMatchObject({ ok: true, value: { area: candidate.knowledge_area } });
+  });
+
   it('invalidates superseded creation and edit sources even before a reply can arrive', () => {
     const store = createAppStore(emptySnapshot());
     const value = <T>(result: import('@/domain/contracts').Result<T>) => {
@@ -132,7 +145,7 @@ describe('goal discovery', () => {
     if (!result.ok) throw new Error(result.error.message);
     expect(fetch).toHaveBeenCalledTimes(1);
     const request = JSON.parse(String(fetch.mock.calls[0]![1].body));
-    expect(request).toMatchObject({ max_completion_tokens: 8192, stream: false });
+    expect(request).toMatchObject({ max_completion_tokens: 16384, stream: false });
     const source = JSON.parse(request.messages[1].content).sources;
     expect(source).toEqual({
       goal: context.openingGoal,

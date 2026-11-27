@@ -6,7 +6,6 @@ import {
 } from '@/domain/contracts';
 import { generateText } from '@/services/inference/generate-text';
 import type { TextGenerationPort } from '@/services/ports';
-import { draftReplyCharacters } from './draft-guide';
 
 const instructions = [
   'Propose revisions to a conversational practice agent based on the supplied change request.',
@@ -45,7 +44,6 @@ export async function generateAgentRevision(
       messages: [{ role: 'user', content }],
     },
     signal,
-    draftReplyCharacters,
   );
   if (!result.ok) return result;
   try {

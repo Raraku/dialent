@@ -1054,7 +1054,7 @@ describe('SQLite library', () => {
         purpose: 'conversation',
         started_at: '2026-11-09T12:00:00.000Z',
         elapsed_ms: 1200,
-        output_limit: 8192,
+        output_limit: 16384,
         outcome: 'completed',
         http_status: 200,
         transport: 'streaming',
