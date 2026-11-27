@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { AgentId, Intention, Result, Session } from '@/domain/contracts';
 import type { HistoryPage, HistoryQuery } from '@/domain/history';
 import { usePreview } from '@/preview/store';
@@ -32,7 +32,7 @@ function readWindow(
 }
 
 export function SessionList({ agentId, emptyState }: { agentId?: AgentId; emptyState: ReactNode }) {
-  const { agents, localStorage, briefForSession, practiceHistory } = usePreview();
+  const { agents, briefForSession, practiceHistory } = usePreview();
   const [filter, setFilter] = useState<Intention | 'all'>('all');
   const [pageCount, setPageCount] = useState(1);
   const [, setRetry] = useState(0);
@@ -54,7 +54,7 @@ export function SessionList({ agentId, emptyState }: { agentId?: AgentId; emptyS
   if (filter === 'all' && !sessions.length) return emptyState;
   return (
     <>
-      {localStorage && (
+      {
         <ChoiceGroup
           label="Filter by intention"
           compact
@@ -65,26 +65,44 @@ export function SessionList({ agentId, emptyState }: { agentId?: AgentId; emptyS
             setPageCount(1);
           }}
         />
-      )}
+      }
       {sessions.length ? (
-        sessions.map((session) => {
+        sessions.map((session, index) => {
           const agent = agents.find((item) => item.id === session.agent_id);
           const brief = briefForSession(session);
+          const month = new Date(session.started_at).toLocaleDateString(undefined, {
+            month: 'long',
+            year: 'numeric',
+          });
+          const previous = sessions[index - 1];
+          const previousMonth =
+            previous &&
+            new Date(previous.started_at).toLocaleDateString(undefined, {
+              month: 'long',
+              year: 'numeric',
+            });
           return (
-            <SessionCard
-              key={session.id}
-              session={session}
-              agentName={brief?.name ?? agent?.brief.name ?? 'Conversation'}
-              {...(brief && agent && agent.revision !== session.brief_revision
-                ? { historicalPurpose: brief.primary_objective }
-                : {})}
-              onPress={() =>
-                router.push({
-                  pathname: '/sessions/[sessionId]/recap',
-                  params: { sessionId: session.id },
-                })
-              }
-            />
+            <Fragment key={session.id}>
+              {month !== previousMonth && (
+                <AppText kind="caption" muted style={{ marginTop: 12, marginBottom: -12 }}>
+                  {month}
+                </AppText>
+              )}
+              <SessionCard
+                key={session.id}
+                session={session}
+                agentName={brief?.name ?? agent?.brief.name ?? 'Conversation'}
+                {...(brief && agent && agent.revision !== session.brief_revision
+                  ? { historicalPurpose: brief.primary_objective }
+                  : {})}
+                onPress={() =>
+                  router.push({
+                    pathname: '/sessions/[sessionId]/recap',
+                    params: { sessionId: session.id },
+                  })
+                }
+              />
+            </Fragment>
           );
         })
       ) : (

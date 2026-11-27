@@ -87,6 +87,7 @@ function eligibleRecaps(agent: Agent, sessions: readonly Session[]) {
 function memoryFromRecap(session: RecappedSession): RecapMemory {
   const shortItems = (items: string[]) =>
     items
+      .filter((item) => !session.forgotten_memory?.includes(item))
       .slice(0, 2)
       .map((item) => (item.length <= 160 ? item : `${item.slice(0, 159).trimEnd()}…`));
   return {
@@ -114,7 +115,10 @@ export function agentMemory(
     return matched.length === sources.length ? matched : [];
   }
   return eligible
-    .filter(({ recap }) => recap.covered.length > 0 || recap.revisit_questions.length > 0)
+    .filter((session) => {
+      const memory = memoryFromRecap(session);
+      return memory.concepts.length > 0 || memory.questions.length > 0;
+    })
     .slice(0, 3)
     .map(memoryFromRecap);
 }

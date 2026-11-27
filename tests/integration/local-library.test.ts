@@ -65,6 +65,78 @@ const dropRevisionMetadata = `
 `;
 
 describe('SQLite library', () => {
+  it('upgrades version 13 transcripts without losing turns and retains longer spoken replies', () => {
+    const { db, adapter } = sqlite();
+    try {
+      const value = <T>(result: Result<T>) => {
+        if (!result.ok) throw new Error(result.error.message);
+        return result.value;
+      };
+      let store = openLocalLibrary(adapter);
+      const draft = value(store.saveGoal('Discuss rock layers.', '', undefined, details));
+      const agent = value(store.publishDraft(draft.id, draft.revision));
+      const begin = () =>
+        value(
+          store.beginSession({
+            agent,
+            connection,
+            intention: 'build',
+            focus: 'Rock layers',
+            minutes: 5,
+            situation: '',
+            saveTranscript: true,
+          }),
+        );
+      const previous = begin();
+      const previousTurn = {
+        sequence: 1,
+        role: 'user',
+        text: 'Explain those layers.',
+        delivery: 'final',
+      } as const;
+      value(store.recordPracticeTurn(previous, previousTurn));
+      value(store.endSession(previous));
+      const agentsBeforeMigration = store.getSnapshot().agents;
+      // Restore the actual v13 table constraint before exercising the upgrade.
+      db.exec(`
+        CREATE TABLE practice_turns_v13 (
+          session_id TEXT NOT NULL,
+          retained INTEGER NOT NULL DEFAULT 1 CHECK (retained = 1),
+          sequence INTEGER NOT NULL CHECK (sequence > 0),
+          role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+          text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 4000),
+          delivery TEXT NOT NULL CHECK (
+            (role = 'user' AND delivery = 'final') OR
+            (role = 'assistant' AND delivery IN ('spoken', 'interrupted'))
+          ),
+          PRIMARY KEY (session_id, sequence),
+          FOREIGN KEY (session_id, retained) REFERENCES practice_sessions(id, save_transcript) ON DELETE CASCADE
+        );
+        INSERT INTO practice_turns_v13 SELECT * FROM practice_turns;
+        DROP TABLE practice_turns;
+        ALTER TABLE practice_turns_v13 RENAME TO practice_turns;
+        PRAGMA user_version = 13;
+      `);
+      store = openLocalLibrary(adapter);
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 15 });
+      expect(value(store.retainedPracticeTurns(previous))).toEqual([previousTurn]);
+      expect(store.getSnapshot().agents).toEqual(agentsBeforeMigration);
+      const session = begin();
+      const turn = {
+        sequence: 1,
+        role: 'assistant',
+        text: 'An explanation of the rock layers and how they formed. '.repeat(100).trim(),
+        delivery: 'spoken',
+      } as const;
+      value(store.recordPracticeTurn(session, turn));
+      value(store.endSession(session));
+      const reopened = openLocalLibrary(adapter);
+      expect(value(reopened.retainedPracticeTurns(session))).toEqual([turn]);
+    } finally {
+      db.close();
+    }
+  });
+
   it('leaves Firecrawl off when upgrading a v12 library and clears consent on reset', () => {
     const { db, adapter } = sqlite();
     try {
@@ -85,6 +157,135 @@ describe('SQLite library', () => {
     }
   });
 
+  it('upgrades a version 12 library without losing agents, notes, settings or endpoint metadata', () => {
+    const { db, adapter } = sqlite();
+    try {
+      const value = <T>(result: Result<T>) => {
+        if (!result.ok) throw new Error(result.error.message);
+        return result.value;
+      };
+      const first = openLocalLibrary(adapter);
+      const draft = value(
+        first.saveGoal('Discuss local geology.', 'Original notes.', undefined, details),
+      );
+      const agent = value(first.publishDraft(draft.id, draft.revision));
+      value(first.setTranscriptDefault(true));
+      const metadata = createConnectionMetadata(adapter);
+      const record = {
+        settings: {
+          baseUrl: 'https://fixture.invalid/v1',
+          modelId: 'fixture',
+          streaming: true,
+          legacyTokenLimit: false,
+        },
+        tested: true,
+        textSharingAllowed: true,
+        revision: 1,
+        credentialRef: 'a' as const,
+      };
+      metadata.write(record);
+      db.exec('ALTER TABLE settings DROP COLUMN onboarding_complete; PRAGMA user_version = 12;');
+      let reopened = openLocalLibrary(adapter);
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 15 });
+      expect(reopened.getSnapshot().agents).toEqual([agent]);
+      expect(reopened.getSnapshot().transcriptDefault).toBe(true);
+      expect(createConnectionMetadata(adapter).read()).toEqual(record);
+      expect(reopened.getSnapshot().onboardingComplete).toBe(false);
+      value(reopened.completeOnboarding());
+      reopened = openLocalLibrary(adapter);
+      expect(reopened.getSnapshot().onboardingComplete).toBe(true);
+      expect(reopened.getSnapshot().agents[0]?.notes).toBe('Original notes.');
+    } finally {
+      db.close();
+    }
+  });
+  it('forgets one recap item durably, keeps its history and ends practice using that source', () => {
+    const { db, adapter } = sqlite();
+    try {
+      const value = <T>(result: Result<T>) => {
+        if (!result.ok) throw new Error(result.error.message);
+        return result.value;
+      };
+      let store = openLocalLibrary(adapter);
+      const draft = value(store.saveGoal('Discuss rock layers.', '', undefined, details));
+      const agent = value(store.publishDraft(draft.id, draft.revision));
+      const begin = () =>
+        value(
+          store.beginSession({
+            agent,
+            connection,
+            intention: 'refresh',
+            focus: 'Rock layers',
+            minutes: 5,
+            situation: '',
+            saveTranscript: true,
+          }),
+        );
+      const source = begin();
+      value(
+        store.recordPracticeTurn(source, {
+          sequence: 1,
+          role: 'user',
+          text: 'Layers tell us about time.',
+          delivery: 'final',
+        }),
+      );
+      value(store.endSession(source));
+      value(store.updateRecap(source, 1, 'pending'));
+      value(
+        store.updateRecap(source, 1, 'ready', {
+          covered: ['Relative ages', 'Volcanic deposits'],
+          takeaways: ['Layers preserve a sequence.'],
+          revisit_questions: ['How do faults change the order?'],
+          next_conversation: 'Compare two layers.',
+          coverage: 'complete',
+          evidence_mode: 'retained_turns',
+          source_turn_sequences: [1],
+        }),
+      );
+      const dependent = begin();
+      expect(value(store.practiceContext(dependent)).memory?.[0]?.concepts).toContain(
+        'Relative ages',
+      );
+      expect(value(store.forgetRecapItem(agent.id, source, 'Relative ages'))).toBe(dependent);
+      expect(store.getSnapshot().activeSession?.status).toBe('interrupted');
+      store = openLocalLibrary(adapter);
+      const saved = store.getSnapshot().sessions.find((item) => item.id === source)!;
+      expect(saved.recap?.covered).toEqual(['Relative ages', 'Volcanic deposits']);
+      expect(saved.forgotten_memory).toEqual(['Relative ages']);
+      const memory = agentMemory(agent, store.getSnapshot().sessions);
+      expect(memory[0]?.concepts).toEqual(['Volcanic deposits']);
+      expect(memory[0]?.questions).toEqual(['How do faults change the order?']);
+      const next = begin();
+      expect(value(store.practiceContext(next)).memory?.[0]?.concepts).toEqual([
+        'Volcanic deposits',
+      ]);
+      expect(store.forgetRecapItem(agent.id, source, 'Invented item').ok).toBe(false);
+      const unfinished = value(
+        store.saveGoal('A separate goal.', '', undefined, details, undefined, {
+          saveTranscript: true,
+          message: { kind: 'goal', text: 'A separate goal.' },
+        }),
+      );
+      expect(
+        store.getSnapshot().drafts.find((item) => item.id === unfinished.id)?.transcript,
+      ).toHaveLength(1);
+      expect(value(store.deleteSavedTranscripts()).stopped).toBe(next);
+      store = openLocalLibrary(adapter);
+      expect(value(store.retainedPracticeTurns(source))).toEqual([]);
+      expect(store.getSnapshot().sessions.find((item) => item.id === source)?.recap).not.toBeNull();
+      expect(
+        store.getSnapshot().drafts.find((item) => item.id === unfinished.id)?.transcript,
+      ).toBeUndefined();
+      value(store.deleteUnfinishedDrafts());
+      store = openLocalLibrary(adapter);
+      expect(store.getSnapshot().drafts).toEqual([]);
+      expect(store.getSnapshot().agents).toHaveLength(1);
+      expect(store.getSnapshot().sessions.length).toBeGreaterThan(0);
+    } finally {
+      db.close();
+    }
+  });
   it('rolls back an upgrade when a restored record fails validation and can retry after repair', () => {
     const { db, adapter } = sqlite();
     try {
@@ -136,7 +337,7 @@ describe('SQLite library', () => {
 
       update.run(JSON.stringify(review.details), review.id);
       const restored = openLocalLibrary(adapter);
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 13 });
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 15 });
       expect(restored.getSnapshot().agents).toEqual([agent]);
       expect(restored.getSnapshot().drafts).toEqual([review]);
       expect(restored.getSnapshot().sessions[0]?.status).toBe('interrupted');
@@ -853,7 +1054,7 @@ describe('SQLite library', () => {
         purpose: 'conversation',
         started_at: '2026-11-09T12:00:00.000Z',
         elapsed_ms: 1200,
-        output_limit: 256,
+        output_limit: 8192,
         outcome: 'completed',
         http_status: 200,
         transport: 'streaming',
@@ -1694,6 +1895,79 @@ describe('SQLite library', () => {
     }
   });
 
+  it('stores selected source blocks in agent context without transcripts, with atomic limits', () => {
+    const { db, adapter } = sqlite();
+    try {
+      const store = openLocalLibrary(adapter);
+      const value = <T>(result: Result<T>) => {
+        if (!result.ok) throw new Error(result.error.message);
+        return result.value;
+      };
+      const draft = value(store.saveGoal('Discuss rock types clearly.', '', undefined, details));
+      const agent = value(store.publishDraft(draft.id, draft.revision));
+      const start = {
+        agent,
+        connection,
+        intention: 'build',
+        focus: 'How rocks form',
+        minutes: 5,
+        situation: '',
+        saveTranscript: false,
+      } as const;
+      const session = value(store.beginSession(start));
+      const block = {
+        text: 'Basalt has a fine-grained texture. '.repeat(21).trim(),
+        web_source: {
+          url: 'https://museum.example/basalt',
+          title: 'City Museum',
+          heading: 'Texture',
+        },
+      };
+      expect(store.rememberWebContext(session, 1, [block]).ok).toBe(false);
+      value(
+        store.recordPracticeTurn(session, {
+          sequence: 1,
+          role: 'user',
+          text: 'Save those search results.',
+          delivery: 'final',
+        }),
+      );
+      expect(value(store.rememberWebContext(session, 1, [block, block]))).toBe(1);
+      expect(value(store.rememberWebContext(session, 1, [block]))).toBe(0);
+      for (let index = 0; index < 4; index++)
+        value(store.rememberContext(session, 1, `Personal note ${index}`));
+      expect(
+        store.rememberWebContext(session, 1, [
+          { ...block, text: 'First additional excerpt' },
+          { ...block, text: 'Second additional excerpt' },
+        ]).ok,
+      ).toBe(false);
+      const reopened = openLocalLibrary(adapter);
+      expect(value(reopened.retainedPracticeTurns(session))).toEqual([]);
+      const notes = agentContextNotes(agent, reopened.getSnapshot().sessions);
+      expect(notes).toHaveLength(5);
+      const saved = notes.find((note) => note.web_source)!;
+      expect(saved).toMatchObject({ ...block, source: session });
+      const next = value(reopened.beginSession(start));
+      const context = value(
+        practiceInstructions(
+          reopened.getSnapshot().activeSession!,
+          value(reopened.practiceContext(next)),
+        ),
+      );
+      expect(JSON.parse(context.reference.split('\n')[1]!).saved_context).toContainEqual({
+        excerpt: block.text,
+        source: block.web_source,
+      });
+      expect(value(reopened.removeContextNote(agent.id, saved.id))).toBe(next);
+      expect(
+        agentContextNotes(agent, openLocalLibrary(adapter).getSnapshot().sessions),
+      ).toHaveLength(4);
+    } finally {
+      db.close();
+    }
+  });
+
   it('keeps reviewed attachments through pause and resume without saving or carrying them forward', () => {
     const { db, adapter } = sqlite();
     const value = <T>(result: Result<T>) => {
@@ -1887,7 +2161,7 @@ describe('SQLite library', () => {
 
       const second = sqlite(path);
       const resumed = openLocalLibrary(second.adapter);
-      expect(second.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 13 });
+      expect(second.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 15 });
       expect(resumed.getSnapshot().drafts).toEqual([draft.value]);
       expect(resumed.saveGoal('Stale edit.', '', draft.value.id, details, 2).ok).toBe(false);
       const agent = resumed.publishDraft(draft.value.id, draft.value.revision);

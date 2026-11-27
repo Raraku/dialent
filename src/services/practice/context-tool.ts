@@ -46,3 +46,24 @@ export function parseContextToolArguments(args: string) {
     return null;
   }
 }
+
+export function webContextSaveRequest(text: string): 'search' | 'recent' | undefined {
+  const request = text
+    .trim()
+    .replace(
+      /^(?:(?:please,?|(?:can|could|would|will) you|I want you to|I['’]d like you to)\s+)*/iu,
+      '',
+    );
+  if (/\b(?:do not|don['’]t|never)\s+(?:save|store|keep|import|remember)\b/iu.test(request)) return;
+  const lookUp = /^(?:search|look up|find|research|look for|browse)\b/iu;
+  const subsequentSave =
+    /(?:\b(?:and|then|afterwards)|,)\s+(?:then\s+)?(?:please\s+)?(?:save|store|keep|import|remember)\b(?!\s+(?:me|us|time|money)\b)/iu;
+  if (lookUp.test(request) && subsequentSave.test(request)) return 'search';
+  if (/^remember\s+that\b/iu.test(request)) return;
+  if (
+    /^(?:save|store|keep|import|remember)\b[\s\S]*\b(?:(?:search|web)\s+(?:results|sources|excerpts)|(?:those|these|the)\s+(?:results|sources|source blocks)|(?:those|these)\s+(?:excerpts|sections|pages))\b/iu.test(
+      request,
+    )
+  )
+    return 'recent';
+}

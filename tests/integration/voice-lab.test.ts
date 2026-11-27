@@ -3,6 +3,8 @@ import type { VoiceBridge, VoiceEvent } from '@/services/voice/contracts';
 import { createVoiceLab, sampleReply } from '@/experiments/voice/lab';
 import type { TextGenerationPort } from '@/services/ports';
 import { FixtureTextProvider } from '@/fixtures/text-provider';
+import { voicePreviewText } from '@/services/voice/speech-settings';
+import { foregroundInUse } from '@/services/foreground';
 
 const caps = {
   locale: 'en-US',
@@ -36,6 +38,58 @@ function fakeBridge() {
 }
 
 describe('voice lab event and cancellation boundaries', () => {
+  it('plays a completed endpoint reply beyond 1,000 characters without truncation', async () => {
+    const reply = 'This explanation continues beyond the old character limit. '.repeat(30).trim();
+    const { bridge, emit } = fakeBridge();
+    const lab = createVoiceLab(bridge);
+    const disconnect = lab.connect();
+    try {
+      await lab.listen({
+        resolveProvider: async () => ({
+          ok: true,
+          value: { provider: new FixtureTextProvider([reply]) },
+        }),
+      });
+      const [capture] = bridge.startCapture.mock.calls[0]!;
+      emit({
+        operationId: capture,
+        sequence: 1,
+        kind: 'capture.final',
+        text: 'Please explain that.',
+      });
+      await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(1));
+      const [playback, text] = bridge.play.mock.calls[0]!;
+      expect(text).toBe(reply);
+      emit({ operationId: playback, sequence: 1, kind: 'playback.finished' });
+      expect(lab.getSnapshot().reply).toMatchObject({
+        text: reply,
+        playback: 'finished',
+        offset: reply.length,
+      });
+      expect(lab.getSnapshot().error).toBe('');
+    } finally {
+      disconnect();
+    }
+  });
+
+  it('previews the settings sample locally and stops playback when the screen disconnects', async () => {
+    const { bridge, emit } = fakeBridge();
+    const provider = { stream: vi.fn() };
+    const preview = createVoiceLab(bridge, provider, () => true, voicePreviewText);
+    const disconnect = preview.connect();
+    await preview.playSample();
+    const [id, text] = bridge.play.mock.calls[0]!;
+    expect(text).toBe(voicePreviewText);
+    expect(provider.stream).not.toHaveBeenCalled();
+    expect(bridge.startCapture).not.toHaveBeenCalled();
+    expect(bridge.requestPermissions).not.toHaveBeenCalled();
+    expect(foregroundInUse()).toBe(true);
+    disconnect();
+    await vi.waitFor(() => expect(foregroundInUse()).toBe(false));
+    expect(bridge.stop).toHaveBeenCalledWith(id);
+    emit({ operationId: id, sequence: 99, kind: 'playback.finished' });
+    expect(preview.getSnapshot().reply).toBeNull();
+  });
   it('uses the selected endpoint for one finalized turn, then returns to the sample path', async () => {
     const { bridge, emit } = fakeBridge();
     const fixture = new FixtureTextProvider(['A connected reply.']);

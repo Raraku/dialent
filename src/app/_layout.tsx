@@ -5,7 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Platform } from 'react-native';
 import { PreviewProvider, usePreview } from '@/preview/store';
 import { bindReminderNotifications } from '@/services/reminders/notifications';
-import { Masthead } from '@/ui/editorial';
+import { PageHeader } from '@/ui/repartee';
 import { useReduceMotion, useTheme } from '@/ui/theme';
 
 function ReminderNotifications() {
@@ -41,15 +41,20 @@ export default function RootLayout() {
       <Stack
         screenOptions={{
           animation: reduceMotion === false ? 'default' : 'none',
-          header: ({ options, route, back }) => {
+          header: ({ route, back }) => {
             const isSettingsDetail =
               route.name === 'privacy' || route.name === 'connection' || route.name === 'licenses';
             return (
-              <Masthead
-                title={options.title ?? 'Repartee'}
-                onBack={() => (back ? router.back() : router.replace('/'))}
-                focusTitle={isSettingsDetail}
-                settings={!isSettingsDetail}
+              <PageHeader
+                title={
+                  isSettingsDetail ||
+                  route.name === 'diagnostics' ||
+                  route.name === 'archived' ||
+                  route.name === 'voice-lab'
+                    ? 'Settings'
+                    : undefined
+                }
+                back={() => (back ? router.back() : router.replace('/'))}
               />
             );
           },
@@ -59,29 +64,33 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="create" options={{ headerShown: false }} />
         <Stack.Screen name="connection" options={{ title: 'AI connection' }} />
+        <Stack.Screen name="settings/recognition" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/voice" options={{ headerShown: false }} />
         <Stack.Screen name="diagnostics" options={{ title: 'AI usage and diagnostics' }} />
         <Stack.Screen name="privacy" options={{ title: 'Privacy and data' }} />
         <Stack.Screen name="licenses" options={{ title: 'Open-source licenses' }} />
+        <Stack.Screen name="archived" options={{ title: 'Archived agents' }} />
         <Stack.Protected guard={__DEV__ && Platform.OS === 'ios'}>
           <Stack.Screen name="voice-lab" options={{ title: 'Voice lab' }} />
         </Stack.Protected>
-        <Stack.Screen
-          name="agents/[agentId]/index"
-          options={{ title: 'Agent Knowledge Dossier' }}
-        />
+        <Stack.Screen name="agents/[agentId]/index" options={{ headerShown: false }} />
         <Stack.Screen
           name="agents/[agentId]/setup"
-          options={{ title: 'Active Voice Conversation' }}
+          options={{
+            headerShown: false,
+            presentation: 'transparentModal',
+            contentStyle: { backgroundColor: 'transparent' },
+          }}
         />
+        <Stack.Screen name="agents/[agentId]/conversations" options={{ title: 'Conversations' }} />
+        <Stack.Screen name="agents/[agentId]/memory" options={{ title: 'What it remembers' }} />
+        <Stack.Screen name="agents/[agentId]/brief" options={{ title: 'Brief & notes' }} />
         <Stack.Screen name="agents/[agentId]/reminder" options={{ title: 'Revisit schedule' }} />
         <Stack.Screen
           name="sessions/[sessionId]/index"
           options={{ title: 'Active Voice Conversation', headerShown: false }}
         />
-        <Stack.Screen
-          name="sessions/[sessionId]/recap"
-          options={{ title: 'Agent Knowledge Dossier' }}
-        />
+        <Stack.Screen name="sessions/[sessionId]/recap" options={{ headerShown: false }} />
       </Stack>
     </PreviewProvider>
   );

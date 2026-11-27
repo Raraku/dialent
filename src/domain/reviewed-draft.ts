@@ -13,7 +13,7 @@ export function reviewedDraftBrief(goal: string, details?: DraftDetails): AgentB
     candidate
       ? {
           ...candidate,
-          name: (changedArea ? null : candidate.name) ?? fallback.name,
+          name: details.name?.trim() || (changedArea ? null : candidate.name) || fallback.name,
           knowledge_area: fallback.knowledge_area,
           primary_objective: fallback.primary_objective,
           starting_point: changedArea ? null : candidate.starting_point,
@@ -33,7 +33,7 @@ export function reviewedDraftBrief(goal: string, details?: DraftDetails): AgentB
                   fallback.first_conversation.opening_question,
               },
         }
-      : fallback,
+      : { ...fallback, name: details.name?.trim() || fallback.name },
   );
   return parsed.success ? parsed.data : null;
 }

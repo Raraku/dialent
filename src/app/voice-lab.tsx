@@ -1,18 +1,19 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
-import { useFocusEffect } from 'expo-router';
-import { AppState, Linking, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { AppState, Linking } from 'react-native';
 import { createVoiceLab } from '@/experiments/voice/lab';
-import { EndpointPanel } from '@/features/connection/endpoint-panel';
 import { practiceIsOpen } from '@/features/agents/use-draft-dictation';
 import { usePreview } from '@/preview/store';
 import type { VoiceBridge } from '@/services/voice/contracts';
 import { voiceBridge } from '@/services/voice/native';
-import { Action, Icon, Paper, Pill, editorialStyles as layout } from '@/ui/editorial';
+import { Action } from '@/ui/editorial';
+import { Group, ListRow, TextLink } from '@/ui/repartee';
 import { AppText, Notice, Screen, Stack } from '@/ui/primitives';
 import { useTheme } from '@/ui/theme';
 import { voiceTokenLimit } from '@/services/inference/openai-compatible';
 import {
   getConfiguredProvider,
+  getEndpointIdentity,
   type EndpointIdentity,
 } from '@/services/inference/configured-provider';
 import { nativeFetch } from '@/services/inference/native-fetch';
@@ -52,7 +53,6 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
     ),
   );
   const [connection, setConnection] = useState<EndpointIdentity | null>(null);
-  const [testing, setTesting] = useState(false);
   const { colors } = useTheme();
   const { capabilities, phase, caption, reply, notice, error } = useSyncExternalStore(
     lab.subscribe,
@@ -61,19 +61,24 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
   );
   useFocusEffect(
     useCallback(() => {
+      let active = true;
+      void getEndpointIdentity().then((result) => {
+        if (active) setConnection(result.ok ? result.value : null);
+      });
       const disconnect = lab.connect();
       const subscription = AppState.addEventListener('change', (state) => {
         if (state === 'active') void lab.refresh();
         else void lab.stop();
       });
       return () => {
+        active = false;
         subscription.remove();
         disconnect();
       };
     }, [lab]),
   );
 
-  const ready = phase === 'idle' && !testing;
+  const ready = phase === 'idle';
   const canStop = phase !== 'idle' && phase !== 'authorizing' && phase !== 'stopping';
   const permissionsGranted =
     capabilities?.microphonePermission === 'granted' && capabilities.speechPermission === 'granted';
@@ -110,40 +115,54 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
       }
     >
       <Stack style={{ gap: 6 }}>
-        <Pill label="Development only" dot />
-        <AppText kind="title">Try a spoken turn.</AppText>
+        <AppText kind="caption" muted>
+          Development only
+        </AppText>
+        <AppText kind="title">Voice lab</AppText>
         <AppText muted>
-          Play a sample reply, try local recognition, or test your own AI endpoint.
+          Check playback and on-device recognition without starting a conversation.
         </AppText>
       </Stack>
-      <Paper>
-        <View style={layout.spread}>
-          <AppText kind="subheading">Audio status</AppText>
-          <Pill
-            label={labels[phase]}
-            center
-            tone={phase === 'listening' || phase === 'speaking' ? 'green' : 'neutral'}
-          />
-        </View>
-        {Boolean(notice) && <AppText accessibilityLiveRegion="polite">{notice}</AppText>}
-        {Boolean(error) && <AppText accessibilityRole="alert">{error}</AppText>}
-        <Action
-          label="Play sample reply"
-          icon="volume-high"
-          disabled={!ready || !capabilities?.playbackAvailable}
-          onPress={() => void lab.playSample()}
+      <Group>
+        <ListRow
+          label="Playback"
+          value={capabilities?.playbackAvailable ? 'System voice · Ready' : 'Unavailable'}
         />
-      </Paper>
+        <ListRow
+          label="Recognition"
+          value={
+            capabilities?.localRecognition
+              ? `${capabilities.locale} · on-device supported`
+              : 'Unavailable'
+          }
+        />
+        <ListRow
+          label="Permissions"
+          value={permissionsGranted ? 'Mic · Speech allowed' : 'Review access'}
+          last
+        />
+      </Group>
+      <AppText accessibilityLiveRegion="polite" muted>
+        {labels[phase]}
+      </AppText>
+      {Boolean(notice) && <AppText accessibilityLiveRegion="polite">{notice}</AppText>}
+      {Boolean(error) && <Notice title="Voice update">{error}</Notice>}
+      <Action
+        label="Play sample reply"
+        icon="volume-high"
+        disabled={!ready || !capabilities?.playbackAvailable}
+        onPress={() => void lab.playSample()}
+      />
       {caption && (
-        <Paper tone="soft">
+        <Stack>
           <AppText kind="eyebrow" muted>
             {caption.final ? 'Recognized words' : 'Partial caption'}
           </AppText>
           <AppText>{caption.text}</AppText>
-        </Paper>
+        </Stack>
       )}
       {reply && (
-        <Paper>
+        <Stack>
           <AppText kind="eyebrow" muted>
             {reply.source === 'endpoint' ? 'Endpoint reply' : 'Sample reply'}
           </AppText>
@@ -157,13 +176,10 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
                   ? 'Playback in progress.'
                   : 'Waiting for audio.'}
           </AppText>
-        </Paper>
+        </Stack>
       )}
-      <Paper>
-        <View style={layout.inline}>
-          <Icon name="microphone-outline" />
-          <AppText kind="subheading">On-device recognition</AppText>
-        </View>
+      <Stack>
+        <AppText kind="subheading">On-device recognition</AppText>
         {!capabilities ? (
           <AppText muted>Checking the device’s speech capabilities…</AppText>
         ) : (
@@ -204,7 +220,8 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
             )}
             {permissionsGranted && !canListen && (
               <AppText kind="caption" muted>
-                Local English recognition is unavailable right now. Capture stays off.
+                Local recognition is unavailable for the selected language right now. Capture stays
+                off.
               </AppText>
             )}
           </>
@@ -216,10 +233,10 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
           disabled={!ready}
           onPress={() => void lab.refresh()}
         />
-      </Paper>
-      <EndpointPanel ready={phase === 'idle'} onConnection={setConnection} onTesting={setTesting} />
+      </Stack>
+      <TextLink label="Manage AI connection" onPress={() => router.push('/connection')} />
       {connection && (
-        <Paper tone="soft">
+        <Stack>
           <AppText kind="subheading">Try a connected voice turn</AppText>
           <AppText kind="caption" muted>
             Model: {connection.modelId}
@@ -239,12 +256,12 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
               })
             }
           />
-        </Paper>
+        </Stack>
       )}
       <Notice title="Audio and captions are temporary">
         Audio stays on this device. Only a connected voice turn sends its final caption to the
         endpoint you selected, where the provider handles it under its own policy. The lab clears
-        captions when you leave. Use Clear connection to remove saved details.
+        captions when you leave. Manage the connection in Settings to remove saved details.
       </Notice>
     </Screen>
   );

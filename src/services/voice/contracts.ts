@@ -8,6 +8,8 @@ export type VoiceCapabilities = {
   microphonePermission: Permission;
   playbackAvailable: boolean;
   simulator: boolean;
+  recognitionEngine?: 'advanced' | 'standard' | 'unavailable';
+  recognitionNeedsDownload?: boolean;
 };
 
 type VoiceOperationEvent = { operationId: string; sequence: number } & (
@@ -23,6 +25,7 @@ export interface VoiceBridge {
   capabilities(): Promise<VoiceCapabilities>;
   requestPermissions(): Promise<VoiceCapabilities>;
   startCapture(operationId: string): Promise<void>;
+  startConversationCapture?(operationId: string): Promise<void>;
   finishCapture(operationId: string): Promise<void>;
   play(operationId: string, text: string): Promise<void>;
   stop(operationId: string): Promise<void>;

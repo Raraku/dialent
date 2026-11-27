@@ -16,6 +16,10 @@ public final class ReparteeStorageModule: Module {
       ReparteePrivacySubscriber.isReady
     }
 
+    AsyncFunction("copyDiagnostics") { (text: String) in
+      await MainActor.run { UIPasteboard.general.string = text }
+    }
+
     AsyncFunction("pickContextFile") {
       (documentExtensions: [String], byteLimit: Int, textLimit: Int, promise: Promise) in
       MainActor.assumeIsolated {

@@ -1,4 +1,12 @@
-import { contextNoteInputSchema, type Result } from '@/domain/contracts';
+import {
+  contextNoteInputSchema,
+  maxWebContextSelection,
+  webContextBlockSchema,
+  type Result,
+  type WebContextBlock,
+} from '@/domain/contracts';
+import { z } from 'zod';
+import { maxWebContextCandidates } from '@/services/search/web-context';
 import type { ModelRequest, TextGenerationPort } from '@/services/ports';
 import { modelErrorMessage } from './openai-compatible';
 
@@ -6,7 +14,7 @@ export async function generateText(
   provider: TextGenerationPort,
   request: ModelRequest,
   signal: AbortSignal,
-  maxCharacters: number,
+  maxCharacters?: number,
 ): Promise<Result<string>> {
   const reply = await generateReply(provider, request, signal, maxCharacters);
   if (!reply.ok) return reply;
@@ -19,12 +27,19 @@ const incompleteReply = {
   error: { code: 'invalid_response', message: 'The endpoint did not return a complete reply.' },
 } as const;
 
+type GeneratedReply =
+  | { text: string; webBlocks?: WebContextBlock[] }
+  | { contextNote: string }
+  | { importedWebBlocks: WebContextBlock[]; webBlocks?: WebContextBlock[] };
+const importSchema = z.array(webContextBlockSchema).min(1).max(maxWebContextSelection);
+const recentSchema = z.array(webContextBlockSchema).max(maxWebContextCandidates);
+
 export async function generateReply(
   provider: TextGenerationPort,
   request: ModelRequest,
   signal: AbortSignal,
   maxCharacters?: number,
-): Promise<Result<{ text: string } | { contextNote: string }>> {
+): Promise<Result<GeneratedReply>> {
   let text = '';
   let sequence = 0;
   try {
@@ -43,13 +58,24 @@ export async function generateReply(
           },
         };
       if (payload.type === 'response.completed') {
+        const recent = recentSchema.safeParse(payload.web_blocks);
+        const webBlocks =
+          request.purpose === 'conversation' && recent.success ? { webBlocks: recent.data } : {};
+        if (payload.imported_web_blocks !== undefined) {
+          const parsed = importSchema.safeParse(payload.imported_web_blocks);
+          if (request.purpose === 'conversation' && request.webContextImport && parsed.success)
+            return { ok: true, value: { importedWebBlocks: parsed.data, ...webBlocks } };
+          break;
+        }
         if (payload.context_note !== undefined) {
           const note = contextNoteInputSchema.safeParse({ text: payload.context_note });
           if (request.purpose === 'conversation' && request.offerContextTool && note.success)
             return { ok: true, value: { contextNote: note.data.text } };
           break;
         }
-        if (text.trim()) return { ok: true, value: { text: text.trim() } };
+        if (text.trim()) {
+          return { ok: true, value: { text: text.trim(), ...webBlocks } };
+        }
         break;
       }
       text += payload.text;

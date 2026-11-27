@@ -1,4 +1,11 @@
-import { Children, useState, type ComponentProps, type PropsWithChildren } from 'react';
+import {
+  Children,
+  useState,
+  type ComponentProps,
+  type ComponentRef,
+  type PropsWithChildren,
+  type Ref,
+} from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -30,7 +37,11 @@ export function AppText({
       {...props}
       accessibilityRole={role}
       aria-level={role === 'header' ? (kind === 'title' ? 1 : 2) : undefined}
-      style={[textStyles[kind], { color: muted ? colors.secondary : colors.text }, props.style]}
+      style={[
+        textStyles[kind],
+        { color: muted ? colors.secondary : colors.text, fontWeight: '400' },
+        props.style,
+      ]}
     >
       {children}
     </Text>
@@ -40,15 +51,24 @@ export function Screen({
   children,
   contentStyle,
   footer,
-}: PropsWithChildren<{ contentStyle?: StyleProp<ViewStyle>; footer?: React.ReactNode }>) {
+  scrollRef,
+  scrollViewProps,
+}: PropsWithChildren<{
+  contentStyle?: StyleProp<ViewStyle>;
+  footer?: React.ReactNode;
+  scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
+  scrollViewProps?: Omit<ComponentProps<typeof ScrollView>, 'children' | 'ref'>;
+}>) {
   const { colors } = useTheme();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }} edges={['left', 'right']}>
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={styles.screen}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
+        {...scrollViewProps}
       >
         <View style={[styles.column, contentStyle]}>{children}</View>
       </ScrollView>
@@ -272,14 +292,14 @@ export function ErrorState({
   );
 }
 const styles = StyleSheet.create({
-  screen: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 36, flexGrow: 1 },
-  column: { width: '100%', maxWidth: 720, alignSelf: 'center', gap: 24 },
+  screen: { paddingHorizontal: 24, paddingTop: 22, paddingBottom: 36, flexGrow: 1 },
+  column: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: 24, flexGrow: 1 },
   stack: { gap: 12 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
   card: { padding: 20, borderWidth: 1, borderRadius: 12, gap: 12 },
   button: {
     minHeight: 48,
-    borderRadius: 12,
+    borderRadius: 28,
     paddingHorizontal: 18,
     paddingVertical: 14,
     borderWidth: 1,
@@ -301,9 +321,9 @@ const styles = StyleSheet.create({
   notice: { gap: 4, padding: 14, borderRadius: 12 },
 });
 const textStyles = StyleSheet.create({
-  title: { fontFamily: fonts.serifRegular, fontSize: 30, lineHeight: 38, letterSpacing: -0.5 },
-  heading: { fontFamily: fonts.serif, fontSize: 25, lineHeight: 32, letterSpacing: -0.25 },
-  subheading: { fontFamily: fonts.serif, fontSize: 21, lineHeight: 27 },
+  title: { fontFamily: fonts.serifRegular, fontSize: 36, lineHeight: 41, letterSpacing: -0.7 },
+  heading: { fontFamily: fonts.serifRegular, fontSize: 25, lineHeight: 32, letterSpacing: -0.25 },
+  subheading: { fontFamily: fonts.serifRegular, fontSize: 21, lineHeight: 27 },
   quote: { fontFamily: fonts.italic, fontSize: 21, lineHeight: 30 },
   body: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22 },
   caption: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },

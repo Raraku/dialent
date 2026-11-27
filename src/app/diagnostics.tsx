@@ -1,54 +1,36 @@
 import { useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import type { ModelPurpose } from '@/domain/contracts';
 import { usePreview } from '@/preview/store';
 import { inferenceActivityLimit, type InferenceActivity } from '@/services/inference/activity';
 import { modelErrorMessage } from '@/services/inference/openai-compatible';
-import { AppText, Button, Card, Notice, Screen, Stack } from '@/ui/primitives';
-
+import { AppText, Button, Notice, Screen, Stack } from '@/ui/primitives';
+import { TextLink } from '@/ui/repartee';
+import { fonts, useTheme } from '@/ui/theme';
 const labels: Record<ModelPurpose, string> = {
   connection_test: 'Connection test',
-  draft: 'Draft or edit',
-  conversation: 'Practice reply',
+  draft: 'Draft update',
+  conversation: 'Conversation reply',
   recap: 'Recap',
   memory: 'Memory',
 };
-const outcomes: Record<InferenceActivity['outcome'], string> = {
-  completed: 'Reply received',
-  cancelled: 'Cancelled',
-  failed: 'Request failed',
-};
-const requestCount = (count: number) =>
-  `${count.toLocaleString()} ${count === 1 ? 'request' : 'requests'}`;
-
-function totalReported(
-  records: readonly InferenceActivity[],
-  field: 'input_tokens' | 'output_tokens',
-) {
-  let total = 0;
-  let known = 0;
-  for (const record of records) {
-    const count = record[field];
-    if (count === undefined) continue;
-    total += count;
-    known++;
-  }
-  return {
-    total: known ? total.toLocaleString() : 'Unavailable',
-    missing: records.length - known,
-  };
+function total(records: readonly InferenceActivity[], field: 'input_tokens' | 'output_tokens') {
+  const known = records.filter((item) => item[field] !== undefined);
+  return known.length ? known.reduce((sum, item) => sum + item[field]!, 0).toLocaleString() : '—';
 }
-
 export default function DiagnosticsScreen() {
-  const { inferenceActivity, clearInferenceActivity, localStorage } = usePreview();
+  const { inferenceActivity: records, clearInferenceActivity } = usePreview();
+  const { colors } = useTheme();
   const [visible, setVisible] = useState(10);
+  const [expanded, setExpanded] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const input = totalReported(inferenceActivity, 'input_tokens');
-  const output = totalReported(inferenceActivity, 'output_tokens');
-  function clear() {
+  const missing = records.filter(
+    (item) => item.input_tokens === undefined || item.output_tokens === undefined,
+  ).length;
+  const clear = () =>
     Alert.alert(
-      'Clear AI request history?',
-      'This clears the local usage and diagnostics shown here.',
+      'Clear request history?',
+      'This clears the local usage records shown here. Conversations and your connection stay.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -57,86 +39,128 @@ export default function DiagnosticsScreen() {
           onPress: () => {
             const result = clearInferenceActivity();
             setError(result.ok ? '' : result.error.message);
-            if (result.ok) setVisible(10);
+            if (result.ok) {
+              setVisible(10);
+              setExpanded(null);
+            }
           },
         },
       ],
     );
-  }
   return (
     <Screen>
-      <Stack>
-        <AppText kind="title">AI usage and diagnostics</AppText>
-        <AppText muted>
-          Repartee keeps metadata for the latest {inferenceActivityLimit} AI requests on this
-          device. The counts below come from the endpoint’s replies.
-        </AppText>
-      </Stack>
-      {localStorage && inferenceActivity.length > 0 ? (
+      <AppText kind="title">Usage</AppText>
+      {records.length ? (
         <>
-          <Card>
-            <AppText kind="heading">Reported usage</AppText>
-            <AppText>{requestCount(inferenceActivity.length)} recorded</AppText>
-            <AppText>Input tokens · {input.total}</AppText>
-            {input.missing > 0 && (
-              <AppText kind="caption" muted>
-                Input count missing for {requestCount(input.missing)}
-              </AppText>
-            )}
-            <AppText>Output tokens · {output.total}</AppText>
-            {output.missing > 0 && (
-              <AppText kind="caption" muted>
-                Output count missing for {requestCount(output.missing)}
-              </AppText>
-            )}
-            <AppText muted>
-              Cost is unknown here. Check your provider’s usage page for billed charges.
-            </AppText>
-            <Button label="Clear request history" variant="secondary" onPress={clear} />
-            {Boolean(error) && <AppText accessibilityRole="alert">{error}</AppText>}
-          </Card>
-          <Stack>
-            <AppText kind="heading">Recent requests</AppText>
-            {inferenceActivity.slice(0, visible).map((record, index) => (
-              <Card key={`${record.started_at}:${index}`}>
-                <AppText kind="subheading">{labels[record.purpose]}</AppText>
-                <AppText>
-                  {record.code === 'reply_token_limit'
-                    ? 'Output limit reached'
-                    : outcomes[record.outcome]}
-                  {record.http_status ? ` · HTTP ${record.http_status}` : ''}
-                </AppText>
-                {record.code && <AppText muted>{modelErrorMessage(record.code)}</AppText>}
-                <AppText kind="caption" muted>
-                  {new Date(record.started_at).toLocaleString()} ·{' '}
-                  {record.elapsed_ms.toLocaleString()} ms
+          <AppText muted>
+            Last {inferenceActivityLimit} requests, as reported by your endpoint.
+          </AppText>
+          <View
+            style={{
+              flexDirection: 'row',
+              gap: 12,
+              justifyContent: 'space-between',
+              paddingVertical: 10,
+            }}
+          >
+            {[
+              [records.length.toLocaleString(), 'requests'],
+              [total(records, 'input_tokens'), 'tokens in'],
+              [total(records, 'output_tokens'), 'tokens out'],
+            ].map(([value, label]) => (
+              <View key={label} style={{ flex: 1, gap: 6 }}>
+                <AppText style={{ fontFamily: fonts.serifRegular, fontSize: 32, lineHeight: 40 }}>
+                  {value}
                 </AppText>
                 <AppText kind="caption" muted>
-                  Requested output limit · {record.output_limit.toLocaleString()} tokens
+                  {label}
                 </AppText>
-                <AppText kind="caption" muted>
-                  {record.input_tokens?.toLocaleString() ?? 'Unknown'} input ·{' '}
-                  {record.output_tokens?.toLocaleString() ?? 'Unknown'} output
-                  {record.transport
-                    ? ` · ${record.transport === 'json' ? 'JSON' : 'Streaming'}`
-                    : ''}
-                </AppText>
-              </Card>
+              </View>
             ))}
-            {visible < inferenceActivity.length && (
-              <Button
-                label="Show more requests"
-                variant="secondary"
-                onPress={() => setVisible(visible + 10)}
-              />
-            )}
-          </Stack>
+          </View>
+          <AppText kind="caption" muted>
+            {missing
+              ? `${missing} ${missing === 1 ? 'request didn’t' : 'requests didn’t'} report counts. `
+              : ''}
+            Check your provider for cost.
+          </AppText>
+          <View>
+            <AppText kind="caption" muted style={{ marginBottom: 12 }}>
+              Recent
+            </AppText>
+            {records.slice(0, visible).map((record, index) => (
+              <Pressable
+                key={`${record.started_at}-${index}`}
+                accessibilityRole="button"
+                accessibilityLabel={`${labels[record.purpose]} request details`}
+                accessibilityState={{ expanded: expanded === index }}
+                onPress={() => setExpanded((value) => (value === index ? null : index))}
+                style={{
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderColor: colors.border,
+                  paddingVertical: 16,
+                  gap: 6,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <AppText style={{ flex: 1 }}>{labels[record.purpose]}</AppText>
+                  <AppText kind="caption" muted>
+                    {record.outcome === 'completed'
+                      ? 'OK'
+                      : record.outcome === 'cancelled'
+                        ? 'Cancelled'
+                        : 'Failed'}{' '}
+                    ·{' '}
+                    {record.elapsed_ms < 1000
+                      ? `${record.elapsed_ms} ms`
+                      : `${(record.elapsed_ms / 1000).toFixed(1)} s`}
+                  </AppText>
+                </View>
+                <AppText kind="caption" muted>
+                  {new Date(record.started_at).toLocaleTimeString(undefined, {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  })}{' '}
+                  ·{' '}
+                  {record.input_tokens === undefined && record.output_tokens === undefined
+                    ? 'counts not reported'
+                    : `${record.input_tokens?.toLocaleString() ?? '—'} in · ${record.output_tokens?.toLocaleString() ?? '—'} out`}
+                </AppText>
+                {expanded === index && (
+                  <Stack>
+                    <AppText kind="caption" muted>
+                      {new Date(record.started_at).toLocaleString()} ·{' '}
+                      {record.transport ?? 'transport unavailable'}
+                      {record.http_status ? ` · HTTP ${record.http_status}` : ''}
+                    </AppText>
+                    <AppText kind="caption" muted>
+                      Requested output limit · {record.output_limit} tokens
+                    </AppText>
+                    {record.code && <AppText>{modelErrorMessage(record.code)}</AppText>}
+                  </Stack>
+                )}
+              </Pressable>
+            ))}
+          </View>
+          {visible < records.length && (
+            <Button
+              label="Show more requests"
+              variant="secondary"
+              onPress={() => setVisible((value) => value + 10)}
+            />
+          )}
+          <TextLink label="Clear request history" danger onPress={clear} />
         </>
       ) : (
-        <Notice title="No requests recorded">
-          AI requests made in the iPhone app will appear here.
-        </Notice>
+        <View style={{ paddingVertical: 100, gap: 16 }}>
+          <AppText kind="heading">No requests yet.</AppText>
+          <AppText muted>
+            Token counts from your endpoint will appear here once you talk to an agent. Message
+            content is never logged.
+          </AppText>
+        </View>
       )}
+      {Boolean(error) && <Notice title="Could not clear usage">{error}</Notice>}
     </Screen>
   );
 }

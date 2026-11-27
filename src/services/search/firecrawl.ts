@@ -9,16 +9,27 @@ const timeoutMs = 8_000;
 
 const responseSchema = z.object({
   success: z.literal(true),
-  data: z.object({ web: z.array(z.unknown()) }),
+  data: z.union([z.object({ web: z.array(z.unknown()) }), z.array(z.unknown())]),
 });
 const resultSchema = z.object({
-  url: z.url({ protocol: /^https?$/ }).max(600),
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(600)
+    .nullish(),
+  markdown: z.string().nullish(),
+  metadata: z
+    .object({
+      sourceURL: z.string().optional(),
+      url: z.string().optional(),
+      title: z.string().optional(),
+    })
+    .nullish(),
   title: z.string().nullish(),
   description: z.string().nullish(),
 });
 
 export function createFirecrawlSearch(apiKey: string, transport: FetchTransport): WebSearch {
-  return async (query, signal) => {
+  return async (query, signal, includeSections = false) => {
     query = query.trim();
     if (!query || query.length > maxSearchQueryLength || /[\x00-\x1f\x7f]/u.test(query))
       return { error: 'The web search query was invalid.' };
@@ -41,7 +52,14 @@ export function createFirecrawlSearch(apiKey: string, transport: FetchTransport)
           Accept: 'application/json',
           'Cache-Control': 'no-store',
         },
-        body: JSON.stringify({ query, sources: ['web'], limit: maxResults }),
+        body: JSON.stringify({
+          query,
+          sources: ['web'],
+          limit: maxResults,
+          ...(includeSections
+            ? { scrapeOptions: { formats: ['markdown'], onlyMainContent: true } }
+            : {}),
+        }),
       });
       if (controller.signal.aborted) return { error: 'Web search was interrupted.' };
       if (response.redirected || (response.url && response.url !== searchUrl))
@@ -55,20 +73,28 @@ export function createFirecrawlSearch(apiKey: string, transport: FetchTransport)
 
       const parsed = responseSchema.safeParse(await readJson(response.body, controller.signal));
       if (!parsed.success) return { error: 'Firecrawl returned an unreadable search response.' };
-      const results = parsed.data.data.web.slice(0, maxResults).flatMap((item) => {
-        const result = resultSchema.safeParse(item);
-        if (!result.success) return [];
-        const { title, description } = result.data;
-        const url = new URL(result.data.url);
-        if (url.username || url.password || url.href.length > 600) return [];
-        return [
-          {
-            url: url.href,
-            title: title?.slice(0, 180) ?? '',
-            description: description?.slice(0, 420) ?? '',
-          },
-        ];
-      });
+      const data = parsed.data.data;
+      const results = (Array.isArray(data) ? data : data.web)
+        .slice(0, maxResults)
+        .flatMap((item) => {
+          const result = resultSchema.safeParse(item);
+          if (!result.success) return [];
+          const { title, description, markdown, metadata } = result.data;
+          const sourceUrl = z
+            .url({ protocol: /^https?$/ })
+            .safeParse(result.data.url ?? metadata?.sourceURL ?? metadata?.url);
+          if (!sourceUrl.success) return [];
+          const url = new URL(sourceUrl.data);
+          if (url.username || url.password || url.href.length > 600) return [];
+          return [
+            {
+              url: url.href,
+              title: (title ?? metadata?.title)?.slice(0, 180) ?? '',
+              description: description?.slice(0, 420) ?? '',
+              ...(includeSections && markdown ? { markdown: markdown.slice(0, 24_000) } : {}),
+            },
+          ];
+        });
       return { results };
     } catch {
       return { error: 'Firecrawl could not complete the search.' };

@@ -6,6 +6,7 @@ module.exports = defineConfig([
   {
     ignores: [
       'dist/**',
+      'design/**',
       '.expo/**',
       'coverage/**',
       'playwright-report/**',

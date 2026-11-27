@@ -14,6 +14,7 @@ import type {
   Session,
   SessionId,
   SpeechEvent,
+  WebContextBlock,
 } from '@/domain/contracts';
 
 // Contracts only in Phase 3. Durable implementations belong to Phase 5.
@@ -52,6 +53,8 @@ export type ModelRequest = {
   instructions: string;
   messages: readonly { role: 'user' | 'assistant'; content: string }[];
   offerContextTool?: true;
+  webContextImport?: 'search' | 'recent';
+  recentWebBlocks?: readonly WebContextBlock[];
 };
 export interface TextGenerationPort {
   stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<EventEnvelope<ModelEvent>>;
@@ -60,8 +63,10 @@ export const maxSearchQueryLength = 500;
 export type WebSearch = (
   query: string,
   signal: AbortSignal,
+  includeSections?: boolean,
 ) => Promise<
-  { results: readonly { url: string; title: string; description: string }[] } | { error: string }
+  | { results: readonly { url: string; title: string; description: string; markdown?: string }[] }
+  | { error: string }
 >;
 export interface SpeechPort {
   availability(): Promise<Result<{ local_recognition: boolean; locale: string }>>;

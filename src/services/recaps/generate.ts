@@ -10,7 +10,7 @@ import {
 import { generateText } from '@/services/inference/generate-text';
 import type { TextGenerationPort } from '@/services/ports';
 
-export const recapTokenLimit = 1024;
+export const recapTokenLimit = 4096;
 export const recapReplyLimit = 7000;
 const maxSourceCharacters = 8000;
 const maxSourceTurns = 20;
@@ -170,6 +170,7 @@ export function validateRecapReply(
     evidence_mode: session.save_transcript ? 'retained_turns' : 'validated_ephemeral',
     ...(session.save_transcript
       ? {
+          takeaway_sources: takeaways.map((item) => item.turns),
           source_turn_sequences: [
             ...new Set([
               ...covered.flatMap((item) => item.turns),

@@ -8,7 +8,7 @@ import {
 import type { TextGenerationPort } from '@/services/ports';
 import { generateText } from '@/services/inference/generate-text';
 
-export const draftTokenLimit = 2048;
+export const draftTokenLimit = 8192;
 export const draftReplyCharacters = 12_000;
 const maxNotes = 4_000;
 const maxRequestCharacters = 12_000;
@@ -73,6 +73,7 @@ export async function generateDraft(
       },
     };
   const userFields = {
+    ...(details.edits?.includes('name') ? { name: details.name?.trim() } : {}),
     ...(details.edits?.includes('knowledge_area') ? { knowledge_area: details.area.trim() } : {}),
     ...(details.edits?.includes('primary_objective')
       ? { primary_objective: details.objective?.trim() }

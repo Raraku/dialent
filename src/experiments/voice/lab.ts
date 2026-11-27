@@ -58,6 +58,7 @@ export function createVoiceLab(
   bridge: VoiceBridge,
   provider: TextGenerationPort = mockProvider,
   canStart = () => true,
+  sampleText = sampleReply,
 ) {
   let state = initial;
   let connected = false;
@@ -171,7 +172,6 @@ export function createVoiceLab(
         sequence = event.sequence;
         if (event.payload.type === 'text.delta') {
           reply += event.payload.text;
-          if (reply.length > 1000) throw new Error('The reply was too long for this voice test.');
         }
         if (event.payload.type === 'response.failed')
           throw new Error(event.payload.message ?? modelErrorMessage(event.payload.code));
@@ -357,7 +357,7 @@ export function createVoiceLab(
       if (!connected || state.phase !== 'idle') return;
       if (!acquire()) return;
       update({ caption: null });
-      await startPlayback(sampleReply);
+      await startPlayback(sampleText);
     },
     stop: () => stop(),
   };

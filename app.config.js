@@ -6,6 +6,10 @@ module.exports = ({ config }) => {
   const vectorIcons = dirname(require.resolve('@expo/vector-icons/package.json'));
   const sources = {
     Repartee: join(__dirname, 'LICENSE'),
+    'Native date and time picker': join(
+      dirname(require.resolve('@react-native-community/datetimepicker/package.json')),
+      'LICENSE.md',
+    ),
     Inter: join(__dirname, 'assets/editorial/Inter-OFL.txt'),
     Newsreader: join(__dirname, 'assets/editorial/Newsreader-OFL.txt'),
     Ionicons: join(__dirname, 'assets/licenses/Ionicons.txt'),

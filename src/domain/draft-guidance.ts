@@ -17,6 +17,7 @@ const originSchema = z.strictObject({
 });
 const reviewFields = ['knowledge_area', 'primary_objective', 'goal_selection'] as const;
 const editableFieldSchema = z.enum([
+  'name',
   'knowledge_area',
   'primary_objective',
   'default_intention',
@@ -62,11 +63,12 @@ export function draftQuestion(guidance?: DraftGuidance) {
 }
 
 export const draftDetailsSchema = z.strictObject({
+  name: z.string().max(120).optional(),
   area: z.string().max(500),
   intention: intentionSchema,
   approach: z.string().max(200),
   objective: z.string().max(2000).optional(),
-  edits: z.array(editableFieldSchema).max(4).optional(),
+  edits: z.array(editableFieldSchema).max(5).optional(),
   guidance: guidanceSchema.optional(),
   selectedGoal: guidanceSchema.shape.goal_options.element.optional(),
   questions: z.number().int().min(0).max(100).optional(),

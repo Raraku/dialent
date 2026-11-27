@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics>
+<script src="icon.js"></script>
+<style>
+@font-face{font-family:Inter;src:url(assets/Inter.ttf);font-weight:400}
+@font-face{font-family:Inter;src:url(assets/Inter-Medium.ttf);font-weight:500}
+@font-face{font-family:Inter;src:url(assets/Inter-Semibold.ttf);font-weight:600}
+@font-face{font-family:Newsreader;src:url(assets/Newsreader-Regular.ttf);font-weight:400}
+@font-face{font-family:Newsreader;src:url(assets/Newsreader.ttf);font-weight:500}
+@font-face{font-family:Newsreader;src:url(assets/Newsreader-Italic.ttf);font-style:italic}
+body{margin:0;background:#E6E3DC;font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:#255D4B}a:hover{color:#054535}
+ion-icon{display:block;flex:none;width:1em;height:1em}
+input,textarea{font-family:inherit;outline:none}
+*{-webkit-tap-highlight-color:transparent}
+</style>
+</helmet>
+<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 0">
+<div ref="{{ phoneRef }}" style="width:390px;height:844px;border-radius:52px;overflow:hidden;position:relative;background:var(--bg,#F7F6F2);box-shadow:0 0 0 10px #17191b,0 30px 60px rgba(0,0,0,.2);display:flex;flex-direction:column;color:var(--tx,#1F2933);margin:12px;transition:background .3s">
+<div style="height:54px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px 0 38px;font:600 16px Inter;position:relative;z-index:5"><span>9:41</span><span style="display:flex;gap:6px;font-size:16px"><ion-icon name="cellular"></ion-icon><ion-icon name="wifi"></ion-icon><ion-icon name="battery-full"></ion-icon></span></div>
+
+<sc-if value="{{ isWelcome }}" hint-placeholder-val="{{ false }}">
+<div style="flex:1;display:flex;flex-direction:column;padding:40px 28px 52px">
+<div style="display:flex;align-items:center;gap:10px"><img src="assets/mark.png" alt="" style="width:34px;height:34px;border-radius:8px"><span style="font:500 24px Newsreader,serif;color:var(--ac,#255D4B)">Repartee</span></div>
+<div style="margin-top:44px;font:400 40px/1.12 Newsreader,serif;letter-spacing:-.02em;text-wrap:pretty">Talk your way into knowing it.</div>
+<div style="margin-top:14px;font:400 17px/1.5 Inter;color:var(--t2,#52606D);text-wrap:pretty">Create a conversation partner for anything you want to understand, keep fresh, or prepare to say out loud.</div>
+<div style="margin-top:40px;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;gap:14px;align-items:flex-start"><ion-icon name="phone-portrait-outline" style="font-size:20px;color:var(--ac,#255D4B);margin-top:1px"></ion-icon><div style="font:400 15px/1.45 Inter">Agents, recaps and notes stay on this phone. No account.</div></div>
+<div style="display:flex;gap:14px;align-items:flex-start"><ion-icon name="mic-outline" style="font-size:20px;color:var(--ac,#255D4B);margin-top:1px"></ion-icon><div style="font:400 15px/1.45 Inter">Speech is transcribed on-device. Only text goes to the AI provider you connect.</div></div>
+<div style="display:flex;gap:14px;align-items:flex-start"><ion-icon name="document-lock-outline" style="font-size:20px;color:var(--ac,#255D4B);margin-top:1px"></ion-icon><div style="font:400 15px/1.45 Inter">Full transcripts are off unless you turn them on.</div></div>
+</div>
+<div style="flex:1"></div>
+<div onClick="{{ finishWelcome }}" style="height:56px;border-radius:28px;background:var(--ac,#255D4B);color:var(--on,#FFFFFF);display:flex;align-items:center;justify-content:center;font:600 16px Inter;cursor:pointer" style-active="opacity:.85">Continue</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isHome }}" hint-placeholder-val="{{ true }}">
+<div style="flex:1;overflow:auto;scrollbar-width:none;padding-bottom:120px">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0 24px">
+<div style="display:flex;align-items:center;gap:8px"><img src="assets/mark.png" alt="" style="width:26px;height:26px;border-radius:6px"><span style="font:500 20px Newsreader,serif;color:var(--ac,#255D4B)">Repartee</span></div>
+<div onClick="{{ openSettings }}" style="width:40px;height:40px;border-radius:20px;border:1px solid var(--ln2,#D8DFDB);background:var(--sf,#FFFFFF);display:flex;align-items:center;justify-content:center;font-size:19px;cursor:pointer" style-active="opacity:.7"><ion-icon name="person-outline"></ion-icon></div>
+</div>
+<div style="padding:28px 24px 0;display:flex;flex-direction:column;gap:4px">
+<div style="font:500 13px Inter;color:var(--t2,#52606D)">Tuesday, November 10</div>
+<div style="font:400 38px/1.15 Newsreader,serif;letter-spacing:-.02em">Good evening.</div>
+</div>
+<div style="margin:22px 20px 0;padding:22px;background:var(--sf,#FFFFFF);border:1px solid var(--ln,#E5E9E6);border-radius:22px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:center;gap:8px;font:500 13px Inter;color:var(--ac,#255D4B)"><span style="width:7px;height:7px;border-radius:4px;background:var(--ac,#255D4B)"></span>{{ hero.label }}</div>
+<div onClick="{{ hero.open }}" style="display:flex;flex-direction:column;gap:6px;cursor:pointer">
+<div style="font:400 30px/1.1 Newsreader,serif;letter-spacing:-.015em">{{ hero.name }}</div>
+<div style="font:400 16px/1.45 Inter;color:var(--t2,#52606D);text-wrap:pretty">{{ hero.next }}</div>
+</div>
+<div style="display:flex;align-items:center;gap:14px;margin-top:4px">
+<div onClick="{{ hero.start }}" style="height:52px;padding:0 24px 0 20px;border-radius:26px;background:var(--ac,#255D4B);color:var(--on,#FFFFFF);display:flex;align-items:center;gap:8px;font:600 16px Inter;cursor:pointer" style-active="transform:scale(.97)"><ion-icon name="mic" style="font-size:20px"></ion-icon>Start</div>
+<div style="font:500 14px Inter;color:var(--t2,#52606D)">{{ hero.meta }}</div>
+</div>
+</div>
+<div style="padding:30px 24px 6px;font:500 13px Inter;color:var(--t2,#52606D)">Your agents</div>
+<div style="padding:0 24px;display:flex;flex-direction:column;border-bottom:1px solid var(--ln,#E5E9E6);margin:0 24px;padding:0">
+<sc-for list="{{ rows }}" as="row" hint-placeholder-count="3">
+<div onClick="{{ row.open }}" style="display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid var(--ln,#E5E9E6);cursor:pointer" style-active="opacity:.6">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><div style="font:400 20px/1.2 Newsreader,serif">{{ row.name }}</div><div style="font:400 14px Inter;color:var(--t2,#52606D);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.sub }}</div></div>
+<div style="{{ row.metaStyle }}">{{ row.meta }}</div>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="position:absolute;left:0;right:0;bottom:36px;display:flex;justify-content:center;pointer-events:none">
+<div onClick="{{ startCreate }}" style="pointer-events:auto;height:52px;padding:0 24px 0 18px;border-radius:26px;background:var(--sf,#FFFFFF);border:1px solid var(--ln2,#D8DFDB);box-shadow:0 4px 16px rgba(31,41,51,.1);display:flex;align-items:center;gap:8px;font:600 15px Inter;cursor:pointer" style-active="transform:scale(.97)"><ion-icon name="add" style="font-size:22px"></ion-icon>New agent</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isDetail }}" hint-placeholder-val="{{ false }}">
+<div style="flex:1;overflow:auto;scrollbar-width:none;padding-bottom:40px">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0">
+<div onClick="{{ goHome }}" style="width:40px;height:40px;border-radius:20px;border:1px solid var(--ln2,#D8DFDB);background:var(--sf,#FFFFFF);display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer" style-active="opacity:.7"><ion-icon name="chevron-back"></ion-icon></div>
+<div onClick="{{ openMore }}" style="width:40px;height:40px;border-radius:20px;border:1px solid var(--ln2,#D8DFDB);background:var(--sf,#FFFFFF);display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer" style-active="opacity:.7"><ion-icon name="ellipsis-horizontal"></ion-icon></div>
+</div>
+<div style="padding:22px 24px 0;display:flex;flex-direction:column;gap:8px">
+<div style="font:500 13px Inter;color:var(--t2,#52606D)">{{ agent.area }}</div>
+<div style="font:400 36px/1.1 Newsreader,serif;letter-spacing:-.02em">{{ agent.name }}</div>
+<div style="font:400 16px/1.45 Inter;color:var(--t2,#52606D);text-wrap:pretty">{{ agent.purpose }}</div>
+</div>
+<div style="margin:22px 20px 0;padding:22px;background:var(--hero,#255D4B);border-radius:22px;display:flex;flex-direction:column;gap:16px;color:var(--htx,#FFFFFF)">
+<div style="font:500 13px Inter;color:var(--hlb,#B5EFD7)">{{ detailNextLabel }}</div>
+<div style="font:400 24px/1.25 Newsreader,serif;text-wrap:pretty">{{ agent.next }}</div>
+<div style="display:flex;align-items:center;gap:10px">
+<div onClick="{{ startFromDetail }}" style="height:48px;padding:0 22px 0 18px;border-radius:24px;background:var(--hbb,#FFFFFF);color:var(--hbt,#054535);display:flex;align-items:center;gap:8px;font:600 16px Inter;cursor:pointer" style-active="transform:scale(.97)"><ion-icon name="mic" style="font-size:20px"></ion-icon>Start</div>
+<div onClick="{{ openSheet }}" style="height:48px;padding:0 14px 0 16px;border-radius:24px;border:1px solid rgba(255,255,255,.35);display:flex;align-items:center;gap:6px;font:500 14px Inter;cursor:pointer" style-active="opacity:.7">{{ detailChip }}<ion-icon name="chevron-down" style="font-size:16px"></ion-icon></div>
+</div>
+</div>
+<sc-if value="{{ agent.quote }}" hint-placeholder-val="{{ true }}">
+<div style="margin:20px 24px 0;display:flex;flex-direction:column;gap:6px">
+<div style="font:500 13px Inter;color:var(--t2,#52606D)">From last time · {{ agent.last }}</div>
+<div style="font:italic 400 18px/1.4 Newsreader,serif;text-wrap:pretty">“{{ agent.quote }}”</div>
+</div>
+</sc-if>
+<div style="margin:22px 20px 0;background:var(--sf,#FFFFFF);border:1px solid var(--ln,#E5E9E6);border-radius:18px;display:flex;flex-direction:column;overflow:hidden">
+<sc-for list="{{ detailRows }}" as="r" hint-placeholder-count="4">
+<div onClick="{{ r.open }}" style="{{ r.style }}" style-active="background:var(--chip,#EDEBE5)"><ion-icon name="{{ r.icon }}" style="font-size:20px;color:var(--ac,#255D4B)"></ion-icon><span style="flex:1;font:500 15px Inter">{{ r.label }}</span><span style="font:400 14px Inter;color:var(--t2,#52606D)">{{ r.value }}</span><ion-icon name="chevron-forward" style="font-size:16px;color:var(--t2,#52606D)"></ion-icon></div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isGoal }}" hint-placeholder-val="{{ false }}">
+<div style="flex:1;display:flex;flex-direction:column;min-height:0">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0">
+<div onClick="{{ goHome }}" style="width:40px;height:40px;border-radius:20px;border:1px solid var(--ln2,#D8DFDB);background:var(--sf,#FFFFFF);display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer" style-active="opacity:.7"><ion-icon name="close"></ion-icon></div>
+<div style="font:500 13px Inter;color:var(--t2,#52606D)">New agent</div>
+<div style="width:40px"></div>
+</div>
+<div style="padding:40px 28px 0;font:400 34px/1.18 Newsreader,serif;letter-spacing:-.02em;text-wrap:pretty">What would you like to understand, keep fresh, or prepare to talk about?</div>
+<sc-if value="{{ goal.idle }}" hint-placeholder-val="{{ true }}">
+<div style="padding:34px 28px 0;display:flex;flex-direction:column;gap:10px">
+<div style="font:500 13px Inter;color:var(--t2,#52606D)">Or start from</div>
+<sc-for list="{{ starters }}" as="st" hint-placeholder-count="3">
+<div onClick="{{ st.pick }}" style="align-self:flex-start;padding:10px 14px;border-radius:18px;background:var(--sf,#FFFFFF);border:1px solid var(--ln,#E5E9E6);font:400 15px Inter;cursor:pointer" style-active="opacity:.6">{{ st.label }}</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ goal.listening }}" hint-placeholder-val="{{ false }}">
+<div style="padding:34px 28px 0;font:400 24px/1.35 Newsreader,serif;color:var(--ac,#255D4B);text-wrap:pretty">{{ goal.heard }}<span style="color:var(--dim,#AEB6BD)">{{ goal.heardTail }}</span></div>
+</sc-if>
+<sc-if value="{{ goal.editing }}" hint-placeholder-val="{{ false }}">
+<div style="margin:30px 20px 0;padding:16px 18px;background:var(--sf,#FFFFFF);border:1.5px solid var(--ac,#255D4B);border-radius:18px">
+<textarea value="{{ goal.text }}" onChange="{{ onGoalText }}" placeholder="I’d like to…" rows="4" style="width:100%;border:none;resize:none;background:transparent;font:400 17px/1.45 Inter;color:var(--tx,#1F2933);padding:0"></textarea>
+</div>
+<div style="padding:10px 28px 0;font:400 13px Inter;color:var(--t2,#52606D)">A rough sentence is plenty. You’ll refine it together.</div>
+</sc-if>
+<div style="flex:1"></div>
+<sc-if value="{{ goal.showMic }}" hint-placeholder-val="{{ true }}">
+<div style="display:flex;flex-direction:column;align-items:center;gap:14px;padding:0 0 56px">
+<div onClick="{{ goal.micAction }}" style="{{ goal.micStyle }}"><ion-icon name="{{ goal.micIcon }}"></ion-icon></div>
+<div style="font:600 15px Inter">{{ goal.micLabel }}</div>
+<div onClick="{{ typeInstead }}" style="font:500 14px Inter;color:var(--ac,#255D4B);display:flex;align-items:center;gap:6px;cursor:pointer;height:24px">{{ goal.altLabel }}</div>
+</div>
+</sc-if>
+<sc-if value="{{ goal.editing }}" hint-placeholder-val="{{ false }}">
+<div style="padding:0 20px 44px;display:flex;flex-direction:column;gap:6px">
+<div onClick="{{ continueGoal }}" style="{{ goal.continueStyle }}">Continue</div>
+<div onClick="{{ speakGoal }}" style="height:44px;display:flex;align-items:center;justify-content:center;gap:6px;font:600 15px Inter;color:var(--ac,#255D4B);cursor:pointer"><ion-icon name="mic-outline" style="font-size:18px"></ion-icon>Speak instead</div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isClarify }}" hint-placeholder-val="{{ false }}">
+<div style="flex:1;display:flex;flex-direction:column;min-height:0">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0">
+<div onClick="{{ goHome }}" style="width:40px;height:40px;border-radius:20px;border:1px solid var(--ln2,#D8DFDB);background:var(--sf,#FFFFFF);display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer" style-active="opacity:.7"><ion-icon name="close"></ion-icon></div>
+<div style="font:500 13px Inter;color:var(--t2,#52606D)">New agent</div>
+<div onClick="{{ saveDraft }}" style="font:600 14px Inter;color:var(--ac,#255D4B);width:40px;text-align:right;cursor:pointer">Save</div>
+</div>
+<div ref="{{ threadRef }}" style="flex:1;overflow:auto;scrollbar-width:none;padding:24px 24px 16px;display:flex;flex-direction:column;gap:18px">
+<sc-for list="{{ thread }}" as="m" hint-placeholder-count="2">
+<sc-if value="{{ m.you }}" hint-placeholder-val="{{ false }}"><div style="align-self:flex-end;max-width:290px;padding:12px 16px;border-radius:20px 20px 6px 20px;background:var(--chip,#EDEBE5);font:400 15px/1.45 Inter;text-wrap:pretty">{{ m.text }}</div></sc-if>
+<sc-if value="{{ m.past }}" hint-placeholder-val="{{ false }}"><div style="font:400 18px/1.3 Newsreader,serif;color:var(--t2,#52606D);text-wrap:pretty">{{ m.text }}</div></sc-if>
+<sc-if value="{{ m.ask }}" hint-placeholder-val="{{ false }}"><div style="font:400 28px/1.22 Newsreader,serif;letter-spacing:-.015em;text-wrap:pretty">{{ m.text }}</div></sc-if>
+<sc-if value="{{ m.thinking }}" hint-placeholder-val="{{ false }}"><div style="font:italic 400 20px Newsreader,serif;color:var(--t2,#52606D)">Updating your draft…</div></sc-if>
+</sc-for>
+<sc-if value="{{ clar.showChips }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-wrap:wrap;gap:8px">
+<sc-for list="{{ clar.chips }}" as="ch" hint-placeholder-count="3">
+<div onClick="{{ ch.pick }}" style="padding:10px 14px;border-radius:18px;background:var(--sf,#FFFFFF);border:1px solid var(--ln2,#D8DFDB);font:500 14px Inter;cursor:pointer" style-active="background:var(--chip,#EDEBE5)">{{ ch.label }}</div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+<div onClick="{{ toggleDraftCard }}" style="margin:0 20px 10px;padding:14px 16px;background:var(--sf,#FFFFFF);border:1px solid var(--ln,#E5E9E6);border-radius:18px;display:flex;flex-direction:column;gap:12px;cursor:pointer">
+<div style="display:flex;align-items:center;gap:12px">
+<div style="flex:1;display:flex;flex-direction:column;gap:2px">
+<div style="font:500 12px Inter;color:var(--t2,#52606D)">Your agent so far</div>
+<div style="font:400 18px Newsreader,serif">{{ draft.name }}</div>
+<div style="font:400 13px Inter;color:var(--t2,#52606D)">{{ draft.summary }}</div>
+</div>
+<ion-icon name="{{ clar.cardIcon }}" style="font-size:18px;color:var(--t2,#52606D)"></ion-icon>
+</div>
+<sc-if value="{{ clar.cardOpen }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--ln,#E5E9E6);padding-top:12px">
+<sc-for list="{{ draft.fields }}" as="f" hint-placeholder-count="3">
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font:500 12px Inter;color:var(--t2,#52606D)">{{ f.label }}</div><div style="{{ f.style }}">{{ f.value }}</div></div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+<sc-if value="{{ clar.canReview }}" hint-placeholder-val="{{ false }}">
+<div onClick="{{ goReview }}" style="margin:0 20px 10px;height:52px;border-radius:26px;background:var(--ac,#255D4B);color:var(--on,#FFFFFF);display:flex;align-items:center;justify-content:center;gap:8px;font:600 16px Inter;cursor:pointer" style-active="transform:scale(.98)">Review agent<ion-icon name="arrow-forward" style="font-size:18px"></ion-icon></div>
+</sc-if>
+<div style="margin:0 16px 40px;height:56px;border-radius:28px;background:var(--sf,#FFFFFF);border:1px solid var(--ln2,#D8DFDB);display:flex;align-items:center;padding:0 6px 0 20px;gap:8px">
+<input value="{{ clar.input }}" onChange="{{ onClarInput }}" onKeyDown="{{ onClarKey }}" placeholder="{{ clar.placeholder }}" style="flex:1;border:none;background:transparent;font:400 15px Inter;color:var(--tx,#1F2933);min-width:0">
+<div onClick="{{ clar.sendAction }}" style="width:44px;height:44px;border-radius:22px;background:var(--ac,#255D4B);color:var(--on,#FFFFFF);display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer" style-active="transform:scale(.94)"><ion-icon name="{{ clar.sendIcon }}"></ion-icon></div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isReview }}" hint-placeholder-val="{{ false }}">
+<div style="flex:1;display:flex;flex-direction:column;min-height:0">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0">
+<div onClick="{{ backToClarify }}" style="width:40px;height:40px;border-radius:20px;border:1px solid var(--ln2,#D8DFDB);background:var(--sf,#FFFFFF);display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer" style-active="opacity:.7"><ion-icon name="chevron-back"></ion-icon></div>
+<div style="font:500 13px Inter;color:var(--t2,#52606D)">Review</div>
+<div onClick="{{ saveDraft }}" style="font:600 14px Inter;color:var(--ac,#255D4B);width:40px;text-align:right;cursor:pointer">Save</div>
+</div>
+<div style="flex:1;overflow:auto;scrollbar-width:none">
+<div style="padding:26px 24px 0;display:flex;flex-direction:column;gap:6px">
+<div style="font:500 13px Inter;color:var(--t2,#52606D)">{{ draft.area }}</div>
+<sc-if value="{{ rev.editingName }}" hint-placeholder-val="{{ false }}">
+<input value="{{ draft.name }}" onChange="{{ onName }}" onBlur="{{ toggleNameEdit }}" style="font:400 34px/1.1 Newsreader,serif;letter-spacing:-.02em;border:none;border-bottom:1.5px solid var(--ac,#255D4B);background:transparent;color:var(--tx,#1F2933);padding:0 0 4px;width:100%">
+</sc-if>
+<sc-if value="{{ rev.showName }}" hint-placeholder-val="{{ true }}">
+<div onClick="{{ toggleNameEdit }}" style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;cursor:pointer"><div style="font:400 36px/1.1 Newsreader,serif;letter-spacing:-.02em">{{ draft.name }}</div><ion-icon name="pencil" style="font-size:17px;color:var(--t2,#52606D)"></ion-icon></div>
+</sc-if>
+</div>
+<div style="margin:20px 24px 0;display:flex;flex-direction:column">
+<div style="padding:16px 0;border-top:1px solid var(--ln,#E5E9E6);display:flex;flex-direction:column;gap:6px">
+<div style="font:500 13px Inter;color:var(--t2,#52606D)">Purpose</div>
+<div style="font:400 22px/1.3 Newsreader,serif;text-wrap:pretty">{{ draft.purpose }}</div>
+</div>
+<div style="padding:16px 0;border-top:1px solid var(--ln,#E5E9E6);display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;align-items:center;gap:8px;font:500 13px Inter;color:var(--t2,#52606D)">How you’ll talk<span style="padding:2px 7px;border-radius:6px;background:var(--chip,#EDEBE5);font:500 11px Inter">Suggested</span></div>
+<div style="font:400 16px/1.45 Inter;text-wrap:pretty">{{ draft.approach }}</div>
+</div>
+<div style="padding:16px 0;border-top:1px solid var(--ln,#E5E9E6);display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;align-items:center;gap:8px;font:500 13px Inter;color:var(--t2,#52606D)">First conversation<span style="padding:2px 7px;border-radius:6px;background:var(--chip,#EDEBE5);font:500 11px Inter">Suggested</span></div>
+<div style="font:400 16px/1.45 Inter;text-wrap:pretty">{{ draft.first }}</div>
+<div style="font:400 14px Inter;color:var(--t2,#52606D)">{{ draft.intention }} · 10 min</div>
+</div>
+<div onClick="{{ toggleDetails }}" style="height:52px;border-top:1px solid var(--ln,#E5E9E6);border-bottom:1px solid var(--ln,#E5E9E6);display:flex;align-items:center;justify-content:space-between;font:500 15px Inter;cursor:pointer">More details<span style="display:flex;align-items:center;gap:6px;font:400 14px Inter;color:var(--t2,#52606D)">Scope, notes<ion-icon name="{{ rev.detailsIcon }}" style="font-size:16px"></ion-icon></span></div>
+<sc-if value="{{ rev.details }}" hint-placeholder-val="{{ false }}">
+<div style="padding:14px 0 6px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-direction:column;gap:4px"><div style="font:500 13px Inter;color:var(--t2,#52606D)">Scope</div><div style="font:400 15px/1.45 Inter">{{ draft.scope }}</div></div>
+<div style="display:flex;flex-direction:column;gap:4px"><div style="font:500 13px Inter;color:var(--t2,#52606D)">Notes</div><div onClick="{{ addNotes }}" style="font:600 15px Inter;color:var(--ac,#255D4B);cursor:pointer">+ Paste your notes</div></div>
+</div>
+</sc-if>
+</div>
+</div>
+<div style="padding:12px 20px 40px;display:flex;flex-direction:column;gap:6px">
+<div onClick="{{ createAgent }}" style="height:56px;border-radius:28px;background:var(--ac,#255D4B);color:var(--on,#FFFFFF);display:flex;align-items:center;justify-content:center;font:600 16px Inter;cursor:pointer" style-active="transform:scale(.98)">{{ rev.createLabel }}</div>
+<div onClick="{{ backToClarify }}" style="height:44px;display:flex;align-items:center;justify-content:center;font:600 15px Inter;color:var(--ac,#255D4B);cursor:pointer">Refine by talking</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isLive }}" hint-placeholder-val="{{ false }}">
+<div style="flex:1;display:flex;flex-direction:column;min-height:0">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0">
+<div onClick="{{ askEnd }}" style="height:40px;width:64px;border-radius:20px;border:1px solid var(--ln2,#D8DFDB);background:var(--sf,#FFFFFF);display:flex;align-items:center;justify-content:center;font:600 14px Inter;color:var(--err,#9C2F2F);cursor:pointer" style-active="opacity:.7">End</div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:1px"><div style="font:600 15px Inter">{{ live.name }}</div><div style="font:500 12px Inter;color:var(--t2,#52606D);font-variant-numeric:tabular-nums">{{ live.clock }}</div></div>
+<div onClick="{{ openTranscript }}" style="width:64px;display:flex;justify-content:flex-end;cursor:pointer"><div style="width:40px;height:40px;border-radius:20px;border:1px solid var(--ln2,#D8DFDB);background:var(--sf,#FFFFFF);display:flex;align-items:center;justify-content:center;font-size:19px"><ion-icon name="reader-outline"></ion-icon></div></div>
+</div>
+<div style="{{ live.bodyStyle }}">
+<sc-if value="{{ live.hasPrev }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:6px">
+<div style="font:500 12px Inter;color:var(--t2,#52606D)">{{ live.prevLabel }}</div>
+<div style="{{ live.prevStyle }}">{{ live.prevText }}</div>
+</div>
+</sc-if>
+<div style="display:flex;flex-direction:column;gap:6px">
+<div style="{{ live.mainLabelStyle }}">{{ live.mainLabel }}</div>
+<div style="font:400 30px/1.3 Newsreader,serif;letter-spacing:-.01em;text-wrap:pretty"><span style="color:var(--tx,#1F2933)">{{ live.mainA }}</span><span style="color:var(--dim,#AEB6BD);transition:color .2s">{{ live.mainB }}</span></div>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:22px;padding:0 0 48px">
+<div style="{{ live.pillStyle }}">
+<sc-if value="{{ live.showBars }}" hint-placeholder-val="{{ false }}"><span style="display:flex;align-items:flex-end;gap:2px;height:12px"><sc-for list="{{ live.bars }}" as="b" hint-placeholder-count="3"><span style="{{ b }}"></span></sc-for></span></sc-if>
+<sc-if value="{{ live.showDot }}" hint-placeholder-val="{{ false }}"><span style="width:7px;height:7px;border-radius:4px;background:currentColor"></span></sc-if>
+{{ live.status }}
+</div>
+<div style="display:flex;align-items:flex-start;gap:36px">
+<div onClick="{{ toggleMute }}" style="display:flex;flex-direction:column;align-items:center;gap:8px;cursor:pointer;width:64px"><div style="{{ live.muteStyle }}"><ion-icon name="{{ live.muteIcon }}"></ion-icon></div><span style="font:500 12px Inter;color:var(--t2,#52606D)">{{ live.muteLabel }}</span></div>
+<div onClick="{{ live.centerAction }}" style="display:flex;flex-direction:column;align-items:center;gap:8px;cursor:pointer;width:100px"><div style="{{ live.centerStyle }}"><ion-icon name="{{ live.centerIcon }}"></ion-icon></div><span style="font:600 13px Inter;white-space:nowrap">{{ live.centerLabel }}</span></div>
+<div onClick="{{ togglePause }}" style="display:flex;flex-direction:column;align-items:center;gap:8px;cursor:pointer;width:64px"><div style="{{ live.pauseStyle }}"><ion-icon name="pause"></ion-icon></div><span style="font:500 12px Inter;color:var(--t2,#52606D)">Pause</span></div>
+</div>
+</div>
+</div>
+</sc-if>
+
+<div onClick="{{ closeOverlays }}" style="{{ ov.scrim }}"></div>
+
+<div style="{{ ov.sheet }}">
+<div style="align-self:center;width:38px;height:5px;border-radius:3px;background:var(--ln2,#D8DFDB)"></div>
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="font:500 13px Inter;color:var(--t2,#52606D)">Today’s focus</div>
+<sc-if value="{{ sheet.editing }}" hint-placeholder-val="{{ false }}">
+<textarea value="{{ sheet.focus }}" onChange="{{ onSheetFocus }}" rows="2" style="font:400 22px/1.3 Newsreader,serif;border:none;border-bottom:1.5px solid var(--ac,#255D4B);resize:none;background:transparent;color:var(--tx,#1F2933);padding:0 0 4px"></textarea>
+</sc-if>
+<sc-if value="{{ sheet.notEditing }}" hint-placeholder-val="{{ true }}">
+<div onClick="{{ editFocus }}" style="display:flex;gap:12px;align-items:flex-start;cursor:pointer"><div style="flex:1;font:400 22px/1.3 Newsreader,serif;text-wrap:pretty">{{ sheet.focus }}</div><ion-icon name="pencil" style="font-size:17px;color:var(--t2,#52606D);margin-top:6px"></ion-icon></div>
+</sc-if>
+</div>
+<div style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;padding:4px;border-radius:26px;background:var(--tr,#EFEDE7)">
+<sc-for list="{{ sheet.segs }}" as="sg" hint-placeholder-count="3"><div onClick="{{ sg.pick }}" style="{{ sg.style }}">{{ sg.label }}</div></sc-for>
+</div>
+<div style="font:400 14px/1.4 Inter;color:var(--t2,#52606D);padding:0 4px">{{ sheet.desc }}</div>
+<sc-if value="{{ sheet.prepare }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">
+<div style="font:500 13px Inter;color:var(--t2,#52606D)">The situation</div>
+<input value="{{ sheet.scenario }}" onChange="{{ onScenario }}" placeholder="Describe it in one sentence" style="height:46px;border-radius:12px;border:1px solid var(--ln2,#D8DFDB);background:var(--bg,#F7F6F2);padding:0 14px;font:400 15px Inter;color:var(--tx,#1F2933)">
+</div>
+</sc-if>
+</div>
+<div style="display:flex;align-items:center;justify-content:space-between">
+<div style="font:500 15px Inter">Length</div>
+<div style="display:flex;gap:6px"><sc-for list="{{ sheet.lens }}" as="ln" hint-placeholder-count="3"><div onClick="{{ ln.pick }}" style="{{ ln.style }}">{{ ln.label }}</div></sc-for></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px">
+<div onClick="{{ startFromSheet }}" style="height:56px;border-radius:28px;background:var(--ac,#255D4B);color:var(--on,#FFFFFF);display:flex;align-items:center;justify-content:center;gap:8px;font:600 16px Inter;cursor:pointer" style-active="transform:scale(.98)"><ion-icon name="mic" style="font-size:20px"></ion-icon>Start conversation</div>
+<div style="display:flex;align-items:center;justify-content:center;gap:6px;font:400 13px Inter;color:var(--t2,#52606D)"><ion-icon name="lock-closed-outline" style="font-size:14px"></ion-icon>gpt-4.1-mini · Transcript off ·<span onClick="{{ openSettings }}" style="color:var(--ac,#255D4B);font-weight:600;cursor:pointer">Change</span></div>
+</div>
+</div>
+
+<div style="{{ ov.transcript }}">
+<div style="align-self:center;width:38px;height:5px;border-radius:3px;background:var(--ln2,#D8DFDB)"></div>
+<div style="display:flex;align-items:center;justify-content:space-between"><div style="font:400 24px Newsreader,serif">Transcript</div><div onClick="{{ closeOverlays }}" style="font:600 15px Inter;color:var(--ac,#255D4B);cursor:pointer">Done</div></div>
+<div style="font:400 13px Inter;color:var(--t2,#52606D)">Visible during this conversation only. Not saved.</div>
+<div style="flex:1;overflow:auto;scrollbar-width:none;display:flex;flex-direction:column;gap:16px;padding-bottom:12px">
+<sc-for list="{{ transcript }}" as="t" hint-placeholder-count="2">
+<div style="display:flex;flex-direction:column;gap:4px"><div style="font:500 12px Inter;color:var(--t2,#52606D)">{{ t.who }}</div><div style="{{ t.style }}">{{ t.text }}</div></div>
+</sc-for>
+<sc-if value="{{ transcriptEmpty }}" hint-placeholder-val="{{ false }}"><div style="font:400 15px Inter;color:var(--t2,#52606D)">Nothing said yet.</div></sc-if>
+</div>
+</div>
+
+<div style="{{ ov.confirm }}">
+<div style="font:400 26px/1.2 Newsreader,serif">End this conversation?</div>
+<div style="font:400 15px/1.45 Inter;color:var(--t2,#52606D)">{{ endCopy }}</div>
+<div style="display:flex;flex-direction:column;gap:8px;margin-top:6px">
+<div onClick="{{ endLive }}" style="height:54px;border-radius:27px;background:var(--ac,#255D4B);color:var(--on,#FFFFFF);display:flex;align-items:center;justify-content:center;font:600 16px Inter;cursor:pointer" style-active="transform:scale(.98)">End and save recap</div>
+<div onClick="{{ closeOverlays }}" style="height:46px;display:flex;align-items:center;justify-content:center;font:600 15px Inter;color:var(--ac,#255D4B);cursor:pointer">Keep talking</div>
+</div>
+</div>
+
+<div style="{{ ov.toast }}">{{ toastText }}</div>
+
+<div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:var(--tx,#1F2933);z-index:40"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;theme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Warm paper&quot;,&quot;Pale blue&quot;,&quot;Dark&quot;],&quot;default&quot;:&quot;Warm paper&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;startAt&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Onboarding&quot;,&quot;Home&quot;],&quot;default&quot;:&quot;Onboarding&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;speechSpeed&quot;:{&quot;editor&quot;:&quot;range&quot;,&quot;min&quot;:0.5,&quot;max&quot;:2,&quot;step&quot;:0.25,&quot;default&quot;:1,&quot;unit&quot;:&quot;×&quot;,&quot;tsType&quot;:&quot;number&quot;}}">
+const THEMES = {
+  'Warm paper': {bg:'#F7F6F2',sf:'#FFFFFF',tx:'#1F2933',t2:'#52606D',ac:'#255D4B',on:'#FFFFFF',ln:'#E5E9E6',ln2:'#D8DFDB',chip:'#EDEBE5',tr:'#EFEDE7',err:'#9C2F2F',dim:'#AEB6BD',hero:'#255D4B',htx:'#FFFFFF',hlb:'#B5EFD7',hbb:'#FFFFFF',hbt:'#054535',ring:'rgba(37,93,75,.14)',scrim:'rgba(18,25,23,.38)',toast:'#1F2933',toastTx:'#FFFFFF'},
+  'Pale blue': {bg:'#F4F7FD',sf:'#FFFFFF',tx:'#121D26',t2:'#52606D',ac:'#054535',on:'#FFFFFF',ln:'#DEE7F1',ln2:'#D4E0EC',chip:'#E3EEFD',tr:'#E3EEFD',err:'#9C2F2F',dim:'#A9B4C0',hero:'#054535',htx:'#FFFFFF',hlb:'#B5EFD7',hbb:'#FFFFFF',hbt:'#054535',ring:'rgba(5,69,53,.14)',scrim:'rgba(18,29,38,.38)',toast:'#121D26',toastTx:'#FFFFFF'},
+  'Dark': {bg:'#121917',sf:'#1C2722',tx:'#F2F5F3',t2:'#B5C2BA',ac:'#99D1BA',on:'#14241D',ln:'#2C3A34',ln2:'#3A4A43',chip:'#26332D',tr:'#26332D',err:'#F2A8A5',dim:'#5E6E66',hero:'#1F3A30',htx:'#F2F5F3',hlb:'#99D1BA',hbb:'#99D1BA',hbt:'#14241D',ring:'rgba(153,209,186,.16)',scrim:'rgba(0,0,0,.55)',toast:'#F2F5F3',toastTx:'#14241D'}
+};
+const AGENTS = [
+  {id:'idx',area:'Relational databases',name:'Index tradeoffs',purpose:'Explain database index tradeoffs to my backend team.',next:'Refresh B-tree leaf node splits and write locks.',intention:'Refresh',len:10,due:true,last:'Nov 3',quote:'An infrequent report can benefit from an index even when write overhead makes it expensive to keep.',convos:6,memory:4,revisit:'Every 7 days',scenario:''},
+  {id:'kube',area:'Systems architecture',name:'Kubernetes Architecture',purpose:'Keep cluster setup and troubleshooting fresh.',next:'Troubleshoot a split-brain etcd failure, step by step.',intention:'Refresh',len:10,due:false,last:'4d ago',quote:'Quorum loss is a symptom; start by asking which members can still see each other.',convos:3,memory:2,revisit:'Every 14 days',scenario:''},
+  {id:'mon',area:'Economics',name:'Monetary Policy',purpose:'Prepare to compare central bank policy with algorithmic stablecoins.',next:'Defend rate-setting against an algorithmic peg.',intention:'Prepare',len:15,due:false,last:'Nov 2',quote:null,convos:2,memory:1,revisit:'Off',scenario:'A panel discussion at a fintech meetup.'}
+];
+const SCRIPTS = {
+  idx:[
+    {p:'Last time, we talked about a weekly report that leans on an index. Let’s pick up there: what happens to that index when a new row is inserted?',u:'It has to find the right leaf page and add the key, and if the page is full, it splits.'},
+    {p:'Right. And while that split is happening, what does it mean for other writes hitting the same page?',u:'They wait on a lock, so heavy inserts can pile up behind it.'},
+    {p:'That’s the write penalty in a nutshell. How would you explain it to your team in one sentence?',u:'Every index makes some reads cheaper by making every write do a little more work.'}
+  ],
+  kube:[
+    {p:'Picture a three-node etcd cluster where one node loses its network. What happens to writes?',u:'The other two still have quorum, so writes keep going. The isolated one can’t accept them.'},
+    {p:'Exactly. Now the split leaves the leader alone on one side. What happens next?',u:'The leader steps down because it can’t reach a majority, and the other two elect a new one.'}
+  ],
+  mon:[
+    {p:'I’ll play a skeptical panelist. Why should anyone trust an algorithm over a central bank to keep a currency stable?',u:'Because the rules are public and can’t be changed on a whim before an election.'},
+    {p:'But algorithmic pegs have collapsed within days. What stops a run on your stablecoin?',u:'Fair point. Without real reserves, nothing does. I’d argue for collateral, not pure algorithms.'}
+  ]
+};
+const WRAP = 'That feels like a good place to pause. End whenever you’re ready and I’ll save a recap.';
+const STARTERS = [
+  {label:'Understand inflation for everyday conversations',name:'Inflation',area:'Economics',base:'Understand inflation well enough to discuss it',topic:'inflation'},
+  {label:'Keep database fundamentals fresh',name:'Database fundamentals',area:'Databases',base:'Keep database fundamentals fresh enough to discuss them',topic:'database fundamentals'},
+  {label:'Prepare to debate remote work',name:'Remote work debate',area:'Workplace',base:'Make the case for remote work',topic:'remote work'}
+];
+const SPOKEN = {goal:'I’d like to understand how new vaccines get approved, so I can follow the news.',name:'Vaccine approval',area:'Public health',base:'Understand how new vaccines get approved',topic:'vaccine approval'};
+const WAF = {goal:'I’m curious how trade across the Sahel built the Mali and Songhai empires.',name:'West African empires',area:'History',base:'Understand how Sahelian trade built Mali and Songhai',topic:'Sahelian trade'};
+const QS = [
+  {q:'Where will these conversations come up?',opts:['Everyday conversations','At work','An interview or debate'],spoken:'Mostly at work, with my team.'},
+  {q:'How familiar are you with it already?',opts:['New to me','I know the basics','I know it well'],spoken:'I know the basics.'}
+];
+const DESC = {Build:'Explore the ideas together, with explanations when useful.',Refresh:'Bring familiar ideas back to mind and revisit earlier discussion.',Prepare:'Practise the situation with relevant questions and follow-ups.'};
+const newCreate = () => ({goal:'',mode:'idle',rec:0,src:null,answers:[],thinking:false,count:0,input:'',mic:0,cardOpen:false,nameEdit:false,name:null,details:false,creating:false,fromDraft:false});
+const fmt = s => `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+const trunc = (t,n) => { const w=t.split(' '); return w.length>n ? '…'+w.slice(-n).join(' ') : t; };
+
+class Component extends DCLogic {
+  phoneRef = React.createRef();
+  threadRef = React.createRef();
+  n = 0;
+  state = {
+    screen: (this.props.startAt ?? 'Onboarding') === 'Onboarding' ? 'welcome' : 'home',
+    agents: AGENTS, draftRow: {name:WAF.name, saved:'saved 2h ago', create:{...newCreate(), goal:WAF.goal, src:WAF, fromDraft:true}},
+    agentId:'idx', sheet:false, sheetFocus:'', sheetEdit:false, sheetInt:'Refresh', sheetLen:10, sheetScenario:'',
+    toast:null, toastUntil:0, confirm:false, transcript:false, create:newCreate(), live:null
+  };
+  componentDidMount(){ this.iv=setInterval(this.tick,100); this.onResize=()=>this.applyFrame(); window.addEventListener('resize',this.onResize); this.applyFrame(); }
+  componentWillUnmount(){ clearInterval(this.iv); window.removeEventListener('resize',this.onResize); }
+  componentDidUpdate(pp, ps){
+    this.applyFrame();
+    if (pp.startAt !== this.props.startAt) this.setState({screen:this.props.startAt==='Home'?'home':'welcome', live:null});
+    const t=this.threadRef.current; if (t && ps.create!==this.state.create) t.scrollTop=t.scrollHeight;
+  }
+  applyFrame(){
+    const el=this.phoneRef.current; if(!el) return;
+    const th=THEMES[this.props.theme] || THEMES['Warm paper'];
+    for (const k in th) el.style.setProperty('--'+k, th[k]);
+    el.style.zoom = Math.min(1,(window.innerHeight-40)/864,(window.innerWidth-24)/410);
+  }
+  toastMsg = m => this.setState({toast:m, toastUntil:Date.now()+2400});
+  agent(){ return this.state.agents.find(a=>a.id===this.state.agentId) || this.state.agents[0]; }
+
+  // ---- live conversation engine
+  speak(l, text){ return {...l, phase:'speaking', words:text.split(' '), idx:0}; }
+  startLive(id, o={}){
+    const a=this.state.agents.find(x=>x.id===id);
+    const script = SCRIPTS[id] || [
+      {p:`Let’s begin. ${a.next} To start, what do you already know about ${a.topic||a.name.toLowerCase()}?`,u:'Mostly what I’ve seen in headlines. I couldn’t really explain it.'},
+      {p:'That’s a fine place to start. I’ll give you one concrete example, then you try it in your own words. Ready?',u:'Yes, go ahead.'}
+    ];
+    this.setState({screen:'live', sheet:false, confirm:false, transcript:false, agentId:id,
+      live:{id, name:a.name, intention:o.intention||a.intention, len:o.len||a.len, script, si:0, turns:[], phase:'connecting', count:10, words:[], idx:0, uwords:[], uidx:0, wait:0, elapsed:0, muted:false, resumeTo:null, bars:[6,12,8], ring:false}});
+  }
+  tick = () => {
+    const n=++this.n, s=this.state; let up=null;
+    if (s.toast && Date.now()>s.toastUntil) up={toast:null};
+    if (s.screen==='live' && s.live && !s.confirm && !s.transcript){
+      let l={...s.live}; const sp=Math.max(1,Math.round(2.4/(this.props.speechSpeed??1)));
+      if (l.phase!=='paused' && n%10===0) l.elapsed++;
+      if (l.phase==='connecting'){ if(--l.count<=0) l=this.speak(l, l.script[0].p); }
+      else if (l.phase==='speaking'){
+        if (n%sp===0) l.idx++;
+        if (n%2===0) l.bars=[4+Math.random()*8,4+Math.random()*8,4+Math.random()*8];
+        if (l.idx>=l.words.length){
+          l.turns=[...l.turns,{who:'Partner',text:l.words.join(' ')}];
+          const u=l.script[l.si]?.u||''; l.phase='listening'; l.uwords=u?u.split(' '):[]; l.uidx=0; l.wait=8;
+        }
+      } else if (l.phase==='listening'){
+        if (l.wait>0) l.wait--; else if(!l.muted && n%Math.max(1,sp+1)===0 && l.uidx<l.uwords.length) l.uidx++;
+        if (n%9===0) l.ring=!l.ring;
+      } else if (l.phase==='thinking'){
+        if (--l.count<=0){ const nx=l.script[l.si]; l=this.speak(l, nx?nx.p:WRAP); }
+      }
+      up={...up, live:l};
+    }
+    const c=s.create;
+    if (s.screen==='create-goal' && c.mode==='listening' && n%3===0){
+      const total=SPOKEN.goal.split(' ').length, rec=c.rec+1;
+      up={...up, create: rec>=total+2 ? {...c, rec, mode:'typing', goal:SPOKEN.goal, src:SPOKEN} : {...c, rec}};
+    }
+    if (s.screen==='create-clarify' && c.thinking){ up={...up, create:{...c, count:c.count-1, thinking:c.count-1>0}}; }
+    if (s.screen==='create-clarify' && c.mic>0){
+      const m=c.mic-1; const q=QS[c.answers.length];
+      if (m===0 && q) { this.answer(q.spoken); } else up={...up, create:{...(up?.create||c), mic:m}};
+    }
+    if (up) this.setState(up);
+  };
+  done = () => { const l=this.state.live; if(l.phase!=='listening'||l.uidx===0) return;
+    this.setState({live:{...l, turns:[...l.turns,{who:'You',text:l.uwords.slice(0,l.uidx).join(' ')}], si:l.si+1, phase:'thinking', count:12}}); };
+  interrupt = () => { const l=this.state.live; if(l.phase!=='speaking') return;
+    const u=l.script[l.si]?.u||'';
+    this.setState({live:{...l, turns:[...l.turns,{who:'Partner',text:l.words.slice(0,Math.max(1,l.idx)).join(' ')+'…',interrupted:true}], phase:'listening', uwords:u?u.split(' '):[], uidx:0, wait:4}}); };
+  togglePause = () => { const l=this.state.live; if(!l) return;
+    if (l.phase==='paused') this.setState({live:{...l, phase:l.resumeTo, resumeTo:null}});
+    else if (l.phase!=='connecting') this.setState({live:{...l, phase:'paused', resumeTo:l.phase}}); };
+  toggleMute = () => { const l=this.state.live; this.setState({live:{...l, muted:!l.muted}}); };
+  endLive = () => {
+    const l=this.state.live; const spoke=l.turns.some(t=>t.who==='You');
+    const agents=this.state.agents.map(a=>a.id!==l.id?a:{...a, due:spoke?false:a.due, last:spoke?'Today':a.last, convos:a.convos+(spoke?1:0)});
+    this.setState({agents, live:null, confirm:false, transcript:false, screen:'detail', agentId:l.id});
+    this.toastMsg(spoke?'Saved. Your recap will be ready in a moment.':'Ended. Nothing was said, so there’s no recap.');
+  };
+
+  // ---- creation
+  derive(c){
+    const src=c.src || (()=>{ const g=c.goal.trim().replace(/[.?!]+$/,''); const core=g.replace(/^(i(’|')?d like to|i would like to|i want to|i need to|help me)\s+/i,'');
+      const w=core.split(' ').filter(x=>!/^(understand|learn|about|the|a|an|to|keep|prepare|how|for)$/i.test(x)).slice(0,3).join(' ');
+      return {name:(w.charAt(0).toUpperCase()+w.slice(1))||'New agent', area:'General', base:g, topic:w.toLowerCase()||'this'}; })();
+    const [aud,fam]=c.answers;
+    const phrase = {'Everyday conversations':' in everyday conversations','At work':' at work','An interview or debate':' in an interview or debate','Mostly at work, with my team.':' at work, with my team'}[aud] ?? (aud?` (${aud.replace(/[.]$/,'')})`:'' );
+    const prep = aud==='An interview or debate' || /debate|prepare/i.test(src.base);
+    const intention = prep ? 'Prepare' : fam==='I know it well' ? 'Refresh' : 'Build';
+    const approach = prep ? 'Rehearse realistic questions and follow-ups, stepping out to explain when you’re unsure.'
+      : fam==='New to me' ? 'Start from the basics with everyday examples, checking understanding as we go.'
+      : fam==='I know it well' ? 'Recall first, then explore new angles and harder questions.'
+      : 'Build on what you know with concrete examples and follow-up questions.';
+    const first = intention==='Prepare' ? `Rehearse the opening questions you’re most likely to face on ${src.topic}.`
+      : intention==='Refresh' ? `Recall the core ideas of ${src.topic}, then try a new angle.` : `Walk through one concrete example of ${src.topic}.`;
+    return {src, name:c.name ?? src.name, area:src.area, purpose: aud ? `${src.base}${phrase}.` : null, approach: fam||prep ? approach : null, first: fam||prep ? first : null, intention,
+      scope:`Related ideas within ${src.area.toLowerCase()}. Unrelated goals become a separate agent.`};
+  }
+  answer = (text) => { const c=this.state.create; if(!text||!text.trim()||c.thinking||c.answers.length>=2) return;
+    this.setState({create:{...c, answers:[...c.answers, text.trim()], input:'', mic:0, thinking:true, count:9}}); };
+  continueGoal = () => { const c=this.state.create; if(!c.goal.trim()) return;
+    this.setState({screen:'create-clarify', create:{...c, thinking:true, count:9}}); };
+  createAgent = () => { const c=this.state.create; if(c.creating) return;
+    this.setState({create:{...c, creating:true}});
+    setTimeout(()=>{ const d=this.derive(this.state.create); const id='a'+Date.now();
+      const a={id, area:d.area, name:d.name, purpose:d.purpose||d.src.base+'.', next:d.first||`Explore ${d.src.topic}.`, topic:d.src.topic, intention:d.intention, len:10, due:false, last:null, quote:null, convos:0, memory:0, revisit:'Off', scenario:'', isNew:true};
+      this.setState(s=>({agents:[...s.agents, a], agentId:id, screen:'detail', create:newCreate(), draftRow: c.fromDraft?null:s.draftRow}));
+      this.toastMsg('Agent created');
+    }, 700); };
+
+  renderVals(){
+    const s=this.state, scr=s.screen, A=this.agent(), c=s.create, l=s.live;
+    const go = (screen, x={}) => () => this.setState({screen, sheet:false, ...x});
+    // home
+    const hero = s.agents.find(a=>a.due) || s.agents[0];
+    const rows = s.agents.filter(a=>a!==hero).map(a=>({name:a.name, sub:a.purpose, meta:a.isNew&&!a.last?'New':(a.last||''),
+      metaStyle:{font:'500 13px Inter',color:'var(--t2,#52606D)'}, open:go('detail',{agentId:a.id})}));
+    if (s.draftRow) rows.push({name:s.draftRow.name, sub:`Unfinished draft · ${s.draftRow.saved}`, meta:'Resume', metaStyle:{font:'600 14px Inter',color:'var(--ac,#255D4B)'},
+      open:()=>this.setState({screen:'create-clarify', create:{...s.draftRow.create}})});
+    // detail
+    const detailRows = [
+      {icon:'chatbubbles-outline',label:'Conversations',value:A.convos?String(A.convos):'None yet'},
+      {icon:'bookmark-outline',label:'What it remembers',value:A.memory?`${A.memory} notes`:'Nothing yet'},
+      {icon:'calendar-clear-outline',label:'Revisit',value:A.revisit},
+      {icon:'document-text-outline',label:'Brief & notes',value:''}
+    ].map((r,i)=>({...r, style:{display:'flex',alignItems:'center',gap:'14px',padding:'0 16px',height:'54px',borderTop:i?'1px solid var(--ln,#E5E9E6)':'none',cursor:'pointer'}, open:()=>this.toastMsg(`${r.label} isn’t part of this prototype yet`)}));
+    // goal
+    const gw=SPOKEN.goal.split(' ');
+    const btn={width:'84px',height:'84px',borderRadius:'42px',background:'var(--ac,#255D4B)',color:'var(--on,#FFFFFF)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'34px',cursor:'pointer',transition:'box-shadow .8s'};
+    const listening=c.mode==='listening';
+    const goal = {idle:c.mode==='idle', listening, editing:c.mode==='typing', showMic:c.mode!=='typing',
+      heard: listening && c.rec>1 ? gw.slice(0,c.rec-1).join(' ')+' ' : '', heardTail: listening ? (c.rec>0?(gw[c.rec-1]||''):'Listening…') : '',
+      micIcon: listening?'stop':'mic', micLabel: listening?'Listening · tap when done':'Tap to speak', altLabel: listening?'':'Type instead',
+      micStyle:{...btn, boxShadow:`0 0 0 ${listening&&this.n%16<8?16:10}px var(--ring,rgba(37,93,75,.14))`},
+      micAction: listening ? ()=>this.setState({create:{...c, mode:'typing', goal:gw.slice(0,Math.max(c.rec,1)).join(' '), src:c.rec>=gw.length?SPOKEN:null}}) : ()=>this.setState({create:{...c, mode:'listening', rec:0}}),
+      text:c.goal,
+      continueStyle:{height:'56px',borderRadius:'28px',background:'var(--ac,#255D4B)',color:'var(--on,#FFFFFF)',display:'flex',alignItems:'center',justifyContent:'center',font:'600 16px Inter',cursor:c.goal.trim()?'pointer':'default',opacity:c.goal.trim()?1:.4}};
+    const starters = STARTERS.map(st=>({label:st.label, pick:()=>this.setState({screen:'create-clarify', create:{...newCreate(), goal:st.label, src:st, thinking:true, count:9}})}));
+    // clarify
+    const d=this.derive(c);
+    const thread=[{you:true,text:c.goal}];
+    c.answers.forEach((a,i)=>{ thread.push({past:true,text:QS[i].q}); thread.push({you:true,text:a}); });
+    if (c.thinking) thread.push({thinking:true});
+    else if (c.answers.length<2) thread.push({ask:true,text:QS[c.answers.length].q});
+    else thread.push({ask:true,text:'That’s enough to draft your agent. Review it, or keep refining.'});
+    const q=QS[c.answers.length];
+    const clar = {showChips:!c.thinking && !!q && !c.mic, chips:(q?q.opts:[]).map(o=>({label:o, pick:()=>this.answer(o)})),
+      cardOpen:c.cardOpen, cardIcon:c.cardOpen?'chevron-down':'chevron-up', canReview:!c.thinking && c.answers.length>=1,
+      input:c.input, placeholder: c.mic?'Listening…':'Type your answer…', sendIcon: c.input.trim()?'arrow-up':(c.mic?'stop':'mic'),
+      sendAction: c.input.trim() ? ()=>this.answer(c.input) : ()=>this.setState({create:{...c, mic:c.mic?0:14}})};
+    const fieldStyle=p=>({font:p?'italic 400 15px/1.4 Newsreader, serif':'400 15px/1.4 Inter',color:p?'var(--t2,#52606D)':'var(--tx,#1F2933)'});
+    const draft = {...d, purpose:d.purpose||'Still taking shape', approach:d.approach||'Still taking shape', first:d.first||'Still taking shape',
+      summary:`${d.area} · ${c.answers.length===0?'purpose taking shape':c.answers.length===1?'purpose set':'ready to review'}`,
+      fields:[['Purpose',d.purpose],['How you’ll talk',d.approach],['First conversation',d.first]].map(([label,v])=>({label,value:v||'Still taking shape',style:fieldStyle(!v)}))};
+    // live
+    let live={};
+    if (l){
+      const ph = l.phase==='paused' ? l.resumeTo : l.phase;
+      const lastOf = w => [...l.turns].reverse().find(t=>t.who===w);
+      let prev=null, prevLabel='', prevSerif=false, mainLabel='', mainA='', mainB='', mainYou=false;
+      if (ph==='connecting'){ mainB='Connecting your conversation…'; }
+      else if (ph==='speaking'){ prev=lastOf('You'); prevLabel='You'; mainLabel='Partner'; mainA=l.words.slice(0,l.idx).join(' ')+' '; mainB=l.words.slice(l.idx).join(' '); }
+      else if (ph==='listening'){ prev=lastOf('Partner'); prevSerif=true; prevLabel=prev?.interrupted?'Partner · interrupted':'Partner'; mainLabel='You'; mainYou=true;
+        if (l.uidx>0){ mainA=l.uwords.slice(0,l.uidx-1).join(' ')+' '; mainB=l.uwords[l.uidx-1]; } else mainB = l.muted?'Microphone muted.':'Go ahead, I’m listening.'; }
+      else if (ph==='thinking'){ prev=lastOf('Partner'); prevSerif=true; prevLabel='Partner'; mainLabel='You'; mainYou=true; mainA=lastOf('You')?.text||''; }
+      const paused=l.phase==='paused';
+      const pillBase={height:'30px',padding:'0 12px',borderRadius:'15px',display:'flex',alignItems:'center',gap:'8px',font:'600 13px Inter',transition:'all .2s'};
+      let status, pillStyle;
+      if (paused){ status='Paused · audio off'; pillStyle={...pillBase,background:'var(--sf,#FFFFFF)',border:'1px solid var(--ln2,#D8DFDB)',color:'var(--t2,#52606D)'}; }
+      else if (ph==='speaking'){ status=l.muted?'Partner speaking · mic muted':'Partner speaking · mic off'; pillStyle={...pillBase,background:'var(--ac,#255D4B)',color:'var(--on,#FFFFFF)'}; }
+      else if (ph==='listening'){ status=l.muted?'Microphone muted':'Your turn · listening'; pillStyle={...pillBase,background:'var(--sf,#FFFFFF)',border:`1px solid ${l.muted?'var(--err,#9C2F2F)':'var(--ac,#255D4B)'}`,color:l.muted?'var(--err,#9C2F2F)':'var(--ac,#255D4B)'}; }
+      else { status=ph==='thinking'?'Preparing a response…':'Connecting…'; pillStyle={...pillBase,background:'var(--sf,#FFFFFF)',border:'1px solid var(--ln2,#D8DFDB)',color:'var(--t2,#52606D)'}; }
+      const round=(sz)=>({width:sz+'px',height:sz+'px',borderRadius:sz/2+'px',display:'flex',alignItems:'center',justifyContent:'center',transition:'all .25s'});
+      const canDone = ph==='listening' && l.uidx>0;
+      let centerIcon='mic', centerLabel='Interrupt', centerAction=this.interrupt, centerOn=true;
+      if (paused){ centerIcon='play'; centerLabel='Resume'; centerAction=this.togglePause; }
+      else if (ph==='listening'){ centerIcon='arrow-up'; centerLabel='Done speaking'; centerAction=this.done; centerOn=canDone; }
+      else if (ph!=='speaking'){ centerIcon='ellipsis-horizontal'; centerLabel='One moment'; centerAction=()=>{}; centerOn=false; }
+      const ringOn = ph==='listening' && !paused && !l.muted;
+      live = {name:l.name, clock:`${l.intention} · ${fmt(l.elapsed)} of ${l.len}:00`,
+        bodyStyle:{flex:1,display:'flex',flexDirection:'column',justifyContent:'center',padding:'0 28px',gap:'28px',opacity:paused?.35:1,transition:'opacity .3s'},
+        hasPrev:!!prev, prevLabel, prevText:prev?trunc(prev.text,prevSerif?16:20):'',
+        prevStyle: prevSerif?{font:'400 18px/1.4 Newsreader, serif',color:'var(--t2,#52606D)'}:{font:'400 16px/1.45 Inter',color:'var(--t2,#52606D)'},
+        mainLabel, mainLabelStyle:{font:'500 12px Inter',color:mainYou?'var(--ac,#255D4B)':'var(--t2,#52606D)',minHeight:'15px'}, mainA, mainB,
+        status, pillStyle, showBars:ph==='speaking'&&!paused, showDot:ph==='listening'&&!paused,
+        bars:l.bars.map(h=>({width:'3px',height:Math.round(h)+'px',background:'currentColor',borderRadius:'1px',transition:'height .15s'})),
+        muteIcon:l.muted?'mic-off':'mic-off-outline', muteLabel:l.muted?'Unmute':'Mute',
+        muteStyle:{...round(56),fontSize:'22px',background:l.muted?'var(--tx,#1F2933)':'var(--sf,#FFFFFF)',color:l.muted?'var(--bg,#F7F6F2)':'var(--tx,#1F2933)',border:'1px solid var(--ln2,#D8DFDB)'},
+        pauseStyle:{...round(56),fontSize:'22px',background:'var(--sf,#FFFFFF)',border:'1px solid var(--ln2,#D8DFDB)',opacity:paused?.4:1},
+        centerIcon, centerLabel, centerAction,
+        centerStyle:{...round(84),fontSize:'34px',background:'var(--ac,#255D4B)',color:'var(--on,#FFFFFF)',opacity:centerOn?1:.35,boxShadow:`0 0 0 ${ringOn?(l.ring?16:10):0}px var(--ring,rgba(37,93,75,.14))`,transition:'box-shadow .9s, opacity .2s'}};
+    }
+    // overlays
+    const anyOv = s.sheet||s.transcript||s.confirm;
+    const sheetBase={position:'absolute',left:0,right:0,bottom:0,background:'var(--sf,#FFFFFF)',borderRadius:'30px 30px 0 0',padding:'10px 24px 40px',display:'flex',flexDirection:'column',gap:'22px',zIndex:30,transition:'transform .35s cubic-bezier(.2,.8,.2,1)',boxShadow:'0 -8px 30px rgba(0,0,0,.12)'};
+    const ov = {
+      scrim:{position:'absolute',inset:0,background:'var(--scrim,rgba(18,25,23,.38))',opacity:anyOv?1:0,pointerEvents:anyOv?'auto':'none',transition:'opacity .3s',zIndex:20},
+      sheet:{...sheetBase,transform:s.sheet?'translateY(0)':'translateY(105%)'},
+      transcript:{...sheetBase,height:'600px',gap:'14px',transform:s.transcript?'translateY(0)':'translateY(105%)'},
+      confirm:{...sheetBase,gap:'10px',padding:'28px 24px 40px',transform:s.confirm?'translateY(0)':'translateY(105%)'},
+      toast:{position:'absolute',left:'50%',bottom:s.screen==='home'?'104px':'44px',transform:`translate(-50%, ${s.toast?'0':'20px'})`,opacity:s.toast?1:0,transition:'all .3s',background:'var(--toast,#1F2933)',color:'var(--toastTx,#FFFFFF)',padding:'12px 18px',borderRadius:'22px',font:'500 14px Inter',whiteSpace:'nowrap',zIndex:50,pointerEvents:'none',maxWidth:'340px',overflow:'hidden',textOverflow:'ellipsis'}
+    };
+    const segStyle=on=>({flex:1,height:'44px',borderRadius:'22px',display:'flex',alignItems:'center',justifyContent:'center',font:`${on?600:500} 15px Inter`,color:on?'var(--tx,#1F2933)':'var(--t2,#52606D)',background:on?'var(--sf,#FFFFFF)':'transparent',boxShadow:on?'0 2px 4px rgba(31,41,51,.1)':'none',cursor:'pointer',transition:'all .2s'});
+    const lenStyle=on=>({width:'64px',height:'40px',borderRadius:'20px',display:'flex',alignItems:'center',justifyContent:'center',font:`${on?600:500} 14px Inter`,background:on?'var(--tx,#1F2933)':'transparent',color:on?'var(--bg,#F7F6F2)':'var(--t2,#52606D)',border:on?'1px solid var(--tx,#1F2933)':'1px solid var(--ln2,#D8DFDB)',cursor:'pointer',transition:'all .2s'});
+    const sheet = {focus:s.sheetFocus, editing:s.sheetEdit, notEditing:!s.sheetEdit, desc:DESC[s.sheetInt], prepare:s.sheetInt==='Prepare', scenario:s.sheetScenario,
+      segs:['Build','Refresh','Prepare'].map(x=>({label:x, style:segStyle(x===s.sheetInt), pick:()=>this.setState({sheetInt:x})})),
+      lens:[5,10,15].map(x=>({label:`${x} min`, style:lenStyle(x===s.sheetLen), pick:()=>this.setState({sheetLen:x})}))};
+    return {
+      phoneRef:this.phoneRef, threadRef:this.threadRef,
+      isWelcome:scr==='welcome', isHome:scr==='home', isDetail:scr==='detail', isGoal:scr==='create-goal', isClarify:scr==='create-clarify', isReview:scr==='create-review', isLive:scr==='live',
+      finishWelcome:go('home'), goHome:go('home'), openSettings:()=>this.toastMsg('Settings live behind your avatar — not in this prototype'),
+      openMore:()=>this.toastMsg('Edit, archive and delete live here'),
+      hero:{label:hero.due?'Due for a revisit':'Pick up where you left off', name:hero.name, next:hero.next, meta:`${hero.intention} · ${hero.len} min`, open:go('detail',{agentId:hero.id}), start:()=>this.startLive(hero.id)},
+      rows, startCreate:go('create-goal',{create:newCreate()}),
+      agent:A, detailNextLabel:A.convos?'Next conversation':'First conversation', detailChip:`${A.intention} · ${A.len} min`, detailRows,
+      startFromDetail:()=>this.startLive(A.id),
+      openSheet:()=>this.setState({sheet:true, sheetFocus:A.next, sheetEdit:false, sheetInt:A.intention, sheetLen:A.len, sheetScenario:A.scenario||''}),
+      startFromSheet:()=>{ if(s.sheetInt==='Prepare'&&!s.sheetScenario.trim()){ this.toastMsg('Add the situation to rehearse'); return; }
+        this.setState(st=>({agents:st.agents.map(a=>a.id!==A.id?a:{...a, next:st.sheetFocus})})); this.startLive(A.id,{intention:s.sheetInt,len:s.sheetLen}); },
+      editFocus:()=>this.setState({sheetEdit:true}), onSheetFocus:e=>this.setState({sheetFocus:e.target.value}), onScenario:e=>this.setState({sheetScenario:e.target.value}),
+      sheet, ov, toastText:s.toast||'',
+      closeOverlays:()=>this.setState({sheet:false, transcript:false, confirm:false}),
+      goal, starters, typeInstead:()=>this.setState({create:{...c, mode:'typing'}}), speakGoal:()=>this.setState({create:{...c, mode:'listening', rec:0, goal:''}}),
+      onGoalText:e=>this.setState({create:{...c, goal:e.target.value, src:null}}), continueGoal:this.continueGoal,
+      thread, clar, draft,
+      toggleDraftCard:()=>this.setState({create:{...c, cardOpen:!c.cardOpen}}),
+      onClarInput:e=>this.setState({create:{...c, input:e.target.value}}), onClarKey:e=>{ if(e.key==='Enter') this.answer(c.input); },
+      goReview:go('create-review'), backToClarify:go('create-clarify'),
+      saveDraft:()=>{ this.setState({screen:'home', draftRow:{name:d.name, saved:'saved just now', create:{...c, fromDraft:true}}}); this.toastMsg('Draft saved on this phone'); },
+      rev:{editingName:c.nameEdit, showName:!c.nameEdit, details:c.details, detailsIcon:c.details?'chevron-up':'chevron-forward', createLabel:c.creating?'Creating…':'Create agent'},
+      toggleNameEdit:()=>this.setState({create:{...c, nameEdit:!c.nameEdit}}), onName:e=>this.setState({create:{...c, name:e.target.value}}),
+      toggleDetails:()=>this.setState({create:{...c, details:!c.details}}), addNotes:()=>this.toastMsg('Notes editor isn’t part of this prototype'), createAgent:this.createAgent,
+      live, toggleMute:this.toggleMute, togglePause:this.togglePause, endLive:this.endLive,
+      askEnd:()=>this.setState({confirm:true}), openTranscript:()=>this.setState({transcript:true}),
+      endCopy: l && l.turns.some(t=>t.who==='You') ? 'Your recap will be saved on this phone. Audio is never kept.' : 'You haven’t spoken yet, so there won’t be a recap.',
+      transcript:(l?.turns||[]).map(t=>({who:t.interrupted?`${t.who} · interrupted`:t.who, text:t.text, style:t.who==='Partner'?{font:'400 19px/1.4 Newsreader, serif'}:{font:'400 16px/1.45 Inter',color:'var(--t2,#52606D)'}})),
+      transcriptEmpty:!(l?.turns||[]).length
+    };
+  }
+}
+</script>
+</body>
+</html>

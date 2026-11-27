@@ -18,7 +18,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test",
+    "test:e2e": "npm run export:web && playwright test",
     "check": "npm run typecheck && npm run lint && npm run test && npm run format:check",
     "export:ios": "expo export --platform ios --output-dir dist/ios",
     "export:web": "expo export --platform web --output-dir dist/web",
@@ -27,6 +27,7 @@
   "dependencies": {
     "@expo/vector-icons": "15.1.1",
     "@noble/hashes": "2.2.0",
+    "@react-native-community/datetimepicker": "9.2.1",
     "expo": "58.0.23",
     "expo-constants": "58.0.15",
     "expo-dev-client": "58.0.18",

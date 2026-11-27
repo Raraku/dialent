@@ -1,8 +1,222 @@
 # Redesign implementation
 
-## Conversation attachments
+The 11 November redesign supersedes the original screen designs and navigation.
+The authoritative references are [the complete screen canvas](../design/redesign/Repartee%20Redesign.dc.html)
+and [the interactive prototype](../design/redesign/Repartee%20Prototype.dc.html).
+The prototype demonstrates interactions with sample dialogue; production speech,
+inference, persistence and error handling must remain real.
 
-Open conversation setup from an agent, then choose **Add attachment**.
+## Required implementation and verification
+
+The redesign and verification below are complete. Existing physical-device pilot
+checks remain documented separately; this change does not claim new live-provider
+or microphone quality results.
+
+- [x] Warm paper and forest palette, matching dark palette, Newsreader/Inter,
+      rounded controls, plain grouped lists and focused headers throughout.
+- [x] Home: date/greeting, one due/continuation hero, quiet agent/draft rows,
+      floating New agent action, avatar settings. No global tab bar.
+- [x] Empty home/onboarding: goal-led introduction and three starter examples.
+- [x] Agent: next conversation hero, direct Start, editable setup chip, last
+      takeaway, links to Conversations, What it remembers, Revisit, Brief & notes.
+- [x] Per-agent history: intention filters, month groups, focus-led rows,
+      recap/transcript/partial/earlier-brief statuses and empty state.
+- [x] Memory: readable source-linked items, individual removal, scoped reset.
+- [x] Setup bottom sheet: editable focus, Build/Refresh/Prepare, 5/10/15 minutes,
+      inline preparation situation, compact connection/transcript options.
+      Start bypasses setup when ready; permission/connection problems stay actionable.
+- [x] Creation: speech-first goal, typed alternative, conversational clarification,
+      evolving brief above composer, review/refine/save, notes and field editing.
+      Unrelated goals can be split while preserving the other as a draft.
+- [x] Brief/notes: plain editors, voice revision, changed-fields-only review,
+      new-agent/repurpose choice with accurate memory/history scope.
+- [x] Practice: large current words plus preceding turn, honest audio state,
+      mute/interrupt-or-finish/pause controls, always-visible End, transcript sheet,
+      explicit resume, ended recovery, audio and lifecycle correctness.
+- [x] Spoken replies follow the current rendered line as it nears the bottom of
+      the conversation viewport. Touching, dragging, and drag momentum suspend
+      following until one second of idle time. Pausing and open sheets suspend it.
+- [x] Recap: covered/keeping/revisit/next sections, pending/unavailable variants,
+      back-to-agent action, direct next start, retained transcript and source links.
+- [x] Revisit: cadence choices, native time picker, device time zone, separate
+      notification opt-in, denied-permission explanation and settings link.
+- [x] Agent menu, archive/restore, archived list and scoped deletion.
+- [x] Avatar settings: grouped connection/usage/transcript/permissions/privacy/
+      archive/voice-lab/licenses rows. No account or hosted storage introduced.
+- [x] Apple Recognition and Voice settings: model/voice discovery, explicit model
+      download, saved choices, local tests/previews and lifecycle cleanup.
+      See [Apple speech settings](apple-speech.md).
+- [x] Connection: first-use test-and-continue, advanced settings disclosure,
+      saved/paused summary, edit/share/disconnect, preserve saved credentials.
+- [x] Privacy: on-device/sent/never-kept explanations and scoped data deletion.
+- [x] Usage, voice lab, licenses, startup failures and missing-record recovery
+      follow the same typography and list language, including empty states.
+- [x] Verify all routes and core flows in light/dark at phone sizes, run type,
+      lint/domain/integration/browser checks and native bundle checks. Inspect
+      rendered screens against the new references; document remaining device gates.
+- [x] Shut down task simulators and temporary servers and verify cleanup.
+
+Existing local agents, endpoint credentials, notes, sessions and recaps must survive
+the migration. Source provenance and permission explanations must stay accurate.
+No scoring, hosted account, additional provider integration or automatic paid test
+is part of this redesign.
+
+## Verification evidence (11 November)
+
+- TypeScript, ESLint, formatting and 171 domain/integration tests pass.
+- Twelve redesigned browser flows pass against a temporary loopback-only static
+  server. Coverage includes private draft resumption, creation/review, setup guards,
+  live preview controls, per-agent history, notes, revisions, revisit and recovery,
+  plus 320px/430px light/dark layout checks.
+- Web and iOS/Hermes bundles export. A Release simulator build including the native
+  time picker compiles successfully. A native XCTest on one reused iPhone 17 Pro
+  simulator (iOS 26.4) passed goal entry, brief review, creation, setup permission/
+  connection guards, explicit sheet dismissal, native time picker, agent menu and
+  saved-agent persistence after a cold launch. The simulator was shut down by a
+  cleanup trap. The simulator build was locally signed without a provisioning
+  profile; it does not verify real-device Keychain access.
+- All 42 fixture screen states rendered successfully in light and dark (84
+  screenshots). Contact sheets and individual captures were inspected, including
+  native-only connection/voice states, pending/unavailable recaps, source links,
+  editors, onboarding, and recovery. Fixtures ran in a disposable copy of the
+  actual components with synthetic storage, voice and provider ports; no preview
+  hooks were added to production code. A local gallery is available at
+  `dist/redesign-verification/index.html` (generated output, ignored by Git).
+- SQLite version 13 adds a local onboarding flag. An explicit version 12 upgrade
+  test preserves agents, notes, transcript settings and endpoint metadata. Individual
+  memory removal and scoped transcript/draft deletion are verified after reopening.
+- Recap takeaway source IDs are kept only with retained transcripts and are removed
+  with transcript deletion. Existing records without per-takeaway IDs remain readable.
+- Real microphone/Bluetooth/interruption checks and billable provider quality checks
+  from the original pilot remain separate physical-device gates; fixture results
+  do not prove them. No paid inference was used for this redesign verification.
+
+## Development-client update
+
+The new native date/time picker is pinned to Expo’s recommended 9.2.1 version.
+See the [Expo package documentation](https://docs.expo.dev/versions/latest/sdk/date-time-picker/).
+On November 11, 2026, the Debug development client was rebuilt with this native
+module and an embedded JavaScript bundle, signed, installed in place on the
+reconnected iPhone, and launched successfully. The update used the existing bundle
+identifier and signing team; it did not uninstall the app or reset local data.
+Temporary preview servers and test simulators are stopped after QA.
+
+The speech-following change passes type, lint, formatting, and all 179 tests,
+including eight checks for line offsets, scroll bounds, manual gestures, momentum,
+idle resumption, and cleanup. The signed iPhone development build also succeeds.
+
+## Apple speech verification
+
+The Recognition and Voice settings pass type, lint, formatting, all 184 tests, and
+all 13 browser flows, including tab accessibility and small/large phone layouts in
+light and dark. The native Debug build succeeds with the existing iOS 16.4 minimum;
+new recognition APIs are guarded for iOS 26 and checked for hardware/locale support.
+
+Four native logic checks passed for saved preference decoding, installed voice
+selection and fallback, transcript revisions/finalization, and recognition engine
+availability. A native UI check on the user's existing iPhone 18 Pro simulator
+(iOS 27.2) passed settings navigation, recognition language selection, local voice
+preview, explicit stopping, a checked Slower selection after a cold launch, and
+playback stopping on backgrounding. Test changes were returned to en-US and Normal.
+The Expo floating debug button was hidden only for the test process so it could
+not cover the app's Settings button.
+
+These checks made no AI-provider calls or microphone recordings. Downloading and
+transcribing with the Advanced model on supported physical hardware, Bluetooth
+routes, and voice quality with downloaded Enhanced/Premium assets remain device
+checks. The simulator exposes its own limited voice/model inventory. The existing
+simulator is left open for the user; temporary servers and test/build processes
+are stopped after verification.
+
+On November 16, 2026, the signed Debug development client was rebuilt and installed
+in place on the reconnected physical iPhone 18 Pro (iOS 27.2). A temporary local
+capability check reported that Advanced recognition supports en-US but its model
+is not installed; Standard recognition is available. The public synthesis API
+reported 15 Standard en-US voices, no Enhanced/Premium en-US voices, and Samantha
+as the automatic choice. No microphone audio or provider requests were used.
+Automated screen checks could not initialize because iOS timed out enabling
+automation mode; live recognition and the model download remain user/device checks.
+The temporary check apps were removed and Repartee was reopened.
+
+### Downloaded voice discovery
+
+The November 16 voice refresh fix removes the exact-accent filter: voices from
+all accents of the selected language are shown, with quality and accent labels.
+Choosing a British voice while American English is selected saves the voice and
+its British locale together, without changing recognition language. Refresh has
+a visible loading state and reports available voice and Enhanced/Premium counts.
+The screen also refreshes on Apple's voice-inventory notification and on return
+to the foreground; refreshing never replaces the saved preference.
+
+Type, lint, formatting, and all 185 tests pass, including the Martha Enhanced
+cross-accent regression and voice/locale selection. The signed iPhone Debug build
+succeeds. No simulator or development server was started for this fix.
+
+After reconnecting the physical phone, a fresh native inventory confirmed Martha
+(Enhanced), quality Enhanced, locale en-GB, with identifier
+`com.apple.ttsbundle.siri_Martha_en-GB_premium`. It was present in the public API
+and passed Repartee's native voice eligibility checks. Applying the updated
+language filter to that real inventory lists 33 English voices with Martha
+(Enhanced) first even when en-US is selected; choosing it produces the correct
+en-GB/identifier pair. The temporary capability-check app was removed afterward.
+The fixed Debug development client was installed in place on the physical phone
+and launched successfully, preserving the existing app container and saved
+credentials. These checks verified native inventory and the production filtering
+and selection logic; they did not automate tapping Martha or listening to its
+preview on the phone.
+
+### Longer spoken replies
+
+On November 17, 2026, the separate 1,000-character limit was removed from the
+conversation provider, practice controller, Voice Lab, and native playback.
+Spoken requests retain the 2,048-token output limit and the 512 KiB transport
+bound. Explicit draft, recap, and connection-probe character limits are unchanged.
+Native playback now uses a 90-second no-progress watchdog instead of a total
+playback deadline. Existing interruption and foreground controls still apply.
+
+SQLite version 14 preserves existing transcript rows while removing the
+assistant-turn character restriction; user turns retain their 4,000-character
+bound. Type, lint, formatting, and all 191 tests pass. Regression coverage includes
+long JSON/streaming replies, complete/interrupted playback, Voice Lab, and v13
+transcript migration with long replies surviving a reopen. The signed Debug
+development client builds and was installed in place and launched on the physical
+iPhone. These checks used a simulated playback bridge; listening to a longer
+reply on the phone remains a device check. No provider requests or microphone
+recordings were used for verification.
+
+Later on November 17, all four output token budgets were doubled: connection
+tests to 2,048, spoken practice and Voice Lab to 4,096, agent creation and AI edits
+to 8,192, and recaps to 4,096. The adapter validation and usage-ledger schema now
+accept up to 8,192. Spoken replies still have no character cap. Type, lint,
+formatting, and all 191 tests pass, including updated request and stored-usage
+checks. The signed development client was rebuilt and installed in place on the
+physical iPhone.
+
+### Automatic conversation turns
+
+On November 17, conversations gained native automatic handoff after 1.5 seconds
+of quiet following recognized words. Both Apple recognition modes use microphone
+level activity plus transcript changes; new activity restarts the pause window.
+No initial silence or empty turn triggers inference. Standard recognition's early
+phrase finalizations are accumulated while a replacement task captures the rest
+of the turn. Only finalized text is sent. Setup dictation and speech tests keep
+their manual behavior. **Send now**, **Interrupt**, **Mute**, **Pause**, and End
+remain available; unmuting while waiting restarts listening. Existing automatic
+listening after partner playback completes the conversational loop.
+
+Type, lint, formatting, and all 193 app tests pass, including automatic draining,
+one request per finalized turn, empty-turn handling, and existing mute/end/stale
+callback checks with the new native capture method. Standalone Swift checks pass
+for the silence boundary, resumed speech, background calibration, duplicate
+partials, reset, and phrase accumulation. The signed development build succeeds
+and was installed in place on the physical iPhone. These checks did not record
+microphone audio or call an AI endpoint. Real microphone accuracy, noisy rooms,
+and Bluetooth handoff remain physical listening checks. No simulators or
+development servers were started for this change.
+
+### Conversation attachments
+
+Open **Configure conversation** on an agent, then choose **Add attachment**.
 The iPhone Files picker accepts PDFs, Word documents, JPEG/PNG/HEIC images,
 and text files such as TXT, Markdown, CSV, TSV, JSON, YAML, and XML. The browser
 preview accepts Word and text files. The iPhone extracts selectable PDF text
@@ -20,10 +234,15 @@ and are discarded when the conversation ends. Files are read in place. There
 is no database migration. Existing transcript and recap settings govern the
 conversation that follows.
 
-A standalone check using synthetic fixtures verified selectable PDFs, scanned
-PDFs, and image text with Apple's frameworks.
+TypeScript, ESLint, formatting, all 199 application tests, and all 14 browser
+flows pass. The browser attachment flow covers unsupported files, importing,
+editing, removing, and starting a conversation. The iOS Debug build and Hermes
+bundle succeed. A standalone check using the extraction code and synthetic
+fixtures verified selectable PDFs, scanned PDFs, and image text with Apple's
+frameworks. The iPhone Files picker remains an on-device check. No simulator
+was started, and the browser preview server and its port were cleared.
 
-## Save context from a conversation
+### Save context from a conversation
 
 Say “Remember that…” to save an existing fact, or ask the agent to create
 something and save it for next time. For example, “Create a short checklist
@@ -32,9 +251,32 @@ on explicit requests. Repartee confirms a successful local write aloud and can
 reuse the note within the conversation and in later conversations with that
 agent. The tool requires Chat Completions function calling support.
 
-Each agent can keep six context notes of up to 500 characters each. They are
+Each agent can keep six context items. A written note can contain up to 500
+characters. An imported source block can contain up to 1,200 characters. They are
 saved independently of the transcript preference and appear with their source
-conversation in **Conversation memory**. Removing a note, deleting its source
+conversation in **What it remembers**. Removing a note, deleting its source
 conversation, resetting memory, or repurposing the agent clears it from future
 context. Practice includes the notes that fit the model request budget. The app
 uses the existing local session records.
+
+TypeScript, ESLint, formatting, all 208 application tests, and all 14 browser
+flows pass. A focused browser run verified the memory-screen hint. Fixture
+tests cover streamed and JSON tool calls, invalid responses, local confirmation,
+restart, agent isolation, and removal. Web and iOS/Hermes bundles export.
+Provider verification used fixtures. No simulator was started.
+
+### Import web source excerpts
+
+Ask “Search for Roman amphitheatres and save the relevant sections” during
+practice. You can also say “Save those search results” after a lookup in the
+same conversation. Firecrawl retrieves Markdown sections on a combined request.
+OpenRouter imports original excerpts from its search citation metadata. A
+hosted reply that supplies links alone provides no text to import.
+
+Repartee sends a bounded set of excerpt previews and IDs to the model for
+selection. The app copies up to three selected blocks and their source links
+into the agent’s existing context in one local write. The model returns IDs
+for this step. The app keeps the latest available search excerpts in memory
+for the current conversation so a follow-up save can reuse them. Saved
+blocks count toward the agent’s existing six-item limit and are available
+under **What it remembers**. [OpenRouter web search](https://openrouter.ai/docs/guides/features/server-tools/web-search)

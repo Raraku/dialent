@@ -15,7 +15,6 @@ import { attachmentProblem, type ContextAttachment } from './attachments';
 export const practiceNotesLimit = 4000;
 const maxInputCharacters = 12_000;
 export const maxPracticeUtterance = 4000;
-export const maxPracticeReply = 1000;
 
 export type PracticeContext = {
   compiledPrompt: string;
@@ -104,7 +103,13 @@ export function practiceInstructions(
   const selectedNotes: ContextNote[] = [];
   const withNotes = (notes: ContextNote[]) => ({
     ...memoryData,
-    ...(notes.length ? { saved_context: notes.map((item) => item.text) } : {}),
+    ...(notes.length
+      ? {
+          saved_context: notes.map((item) =>
+            item.web_source ? { excerpt: item.text, source: item.web_source } : item.text,
+          ),
+        }
+      : {}),
   });
   for (const note of contextNotes) {
     const candidate = serialize(withNotes([...selectedNotes, note]));

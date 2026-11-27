@@ -1,69 +1,20 @@
-import { Tabs } from 'expo-router';
-import { Icon, Masthead } from '@/ui/editorial';
-import { fonts, useTheme } from '@/ui/theme';
-
-export default function TabLayout() {
+import { Stack, router } from 'expo-router';
+import { HomeHeader, PageHeader } from '@/ui/repartee';
+import { useTheme } from '@/ui/theme';
+export default function MainLayout() {
   const { colors } = useTheme();
   return (
-    <Tabs
-      screenOptions={{
-        header: ({ options, route }) => (
-          <Masthead
-            title={route.name === 'index' ? 'Persistent Agents' : (options.title ?? '')}
-            home
-            settings={route.name !== 'settings'}
-          />
-        ),
-        tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors.secondary,
-        tabBarStyle: {
-          backgroundColor: colors.canvas,
-          borderTopColor: colors.border,
-          minHeight: 62,
-          paddingTop: 6,
-        },
-        tabBarItemStyle: { minHeight: 48 },
-        tabBarLabelStyle: { fontFamily: fonts.semibold, fontSize: 11, letterSpacing: 0.4 },
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Agents',
-          tabBarAccessibilityLabel: 'Agents',
-          tabBarIcon: ({ focused }) => (
-            <Icon
-              name="head-cog-outline"
-              color={focused ? colors.accent : colors.secondary}
-              size={24}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="history"
-        options={{
-          title: 'History',
-          tabBarAccessibilityLabel: 'History',
-          tabBarIcon: ({ focused }) => (
-            <Icon
-              name="text-box-edit-outline"
-              color={focused ? colors.accent : colors.secondary}
-              size={23}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
+    <Stack screenOptions={{ contentStyle: { backgroundColor: colors.canvas } }}>
+      <Stack.Screen name="index" options={{ header: () => <HomeHeader /> }} />
+      <Stack.Screen
         name="settings"
         options={{
-          title: 'Settings',
-          tabBarAccessibilityLabel: 'Settings',
-          tabBarIcon: ({ focused }) => (
-            <Icon name="tune" color={focused ? colors.accent : colors.secondary} size={24} />
+          header: () => (
+            <PageHeader back={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
           ),
         }}
       />
-    </Tabs>
+      <Stack.Screen name="history" options={{ headerShown: false }} />
+    </Stack>
   );
 }

@@ -1,5 +1,8 @@
 # UI implementation
 
+> Superseded for screens and navigation by the [11 November redesign](redesign.md).
+> The earlier specification below is retained as historical context.
+
 The Expo preview implements the six screens in [the supplied design exports](../design/). The exported screenshots and HTML determine the visual direction where their pale blue surfaces differ from the paper palette in the original written specification. The app uses native React Native views and local artwork and fonts; the design HTML is a reference.
 
 | Design | Implementation | Working interactions |

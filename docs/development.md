@@ -165,3 +165,21 @@ The measured baseline remains **Speak**, **Finish speaking**, and **Stop reply**
 Run `npm run ios` to build and open the preview in a simulator. If the installed development client opens its launcher, run `npm start -- --localhost --port 8081`, then enter `http://127.0.0.1:8081` under **Enter URL manually** in the simulator.
 
 Use the [Voice Lab](voice-lab.md) for the first native playback, interruption, and local recognition checks in Phase 04. Verify on-device recognition, microphone behavior, and audio routes on the physical iPhone. Run `npm run ios:device` for a development build when the phone is connected and signing is ready. The first voice test needs no cloud build or inference account.
+
+
+## 11 November redesign
+
+The complete screen and behavior migration is recorded in [redesign coverage](redesign.md).
+It replaces tabs with an agent-centered stack, per-agent history/memory, avatar
+settings, conversational creation, setup sheets and a words-first practice screen.
+SQLite schema 13 adds a durable onboarding flag; an upgrade test starts from schema
+12 and preserves agents, notes, transcript settings and endpoint metadata. New
+optional JSON fields support individually forgotten recap items and per-takeaway
+source links for retained transcripts. Deleting a transcript removes those links.
+
+The new native time picker requires one development-client rebuild. Regenerate iOS
+configuration and install pods before building an existing generated native project.
+Source changes thereafter can use the development client as before. Follow
+`AGENTS.md`: reuse one simulator, stop it after testing, stop temporary servers,
+and verify cleanup. Browser tests now use an exported bundle and a temporary
+loopback-only static server on port 8131, with server reuse disabled.

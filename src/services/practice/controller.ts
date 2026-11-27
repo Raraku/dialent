@@ -3,18 +3,14 @@ import {
   type PracticeTurn,
   type Result,
   type SessionId,
+  type WebContextBlock,
 } from '@/domain/contracts';
 import { generateReply } from '@/services/inference/generate-text';
 import { foregroundBusyMessage, reserveForeground } from '@/services/foreground';
 import type { TextGenerationPort } from '@/services/ports';
 import type { VoiceBridge, VoiceEvent } from '@/services/voice/contracts';
-import {
-  maxPracticeReply,
-  maxPracticeUtterance,
-  practiceMessages,
-  type PracticePrompt,
-} from './context';
-import { isContextSaveRequest } from './context-tool';
+import { maxPracticeUtterance, practiceMessages, type PracticePrompt } from './context';
+import { isContextSaveRequest, webContextSaveRequest } from './context-tool';
 
 type Phase =
   'idle' | 'starting' | 'listening' | 'finishing' | 'responding' | 'speaking' | 'stopping';
@@ -48,6 +44,7 @@ type Dependencies = {
   record: (turn: PracticeTurn) => Result<void>;
   pause: () => Result<void>;
   saveContext?: (sequence: number, text: string) => Result<{ text: string }>;
+  saveWebContext?: (sequence: number, blocks: readonly WebContextBlock[]) => Result<number>;
   refreshInstructions?: () => Result<PracticePrompt>;
 };
 
@@ -65,6 +62,7 @@ export function createPracticeController({
   record,
   pause,
   saveContext,
+  saveWebContext,
   refreshInstructions,
 }: Dependencies) {
   let state: Snapshot = {
@@ -80,6 +78,7 @@ export function createPracticeController({
     unsavedSpeech: false,
   };
   let instructions = initialInstructions;
+  let recentWebBlocks: readonly WebContextBlock[] = [];
   let current: Operation | null = null;
   let request: AbortController | null = null;
   let generation = 0;
@@ -198,8 +197,17 @@ export function createPracticeController({
         : '';
       const prompt = { ...instructions, text: instructions.text + wrapUp };
       const latest = state.turns.at(-1);
+      const webContextImport =
+        !opening && saveWebContext && latest?.role === 'user'
+          ? webContextSaveRequest(latest.text)
+          : undefined;
       const offerContextTool =
-        !opening && saveContext && latest?.role === 'user' && isContextSaveRequest(latest.text);
+        !opening &&
+        !webContextImport &&
+        saveContext &&
+        latest?.role === 'user' &&
+        isContextSaveRequest(latest.text);
+      if (webContextImport === 'search') recentWebBlocks = [];
       const reply = await generateReply(
         configured.value,
         {
@@ -209,16 +217,25 @@ export function createPracticeController({
           instructions: prompt.text,
           messages: practiceMessages(state.turns, prompt, opening),
           ...(offerContextTool ? { offerContextTool: true } : {}),
+          ...(webContextImport
+            ? {
+                webContextImport,
+                ...(webContextImport === 'recent' ? { recentWebBlocks } : {}),
+              }
+            : {}),
         },
         controller.signal,
-        maxPracticeReply,
       );
       if (!live()) return;
       request = null;
       release();
       let spoken: string;
+      if (reply.ok && 'webBlocks' in reply.value && reply.value.webBlocks)
+        recentWebBlocks = reply.value.webBlocks;
       if (!reply.ok) {
-        if (
+        if (webContextImport) {
+          spoken = `I couldn’t save the source excerpts. ${reply.error.message}`;
+        } else if (
           offerContextTool &&
           (reply.error.code === 'unsupported_request' ||
             reply.error.code === 'invalid_response' ||
@@ -232,6 +249,19 @@ export function createPracticeController({
               : reply.error.message,
           );
           return;
+        }
+      } else if ('importedWebBlocks' in reply.value) {
+        if (!webContextImport || !saveWebContext || !latest) return;
+        const result = saveWebContext(latest.sequence, reply.value.importedWebBlocks);
+        if (result.ok) {
+          const updated = refreshInstructions?.();
+          if (updated?.ok) instructions = updated.value;
+          const count = result.value;
+          spoken = count
+            ? `I saved ${count} source ${count === 1 ? 'excerpt' : 'excerpts'} for future conversations.`
+            : 'Those source excerpts are already in my memory.';
+        } else {
+          spoken = `I couldn’t save the source excerpts. ${result.error.message}`;
         }
       } else if ('contextNote' in reply.value) {
         if (!offerContextTool || !saveContext || !latest) return;
@@ -407,7 +437,8 @@ export function createPracticeController({
       }
       update({ phase: 'starting', caption: null, error: '', unsavedSpeech: false });
       try {
-        await voice.startCapture(id);
+        if (voice.startConversationCapture) await voice.startConversationCapture(id);
+        else await voice.startCapture(id);
       } catch {
         if (current?.id === id)
           pauseWithError(

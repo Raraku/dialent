@@ -1,4 +1,6 @@
-import { Linking, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
+import { Symbol } from '@/ui/repartee';
+import { useTheme } from '@/ui/theme';
 import type { DraftSpeechField } from '@/services/voice/draft-dictation';
 import { recognitionReadiness } from '@/services/voice/readiness';
 import { Action, Pill, TextAction, editorialStyles as layout } from '@/ui/editorial';
@@ -14,6 +16,7 @@ export function DraftDictationControls({
   disabled,
   practiceOpen,
   onStart,
+  prominent = false,
 }: {
   dictation: Dictation;
   target: DraftSpeechField;
@@ -21,7 +24,9 @@ export function DraftDictationControls({
   disabled: boolean;
   practiceOpen: boolean;
   onStart: () => void;
+  prominent?: boolean;
 }) {
+  const { colors } = useTheme();
   const { state } = dictation;
   const active = state.target === target;
   const issue = state.capabilities === undefined ? null : recognitionReadiness(state.capabilities);
@@ -43,6 +48,56 @@ export function DraftDictationControls({
   }[state.phase];
 
   if (!active && state.target) return null;
+  if (prominent && !practiceOpen && !state.exhausted && (!issue || canAsk || active)) {
+    const recording = active && state.phase === 'listening';
+    const disabledNow = disabled || (active && !recording) || state.capabilities === undefined;
+    return (
+      <Stack style={{ alignItems: 'center', gap: 16 }}>
+        {active && Boolean(state.partial) && (
+          <AppText kind="heading" style={{ textAlign: 'center' }}>
+            {state.partial}
+          </AppText>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={recording ? 'Finish speaking' : 'Speak your goal'}
+          disabled={disabledNow}
+          accessibilityState={{ disabled: disabledNow }}
+          onPress={() => {
+            if (recording) void dictation.finish();
+            else if (canAsk) void dictation.authorize(target);
+            else onStart();
+          }}
+          style={{
+            width: 84,
+            height: 84,
+            borderRadius: 42,
+            backgroundColor: colors.accent,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: disabledNow ? 0.4 : 1,
+            boxShadow: '0 0 0 10px rgba(37,93,75,.1)',
+          }}
+        >
+          <Symbol name={recording ? 'stop' : 'mic'} color={colors.onAccent} size={34} />
+        </Pressable>
+        <AppText>
+          {recording
+            ? 'Listening · tap when done'
+            : canAsk
+              ? 'Allow voice permissions'
+              : 'Tap to speak'}
+        </AppText>
+        {canAsk && (
+          <AppText kind="caption" muted>
+            Speech is transcribed on this phone. Finished text goes to your AI provider when you
+            continue.
+          </AppText>
+        )}
+        {Boolean(state.error) && <Notice title="Speech update">{state.error}</Notice>}
+      </Stack>
+    );
+  }
   return (
     <Stack style={{ gap: 8 }}>
       {active && (

@@ -132,7 +132,7 @@ describe('goal discovery', () => {
     if (!result.ok) throw new Error(result.error.message);
     expect(fetch).toHaveBeenCalledTimes(1);
     const request = JSON.parse(String(fetch.mock.calls[0]![1].body));
-    expect(request).toMatchObject({ max_completion_tokens: 2048, stream: false });
+    expect(request).toMatchObject({ max_completion_tokens: 8192, stream: false });
     const source = JSON.parse(request.messages[1].content).sources;
     expect(source).toEqual({
       goal: context.openingGoal,

@@ -108,6 +108,23 @@ The local coordinator gives one foreground task at a time access to speech captu
 
 ## Limits and measurements
 
+Current output limits per request are 2,048 tokens for connection tests, 4,096 for
+spoken practice and Voice Lab, 8,192 for agent creation and AI edits, and 4,096 for
+recaps. The adapter and local usage ledger accept output limits up to 8,192 tokens.
+Spoken replies have no separate character cap. The provider request still asks for
+at most 4,096 output tokens, and the transport rejects response bodies over 512 KiB.
+Draft and recap character bounds remain separate. Requests are limited to 12,000
+input characters; longer assistant turns may fall out of the next request's
+bounded history without shortening their playback or saved transcript.
+
+The former 1,000-character spoken-reply check could reject a reply using far fewer
+than 2,048 tokens. A character-limit failure reported a text-size error; an output
+token-limit error means the endpoint returned `finish_reason: "length"`. Token
+counts alone do not distinguish these cases. Check the request's status/code in
+AI usage and diagnostics. Native playback now times out after 90 seconds without
+progress rather than 90 seconds of total speech, so a longer progressing reply
+can finish. User capture remains bounded at 4,000 characters.
+
 These are engineering starting points, not measured results or billing guarantees.
 
 | Limit or target | Starting point |

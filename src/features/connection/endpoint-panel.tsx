@@ -1,7 +1,7 @@
 import { nativeFetch } from '@/services/inference/native-fetch';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, Platform, View } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Platform } from 'react-native';
 import { testConnection } from '@/services/inference/connection-test';
 import { cancelForeground, foregroundBusyMessage, reserveForeground } from '@/services/foreground';
 import { releasePracticeRuntime } from '@/features/conversations/practice-runtime';
@@ -16,7 +16,7 @@ import {
   validateConnection,
 } from '@/services/inference/openai-compatible';
 import { Disclosure, ToggleRow } from '@/ui/controls';
-import { Action, Paper, Pill, editorialStyles as layout } from '@/ui/editorial';
+import { Group, ListRow, TextLink } from '@/ui/repartee';
 import { AppText, Button, Field, Stack } from '@/ui/primitives';
 const ignore = () => {};
 
@@ -45,6 +45,8 @@ export function EndpointPanel({
 }) {
   const { getSnapshot, interruptPractice } = usePreview();
   const [draft, setDraft] = useState(initialDraft);
+  const [editing, setEditing] = useState(true);
+  const [showKey, setShowKey] = useState(false);
   const [saved, setSaved] = useState(false);
   const [verified, setVerified] = useState(false);
   const [textSharingAllowed, setTextSharingAllowed] = useState(false);
@@ -120,6 +122,7 @@ export function EndpointPanel({
       const { settings, tested, textSharingAllowed, openRouterWebToolsAllowed } = result.value;
       setDraft(settings);
       setSaved(true);
+      setEditing(false);
       setVerified(tested);
       setTextSharingAllowed(textSharingAllowed);
       setOpenRouterWebToolsAllowed(openRouterWebToolsAllowed);
@@ -218,7 +221,7 @@ export function EndpointPanel({
     }
   }
 
-  async function runTest() {
+  async function runTest(continueAfter = false) {
     if (!canSubmit) return;
     const controller = start('saving');
     if (!controller) return;
@@ -235,6 +238,7 @@ export function EndpointPanel({
       if (!settings || active.current !== controller) return;
       const test = createOpenAICompatibleProvider(settings, nativeFetch, {
         maxTokens: testTokenLimit,
+        maxCharacters: 1000,
       });
       if (!test.ok) {
         setError(test.error.message);
@@ -281,6 +285,18 @@ export function EndpointPanel({
           (counts.length ? ` The endpoint reported ${counts.join(' and ')} tokens.` : ''),
       );
       setVerified(true);
+      setEditing(false);
+      if (continueAfter) {
+        const consent = await savedConnection.setTextSharing(settings.baseUrl, true);
+        if (active.current !== controller) return;
+        if (!consent.ok) {
+          setError(consent.error.message);
+          return;
+        }
+        setTextSharingAllowed(true);
+        onConnection({ destination: test.value.destination, modelId: test.value.modelId });
+        if (router.canGoBack()) router.back();
+      }
       if (stored.value.textSharingAllowed)
         onConnection({ destination: test.value.destination, modelId: test.value.modelId });
     } catch {
@@ -365,6 +381,7 @@ export function EndpointPanel({
         return;
       }
       setDraft(initialDraft);
+      setEditing(true);
       setSaved(false);
       setTextSharingAllowed(false);
       setOpenRouterWebToolsAllowed(false);
@@ -379,46 +396,105 @@ export function EndpointPanel({
     }
   }
 
+  const disconnect = () =>
+    Alert.alert(
+      'Disconnect AI?',
+      'The saved connection and key will be removed from this phone. Your agents and history stay.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Disconnect', style: 'destructive', onPress: () => void clear() },
+      ],
+    );
   return (
-    <Paper>
-      <View style={layout.spread}>
-        <AppText kind="subheading">Test an AI endpoint</AppText>
-        {verified ? <Pill label="Tested" tone="mint" /> : saved ? <Pill label="Saved" /> : null}
-      </View>
-      <Disclosure title="Connection details">
-        <Stack>
-          <Field
-            label="Model ID"
-            value={draft.modelId}
-            onChangeText={(value) => edit('modelId', value)}
-            placeholder="Enter your endpoint’s model ID"
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={canEdit}
-            maxLength={200}
+    <Stack style={{ gap: 24 }}>
+      <AppText kind="title">{saved && !editing ? 'AI connection' : 'Connect AI'}</AppText>
+      {saved && !editing ? (
+        <>
+          <AppText accessibilityLiveRegion="polite" muted>
+            {textSharingAllowed
+              ? verified
+                ? 'Connected · tested'
+                : 'Saved · not tested yet'
+              : 'Paused · no text is being sent'}
+          </AppText>
+          <Group>
+            <ListRow label="Endpoint" value={draft.baseUrl.replace(/^https:\/\//, '')} />
+            <ListRow label="Model" value={draft.modelId} />
+            <ListRow
+              label="API key"
+              value={draft.apiKey ? `In Keychain · ends ${draft.apiKey.slice(-4)}` : 'Not required'}
+              last
+            />
+          </Group>
+          <ToggleRow
+            label="Share text with this provider"
+            value={textSharingAllowed}
+            onChange={(value) => void changePermission('sharing', value)}
+            disabled={!canChangeSharing}
+            detail={
+              textSharingAllowed
+                ? 'Turn off to pause all AI requests without disconnecting.'
+                : 'Browsing and editing still work; drafting and conversations wait until you turn it back on.'
+            }
           />
+          <Button
+            label="Edit connection"
+            variant="secondary"
+            disabled={!canEdit}
+            onPress={() => setEditing(true)}
+          />
+          {!verified && (
+            <Button
+              label="Test connection"
+              disabled={!canSubmit}
+              busy={activity === 'testing'}
+              onPress={() => void runTest()}
+            />
+          )}
+          <TextLink label="Disconnect and remove key" danger onPress={disconnect} />
+        </>
+      ) : (
+        <>
+          <AppText muted>
+            Repartee uses your own API key. Text goes straight to your provider and usage is billed
+            to your account.
+          </AppText>
           <Field
-            label="API key (optional)"
+            label="API key"
             value={draft.apiKey}
             onChangeText={(value) => edit('apiKey', value)}
             hint={
               needsReplacementKey
                 ? 'Enter a replacement for the saved key.'
-                : 'Repartee saves this key in your iPhone’s Keychain.'
+                : 'Stored in your iPhone’s Keychain. Optional for endpoints that don’t require one.'
             }
-            secureTextEntry
+            secureTextEntry={!showKey}
             autoCapitalize="none"
             autoCorrect={false}
             autoComplete="off"
             editable={canEdit}
             maxLength={2048}
           />
-          <Disclosure title="Advanced endpoint settings">
+          <TextLink
+            label={showKey ? 'Hide key' : 'Show key'}
+            onPress={() => setShowKey((value) => !value)}
+          />
+          <Field
+            label="Model"
+            value={draft.modelId}
+            onChangeText={(value) => edit('modelId', value)}
+            placeholder="Enter your model ID"
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={canEdit}
+            maxLength={200}
+          />
+          <Disclosure title="Advanced">
             <Field
               label="HTTPS base URL"
               value={draft.baseUrl}
               onChangeText={(value) => edit('baseUrl', value)}
-              hint="Changing this URL clears the key from the form. Enter a key for the new destination."
+              hint="Changing the destination clears the key from this form."
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
@@ -430,91 +506,47 @@ export function EndpointPanel({
               value={draft.streaming}
               onChange={(value) => edit('streaming', value)}
               disabled={!canEdit}
-              detail="Turn off if your endpoint only returns a complete JSON reply."
             />
             <ToggleRow
               label="Use legacy token limit"
               value={draft.legacyTokenLimit}
               onChange={(value) => edit('legacyTokenLimit', value)}
               disabled={!canEdit}
-              detail="Use max_tokens if your endpoint rejects max_completion_tokens."
+              detail="Use max_tokens for endpoints that require it."
             />
           </Disclosure>
           <AppText kind="caption" muted>
-            {preview.ok
-              ? `Destination: ${preview.value.url}\nModel: ${preview.value.modelId}`
-              : 'Enter the endpoint and model before testing.'}
+            The test sends a short sample, never your goal or notes. Continuing allows your text to
+            be sent to this provider for drafting and conversations. Your provider decides how long
+            to keep it.
           </AppText>
-          <AppText kind="caption" muted>
-            You can save without sending a request. The connection test sends one sample prompt to
-            check whether your endpoint responds and returns readable assistant text. It requests up
-            to {testTokenLimit} output tokens. Your provider may charge for the test.
-          </AppText>
-          {activity === 'loading' && (
-            <AppText kind="caption" muted>
-              Loading saved connection…
-            </AppText>
-          )}
+          {activity === 'loading' && <AppText muted>Loading saved connection…</AppText>}
           {loadFailed && (
-            <Action
+            <Button
               label="Retry loading saved connection"
-              variant="soft"
+              variant="secondary"
               disabled={!canEdit}
               onPress={() => void restore()}
             />
           )}
           <Button
-            label="Save connection"
-            variant="secondary"
-            disabled={!canSubmit || saved}
-            busy={activity === 'saving'}
-            onPress={() => void save()}
-          />
-          <Button
-            label="Run connection test"
+            label="Test and continue"
             busy={activity === 'testing'}
             disabled={!canSubmit}
-            onPress={() => void runTest()}
+            onPress={() => void runTest(true)}
           />
-          {activity === 'testing' ? (
-            <Action
-              label="Cancel connection test"
-              variant="soft"
+          <TextLink label="Save without testing" onPress={() => void save()} />
+          {activity === 'testing' && (
+            <Button
+              label="Cancel test"
+              variant="secondary"
               onPress={() => {
                 cancelActive();
-                setNotice('Connection test cancelled. Your details are saved.');
+                setNotice('Test cancelled. Your connection details are saved.');
               }}
             />
-          ) : (
-            <Action
-              label="Disconnect AI endpoint"
-              variant="soft"
-              disabled={!canEdit}
-              onPress={() => void clear()}
-            />
           )}
-        </Stack>
-      </Disclosure>
-      {(saved || textSharingAllowed) && preview.ok && (
-        <Stack>
-          <AppText kind="subheading">Share text with your AI provider</AppText>
-          <AppText accessibilityLiveRegion="polite">{sharingStatus(textSharingAllowed)}</AppText>
-          <AppText kind="caption" muted selectable>
-            {preview.value.url}
-          </AppText>
-          <AppText muted>
-            Draft help, practice replies, and recaps send relevant text directly to this endpoint.
-            This can include goals, briefs, selected notes, finalized speech, and conversation
-            memory. Your provider controls how it uses and retains the text.
-          </AppText>
-          <Button
-            label={textSharingAllowed ? 'Stop sharing text' : 'Allow sending my text'}
-            variant="secondary"
-            disabled={!canChangeSharing}
-            busy={activity === 'sharing'}
-            onPress={() => void changePermission('sharing', !textSharingAllowed)}
-          />
-        </Stack>
+        </>
       )}
       {hasSavedOpenRouter && (
         <ToggleRow
@@ -527,6 +559,6 @@ export function EndpointPanel({
       )}
       {Boolean(notice) && <AppText accessibilityLiveRegion="polite">{notice}</AppText>}
       {Boolean(error) && <AppText accessibilityRole="alert">{error}</AppText>}
-    </Paper>
+    </Stack>
   );
 }

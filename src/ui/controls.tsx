@@ -91,6 +91,7 @@ export type Choice<T extends string | number> = {
   label: string;
   description?: string;
   icon?: IconName;
+  disabled?: boolean;
 };
 export function ChoiceGroup<T extends string | number>({
   label,
@@ -98,12 +99,14 @@ export function ChoiceGroup<T extends string | number>({
   options,
   onChange,
   compact = false,
+  disabled = false,
 }: {
   label: string;
   value: T;
   options: readonly Choice<T>[];
   onChange: (value: T) => void;
   compact?: boolean;
+  disabled?: boolean;
 }) {
   const { colors } = useTheme();
   return (
@@ -114,12 +117,14 @@ export function ChoiceGroup<T extends string | number>({
     >
       {options.map((option) => {
         const checked = option.value === value;
+        const inactive = disabled || option.disabled;
         return (
           <Pressable
             key={option.value}
             accessibilityRole="radio"
             accessibilityLabel={option.label}
-            accessibilityState={{ checked }}
+            accessibilityState={{ checked, disabled: Boolean(inactive) }}
+            disabled={inactive}
             aria-checked={checked}
             onPress={() => onChange(option.value)}
             style={({ pressed }) => [
@@ -128,7 +133,7 @@ export function ChoiceGroup<T extends string | number>({
               {
                 borderColor: checked ? colors.accent : colors.border,
                 backgroundColor: checked ? colors.softAccent : colors.surface,
-                opacity: pressed ? 0.8 : 1,
+                opacity: inactive ? 0.45 : pressed ? 0.8 : 1,
               },
             ]}
           >
@@ -254,22 +259,24 @@ export function EditorSheet({
   return (
     <Modal
       visible
-      transparent
+      presentationStyle="fullScreen"
       animationType={reduceMotion ? 'none' : 'slide'}
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        style={styles.overlay}
+        style={[styles.overlay, { backgroundColor: colors.canvas }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <SafeAreaView
-          edges={['bottom']}
+          edges={['top', 'bottom']}
           style={[styles.sheet, { backgroundColor: colors.canvas }]}
           accessibilityViewIsModal
         >
           <View style={styles.sheetHeader}>
             <View style={{ flex: 1, gap: 6 }}>
-              <AppText kind="heading">{title}</AppText>
+              <AppText kind="caption" muted>
+                {title}
+              </AppText>
               {Boolean(subtitle) && (
                 <AppText kind="caption" muted>
                   {subtitle}
@@ -327,14 +334,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   sheet: {
-    maxHeight: '92%',
+    flex: 1,
     width: '100%',
     maxWidth: 720,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+
     overflow: 'hidden',
   },
   sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 20 },
   sheetBody: { paddingHorizontal: 20, paddingBottom: 24, gap: 20 },
-  sheetFooter: { padding: 20, gap: 10, borderTopWidth: 1 },
+  sheetFooter: { padding: 20, gap: 10 },
 });

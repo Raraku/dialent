@@ -1,7 +1,6 @@
 import { router, useFocusEffect, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppState } from 'react-native';
 import type { Session } from '@/domain/contracts';
 import { usePreview } from '@/preview/store';
 import { getEndpointIdentity } from '@/services/inference/configured-provider';
@@ -10,9 +9,10 @@ import { practiceLimitReached } from '@/services/practice/limits';
 import type { VoiceBridge } from '@/services/voice/contracts';
 import { voiceBridge } from '@/services/voice/native';
 import { voiceReadiness } from '@/services/voice/readiness';
-import { Action, Masthead, Paper, Pill, editorialStyles as layout } from '@/ui/editorial';
-import { AppText, Notice, Screen, Stack } from '@/ui/primitives';
-import { useTheme } from '@/ui/theme';
+import { Action } from '@/ui/editorial';
+import { PageHeader, MissingRecord, Symbol } from '@/ui/repartee';
+import { ConversationStage } from './conversation-stage';
+import { AppText, Notice, Screen } from '@/ui/primitives';
 import {
   closePracticeWithRecap,
   openPracticeRuntime,
@@ -37,17 +37,30 @@ export function LivePractice({ sessionId }: { sessionId: string }) {
 
   return (
     <>
-      <Masthead title="Spoken practice" onBack={goBack} />
+      <PageHeader back={goBack} />
       <Screen>
-        <Notice title={saved ? 'This session has ended' : 'Practice session unavailable'}>
-          {saved
-            ? 'Open the saved session to see its history.'
-            : 'Start a new conversation from an available agent.'}
-        </Notice>
-        <Action
-          label={saved ? 'View saved session' : 'Return to Agents'}
-          onPress={() => (saved ? history(saved.id) : router.replace('/'))}
-        />
+        {saved ? (
+          <>
+            <Symbol name="checkmark-circle-outline" size={34} />
+            <AppText kind="title">This conversation has ended.</AppText>
+            <AppText muted>
+              It was saved when the conversation ended. The microphone is off.
+            </AppText>
+            <Action label="See recap" onPress={() => history(saved.id)} />
+            <Action
+              label="Start a new conversation"
+              variant="white"
+              onPress={() =>
+                router.replace({
+                  pathname: '/agents/[agentId]/setup',
+                  params: { agentId: saved.agent_id },
+                })
+              }
+            />
+          </>
+        ) : (
+          <MissingRecord />
+        )}
       </Screen>
     </>
   );
@@ -60,7 +73,7 @@ function PracticeGate({ session, voice }: { session: Session; voice: VoiceBridge
     return <PracticeControls session={session} controller={runtime.value} voice={voice} />;
   return (
     <>
-      <Masthead title="Spoken practice" onBack={goBack} />
+      <PageHeader back={goBack} />
       <Screen>
         <Notice title="Practice session unavailable">{runtime.error.message}</Notice>
         <Action
@@ -86,8 +99,6 @@ const phaseLabels = {
   speaking: 'Partner speaking',
   stopping: 'Stopping audio',
 };
-// The fixed controls must leave space for the status and scrolling captions.
-const dockFontSizeLimit = 2;
 
 function PracticeControls({
   session,
@@ -120,7 +131,6 @@ function PracticeControls({
   const active = useRef(false);
   const resumeAttempt = useRef<AbortController | null>(null);
   const endPending = useRef(false);
-  const { colors } = useTheme();
   const navigation = useNavigation();
   const id = session.id;
   const paused = session.status === 'paused';
@@ -262,8 +272,10 @@ function PracticeControls({
         return;
       }
       const result = resumePractice(id);
-      if (result.ok) controller.resumeWith(context.value);
-      else if (result.error.code === 'source_lost') await finishSession(true);
+      if (result.ok) {
+        controller.resumeWith(context.value);
+        if (!controller.getSnapshot().muted && !maxTurns) void controller.listen();
+      } else if (result.error.code === 'source_lost') await finishSession(true);
       else if (result.error.code === 'interaction_busy') setError(result.error.message);
       else controller.resumeFailed(result.error.message);
     } finally {
@@ -275,145 +287,152 @@ function PracticeControls({
   }
 
   const listening = state.phase === 'listening';
+  const automaticTurns = typeof voice.startConversationCapture === 'function';
   const canInterrupt = state.phase === 'responding' || state.phase === 'speaking';
-  const audioChanging = ['starting', 'finishing', 'stopping'].includes(state.phase);
-  const microphone = audioChanging
-    ? null
-    : state.muted
-      ? 'Microphone muted'
-      : listening && !paused
-        ? 'Microphone on'
-        : 'Microphone off';
-  const partialSpeech = state.caption && !state.caption.final ? state.caption.text : null;
-  const playbackCaption = state.reply?.text.slice(0, state.reply.offset);
-  const speakLabel = listening ? 'Finish speaking' : canInterrupt ? 'Interrupt and speak' : 'Speak';
-  const turnDisabled =
+  const lastPartner = [...state.turns].reverse().find((turn) => turn.role === 'assistant');
+  const lastUser = [...state.turns].reverse().find((turn) => turn.role === 'user');
+  const autoListened = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      !lastPartner ||
+      lastPartner.delivery !== 'spoken' ||
+      state.phase !== 'idle' ||
+      state.error ||
+      state.muted ||
+      paused ||
+      ending ||
+      state.closing ||
+      state.recoveryRequired ||
+      maxTurns ||
+      !active.current ||
+      autoListened.current === lastPartner.sequence
+    )
+      return;
+    autoListened.current = lastPartner.sequence;
+    void controller.listen();
+  }, [
+    controller,
+    lastPartner,
+    state.phase,
+    state.error,
+    state.muted,
+    paused,
+    ending,
+    state.closing,
+    state.recoveryRequired,
+    maxTurns,
+  ]);
+  const primaryDisabled =
     ending ||
     state.closing !== null ||
-    paused ||
-    state.recoveryRequired ||
-    state.muted ||
-    (!listening && maxTurns) ||
-    (!listening && !canInterrupt && state.phase !== 'idle');
-  const footer = (
-    <SafeAreaView edges={['bottom']} style={{ backgroundColor: colors.canvas }}>
-      <Stack style={styles.dock}>
-        <Action
-          label={speakLabel}
-          icon="microphone-outline"
-          maxFontSizeMultiplier={dockFontSizeLimit}
-          disabled={turnDisabled}
-          onPress={() => void (listening ? controller.finish() : controller.listen())}
-        />
-        <View style={[layout.spread, styles.actions]}>
-          {canInterrupt && !ending && !state.closing && (
-            <Action
-              label="Stop reply"
-              accessibilityLabel="Stop current reply"
-              maxFontSizeMultiplier={dockFontSizeLimit}
-              small
-              variant="soft"
-              onPress={() => void controller.stop()}
-            />
-          )}
-          <Action
-            label={state.muted ? 'Unmute' : 'Mute'}
-            maxFontSizeMultiplier={dockFontSizeLimit}
-            disabled={ending || state.closing !== null}
-            small
-            variant="soft"
-            onPress={controller.toggleMute}
-          />
-          <Action
-            label={paused ? 'Resume' : 'Pause'}
-            maxFontSizeMultiplier={dockFontSizeLimit}
-            disabled={resuming || ending || state.closing !== null}
-            small
-            variant="soft"
-            onPress={() => void togglePause()}
-          />
-          <Action
-            label={ending ? 'Ending…' : state.closing ? 'Retry saving session' : 'End'}
-            maxFontSizeMultiplier={dockFontSizeLimit}
-            disabled={ending}
-            small
-            variant="danger"
-            onPress={() => void finishSession(state.closing === 'expiry')}
-          />
-        </View>
-      </Stack>
-    </SafeAreaView>
-  );
-
+    resuming ||
+    (!paused &&
+      (state.recoveryRequired ||
+        state.muted ||
+        (!listening && maxTurns) ||
+        (!listening && !canInterrupt && state.phase !== 'idle')));
+  const status = paused
+    ? 'Paused · audio off · timer stopped'
+    : state.muted
+      ? 'Microphone muted'
+      : state.phase === 'speaking'
+        ? 'Partner speaking · mic off'
+        : listening
+          ? automaticTurns
+            ? 'Listening · sends after a 1.5s pause'
+            : 'Your turn · listening'
+          : phaseLabels[state.phase];
+  const replying = state.reply !== null;
+  const previous = replying ? lastUser : lastPartner;
+  const mainText =
+    state.reply?.text ??
+    (listening
+      ? state.caption?.text || 'Go ahead, I’m listening.'
+      : state.phase === 'responding'
+        ? lastUser?.text || 'Preparing a response…'
+        : state.phase === 'idle'
+          ? 'Tap to speak when you’re ready.'
+          : phaseLabels[state.phase]);
   return (
-    <>
-      <Masthead title="Spoken practice" onBack={goBack} />
-      <Screen footer={footer}>
-        <Paper>
-          <AppText kind="label" accessibilityRole="header">
-            {paused ? 'Paused' : phaseLabels[state.phase]}
-          </AppText>
-          {microphone && (
-            <AppText kind="caption" muted>
-              {microphone}
-            </AppText>
-          )}
-          {partialSpeech && (
-            <Stack style={layout.micro}>
-              <AppText kind="caption" muted>
-                You · Partial speech
-              </AppText>
-              <AppText>{partialSpeech}</AppText>
-            </Stack>
-          )}
-          {playbackCaption && <AppText>{playbackCaption}</AppText>}
-        </Paper>
-        <View style={[layout.spread, styles.actions]}>
-          <Pill label={session.intention} />
-          <Pill label={`${clock(seconds)} / ${clock(session.target_minutes * 60)}`} />
-        </View>
-        <AppText kind="title">{brief?.name ?? 'Practice conversation'}</AppText>
-        <AppText muted>{session.focus}</AppText>
+    <ConversationStage
+      name={brief?.name ?? 'Conversation'}
+      clock={`${session.intention[0]!.toUpperCase() + session.intention.slice(1)} · ${clock(seconds)} of ${clock(session.target_minutes * 60)}`}
+      status={status}
+      speaking={state.phase === 'speaking'}
+      paused={paused}
+      muted={state.muted}
+      previous={
+        previous
+          ? {
+              label:
+                previous.role === 'user'
+                  ? 'You'
+                  : `Partner${previous.delivery === 'interrupted' ? ' · interrupted' : ''}`,
+              text: previous.text,
+            }
+          : undefined
+      }
+      mainLabel={replying ? 'Partner' : listening || state.phase === 'responding' ? 'You' : ''}
+      mainText={mainText}
+      spokenOffset={state.reply?.offset}
+      primaryLabel={
+        paused ? 'Resume' : listening ? 'Send now' : canInterrupt ? 'Interrupt' : 'Speak'
+      }
+      primaryIcon={paused ? 'play' : listening ? 'arrow-up' : 'mic'}
+      primaryDisabled={primaryDisabled}
+      onPrimary={() => {
+        if (paused) void togglePause();
+        else void (listening ? controller.finish() : controller.listen());
+      }}
+      onMute={() => {
+        controller.toggleMute();
+        const current = controller.getSnapshot();
+        if (
+          !current.muted &&
+          !paused &&
+          !ending &&
+          !maxTurns &&
+          ['idle', 'stopping'].includes(current.phase)
+        ) {
+          void controller.waitForAudioStop().then(() => {
+            if (active.current) void controller.listen();
+          });
+        }
+      }}
+      onPause={() => void togglePause()}
+      pauseDisabled={resuming}
+      onAskEnd={() => {
+        if (!paused) {
+          void controller.stop();
+          const result = pauseSession(id, true);
+          if (!result.ok) setError(result.error.message);
+        }
+      }}
+      onEnd={() => void finishSession(state.closing === 'expiry')}
+      ending={ending}
+      turns={state.turns}
+      hasUserSpeech={state.turns.some((turn) => turn.role === 'user')}
+    >
+      {seconds >= session.target_minutes * 60 && (
         <AppText kind="caption" muted>
-          {session.save_transcript ? 'Finalized text is saved' : 'Transcript off'} · Audio is never
-          saved
+          Target reached. Wrap up whenever you’re ready.
         </AppText>
-        {seconds >= session.target_minutes * 60 && (
-          <AppText muted>Target reached. You can wrap up whenever you’re ready.</AppText>
-        )}
-        {maxTurns && (
-          <AppText muted>Turn limit reached. End this session to continue in a new one.</AppText>
-        )}
-        {Boolean(error || state.error) && (
-          <Notice title={error && state.closing ? 'Could not save session' : 'Practice update'}>
-            {error || state.error}
-          </Notice>
-        )}
-        {state.unsavedSpeech && (
-          <Notice title="Unfinished speech">That speech was left out of the conversation.</Notice>
-        )}
-        {state.turns.slice(-12).map((turn) => (
-          <Paper key={turn.sequence}>
-            <AppText kind="eyebrow" muted>
-              {turn.role === 'user' ? 'You' : 'Partner'}
-              {turn.delivery === 'interrupted' ? ' · Interrupted' : ''}
-            </AppText>
-            <AppText>{turn.text}</AppText>
-          </Paper>
-        ))}
-      </Screen>
-    </>
+      )}
+      {maxTurns && (
+        <AppText kind="caption" muted>
+          Turn limit reached. End this conversation to continue in a new one.
+        </AppText>
+      )}
+      {Boolean(error || state.error) && (
+        <Notice title={state.closing ? 'Could not save conversation' : 'Conversation update'}>
+          {error || state.error}
+        </Notice>
+      )}
+      {state.unsavedSpeech && (
+        <AppText kind="caption" muted>
+          Unfinished speech was left out of the conversation.
+        </AppText>
+      )}
+    </ConversationStage>
   );
 }
-
-const styles = StyleSheet.create({
-  actions: { flexWrap: 'wrap', gap: 6 },
-  dock: {
-    width: '100%',
-    maxWidth: 760,
-    alignSelf: 'center',
-    gap: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-  },
-});

@@ -35,7 +35,12 @@ import {
   savePracticeSession,
 } from './practice';
 
-type SettingsRow = { transcript_default: number; next_id: number; reset_pending: number };
+type SettingsRow = {
+  transcript_default: number;
+  next_id: number;
+  reset_pending: number;
+  onboarding_complete: number;
+};
 type DraftRow = Omit<PreviewSnapshot['drafts'][number], 'details' | 'transcript'> & {
   details: string | null;
   transcript: string | null;
@@ -73,13 +78,14 @@ function pruneRevisions(db: LocalDatabase, agentId?: AgentId) {
 
 function readLocalLibrary(db: LocalDatabase) {
   const settings = db.getFirstSync<SettingsRow>(
-    'SELECT transcript_default, next_id, reset_pending FROM settings WHERE id = 1',
+    'SELECT transcript_default, next_id, reset_pending, onboarding_complete FROM settings WHERE id = 1',
   );
   if (!settings) throw new Error('Local settings were missing.');
   const snapshot: PreviewSnapshot = {
     ...emptySnapshot(),
     sessions: readPracticeSessions(db),
     transcriptDefault: settings.transcript_default === 1,
+    onboardingComplete: settings.onboarding_complete === 1,
     resetPending: settings.reset_pending === 1,
     inferenceActivity: db
       .getAllSync<{ record: string }>(
@@ -198,6 +204,7 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
         revision,
         turn,
         purgeTranscript,
+        purgeTranscripts,
         removeSession,
         activity,
         startNotesRevision,
@@ -209,6 +216,7 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
         previous.inferenceActivity === next.inferenceActivity &&
         previous.agents === next.agents &&
         previous.transcriptDefault === next.transcriptDefault &&
+        previous.onboardingComplete === next.onboardingComplete &&
         previous.activeSession === next.activeSession &&
         previous.sessions === next.sessions &&
         previous.revisitSchedules === next.revisitSchedules &&
@@ -218,10 +226,11 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
       db.withTransactionSync(() => {
         const prune = new Set<AgentId>();
         db.runSync(
-          'UPDATE settings SET transcript_default = ?, next_id = ?, reset_pending = ? WHERE id = 1',
+          'UPDATE settings SET transcript_default = ?, next_id = ?, reset_pending = ?, onboarding_complete = ? WHERE id = 1',
           Number(next.transcriptDefault),
           nextId,
           Number(next.resetPending),
+          Number(next.onboardingComplete),
         );
         if (next.resetPending && !previous.resetPending) {
           db.runSync('UPDATE endpoint_config SET legacy_pending = 0, record = NULL WHERE id = 1');
@@ -269,6 +278,8 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
               draft.id,
               JSON.stringify(draft.transcript),
             );
+          if (before?.transcript && !draft.transcript)
+            db.runSync('DELETE FROM draft_transcripts WHERE draft_id = ?', draft.id);
         }
         for (const agent of previous.agents) {
           if (!next.agents.some(({ id }) => id === agent.id))
@@ -366,6 +377,8 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
           );
         if (purgeTranscript)
           db.runSync('DELETE FROM practice_turns WHERE session_id = ?', purgeTranscript);
+        for (const id of purgeTranscripts ?? [])
+          db.runSync('DELETE FROM practice_turns WHERE session_id = ?', id);
         if (removeSession)
           db.runSync('DELETE FROM practice_sessions WHERE id = ?', removeSession.id);
         if (previous.activeSession !== next.activeSession && next.activeSession?.connection) {

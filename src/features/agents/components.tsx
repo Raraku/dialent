@@ -3,7 +3,7 @@ import type { AgentBrief, Intention, Result } from '@/domain/contracts';
 import type { BriefConfiguration } from '@/domain/brief-revision';
 import { Disclosure, SectionHeader } from '@/ui/controls';
 import { AppText, Card, Stack } from '@/ui/primitives';
-import { fonts, useTheme } from '@/ui/theme';
+import { useTheme } from '@/ui/theme';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 const intentions = [
@@ -32,12 +32,12 @@ function Segments<T extends string | number>({
       accessibilityLabel={label}
       style={[
         segmentStyles.group,
-        filled ? { gap: 8 } : { padding: 4, backgroundColor: colors.inset },
+        filled ? { gap: 6, width: 210 } : { padding: 4, backgroundColor: colors.soft },
       ]}
     >
       {options.map((option) => {
         const checked = value === option.value;
-        const color = checked ? (filled ? colors.onAccent : colors.accent) : colors.secondary;
+        const color = checked ? (filled ? colors.canvas : colors.text) : colors.secondary;
         return (
           <Pressable
             key={option.value}
@@ -51,32 +51,21 @@ function Segments<T extends string | number>({
               {
                 backgroundColor: checked
                   ? filled
-                    ? colors.accent
+                    ? colors.text
                     : colors.surface
                   : filled
-                    ? colors.soft
+                    ? 'transparent'
                     : 'transparent',
                 opacity: pressed ? 0.75 : 1,
               },
             ]}
           >
-            <AppText kind="label" style={{ fontSize: 13, color, textAlign: 'center' }}>
+            <AppText
+              kind="label"
+              style={{ fontSize: filled ? 14 : 15, color, textAlign: 'center' }}
+            >
               {option.label}
             </AppText>
-            {option.description && (
-              <AppText
-                kind="caption"
-                style={{
-                  color,
-                  textAlign: 'center',
-                  fontSize: 10,
-                  lineHeight: 13,
-                  fontFamily: fonts.semibold,
-                }}
-              >
-                {option.description}
-              </AppText>
-            )}
           </Pressable>
         );
       })}
@@ -124,14 +113,14 @@ export function SessionLengthPicker({
 }
 
 const segmentStyles = StyleSheet.create({
-  group: { flexDirection: 'row', gap: 4, borderRadius: 12 },
+  group: { flexDirection: 'row', gap: 4, borderRadius: 28 },
   segment: {
     flex: 1,
     minWidth: 0,
-    borderRadius: 10,
+    borderRadius: 24,
     minHeight: 44,
     paddingVertical: 8,
-    paddingHorizontal: 4,
+    paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,

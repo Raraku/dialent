@@ -5,21 +5,34 @@ import UIKit
 
 public final class ReparteeVoiceModule: Module {
   private var audio: VoiceExperiment?
+  private var voicesObserver: NSObjectProtocol?
 
   public func definition() -> ModuleDefinition {
     Name("ReparteeVoice")
-    Events("onVoiceEvent")
+    Events("onVoiceEvent", "onSpeechVoicesChanged")
 
-    AsyncFunction("capabilities") {
-      self.experiment().capabilities()
+    OnCreate { [weak self] in
+      if #available(iOS 17.0, *) {
+        self?.voicesObserver = NotificationCenter.default.addObserver(forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+          self?.sendEvent("onSpeechVoicesChanged", [:])
+        }
+      }
+    }
+
+    AsyncFunction("capabilities") { (promise: Promise) in
+      self.experiment().readCapabilities(promise)
     }.runOnQueue(.main)
 
     AsyncFunction("requestPermissions") { (promise: Promise) in
       self.experiment().requestPermissions(promise)
     }.runOnQueue(.main)
 
-    AsyncFunction("startCapture") { (operationId: String) in
-      try self.experiment().startCapture(operationId)
+    AsyncFunction("startCapture") { (operationId: String, promise: Promise) in
+      self.experiment().startCapture(operationId, promise: promise)
+    }.runOnQueue(.main)
+
+    AsyncFunction("startConversationCapture") { (operationId: String, promise: Promise) in
+      self.experiment().startCapture(operationId, automaticTurn: true, promise: promise)
     }.runOnQueue(.main)
 
     AsyncFunction("finishCapture") { (operationId: String) in
@@ -34,8 +47,33 @@ public final class ReparteeVoiceModule: Module {
       self.audio?.stop(operationId)
     }.runOnQueue(.main)
 
+    AsyncFunction("speechOptions") { (promise: Promise) in
+      self.experiment().speechOptions(promise)
+    }.runOnQueue(.main)
+
+    AsyncFunction("setSpeechPreferences") { (engine: String, recognitionLocale: String, voiceLocale: String, voiceIdentifier: String, rate: Double, promise: Promise) in
+      self.experiment().setSpeechPreferences(engine: engine, recognitionLocale: recognitionLocale, voiceLocale: voiceLocale, voiceIdentifier: voiceIdentifier, rate: rate, promise: promise)
+    }.runOnQueue(.main)
+
+    AsyncFunction("installRecognitionModel") { (promise: Promise) in
+      self.experiment().installRecognitionModel(promise)
+    }.runOnQueue(.main)
+
+    AsyncFunction("cancelRecognitionDownload") {
+      self.audio?.cancelRecognitionDownload()
+    }.runOnQueue(.main)
+
+    AsyncFunction("resetSpeechPreferences") {
+      self.audio?.stopAll(reason: "reset")
+      UserDefaults.standard.removeObject(forKey: SpeechPreferences.key)
+    }.runOnQueue(.main)
+
     OnDestroy { [weak self] in
       guard let self else { return }
+      if let observer = self.voicesObserver {
+        NotificationCenter.default.removeObserver(observer)
+        self.voicesObserver = nil
+      }
       DispatchQueue.main.async {
         self.audio?.stopAll(reason: "closed")
         self.audio = nil
@@ -62,7 +100,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     init(_ id: String) { self.id = id }
   }
 
-  private let locale = Locale(identifier: "en-US")
+  private var locale: Locale { Locale(identifier: SpeechPreferences.saved.recognitionLocale) }
   private let session = AVAudioSession.sharedInstance()
   private let synthesizer = AVSpeechSynthesizer()
   private let emit: ([String: Any?]) -> Void
@@ -78,6 +116,14 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   private var draining = false
   private var requestingPermissions = false
   private var lastPartial = ""
+  private let standardInput = StandardSpeechInput()
+  private var standardGeneration = 0
+  private var standardTurn = StandardSpeechTurn()
+  private var turnDetection: SpeechTurnDetection?
+  private var captureReady = false
+  private var advanced: LocalSpeechCapture?
+  private var installing: Task<Void, Never>?
+  private var downloadProgress: Progress?
 
   init(emit: @escaping ([String: Any?]) -> Void) {
     self.emit = emit
@@ -97,30 +143,114 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     deadline?.cancel()
     engine?.stop()
     task?.cancel()
+    advanced?.cancel()
+    installing?.cancel()
     synthesizer.stopSpeaking(at: .immediate)
     if ownsSession { try? session.setActive(false, options: [.notifyOthersOnDeactivation]) }
   }
 
-  func capabilities() -> [String: Any] {
-    let speech = SFSpeechRecognizer(locale: locale)
+  func readCapabilities(_ promise: Promise) {
+    Task { @MainActor in promise.resolve(await capabilities()) }
+  }
+
+  func capabilities() async -> [String: Any] {
+    let preferences = SpeechPreferences.saved
+    let support = await AppleRecognitionSupport.read(preferences)
     #if targetEnvironment(simulator)
       let simulator = true
     #else
       let simulator = false
     #endif
     return [
-      "locale": "en-US",
-      "localRecognition": speech?.supportsOnDeviceRecognition == true,
-      "recognizerAvailable": speech?.isAvailable == true,
+      "locale": preferences.recognitionLocale,
+      "localRecognition": support.effectiveEngine != "unavailable",
+      "recognizerAvailable": support.effectiveEngine == "advanced" || (support.effectiveEngine == "standard" && support.standardAvailable),
       "speechPermission": speechPermission,
       "microphonePermission": microphonePermission,
-      "playbackAvailable": AVSpeechSynthesisVoice(language: "en-US") != nil,
+      "playbackAvailable": preferences.selectedVoice != nil,
+      "recognitionEngine": support.effectiveEngine,
+      "recognitionNeedsDownload": preferences.engine == "advanced" && support.advancedLocale != nil && !support.advancedInstalled,
       "simulator": simulator
     ]
   }
 
+  func speechOptions(_ promise: Promise) {
+    Task { @MainActor in
+      let preferences = SpeechPreferences.saved
+      let support = await AppleRecognitionSupport.read(preferences)
+      var locales = SFSpeechRecognizer.supportedLocales()
+      if #available(iOS 26.0, *), SpeechTranscriber.isAvailable {
+        locales.formUnion(await SpeechTranscriber.supportedLocales)
+      }
+      let names = Locale.current
+      let identifiers = Set(locales.map { $0.identifier.replacingOccurrences(of: "_", with: "-") })
+      let choices = identifiers.map { id in
+        return ["id": id, "name": names.localizedString(forIdentifier: id) ?? id]
+      }.sorted { $0["name"]! < $1["name"]! }
+      let voices: [[String: Any]] = SpeechPreferences.voices.map { voice in
+        ["id": voice.identifier, "name": voice.name, "language": voice.language,
+         "languageName": names.localizedString(forIdentifier: voice.language) ?? voice.language,
+         "quality": voice.quality == .premium ? "premium" : voice.quality == .enhanced ? "enhanced" : "standard"]
+      }
+      promise.resolve([
+        "preferences": preferences.dictionary, "recognition": support.dictionary,
+        "recognitionLocales": choices, "voices": voices,
+        "selectedVoiceIdentifier": preferences.selectedVoice?.identifier ?? "",
+        "downloading": installing != nil,
+        "downloadProgress": downloadProgress?.fractionCompleted ?? 0
+      ])
+    }
+  }
+
+  func setSpeechPreferences(engine: String, recognitionLocale: String, voiceLocale: String, voiceIdentifier: String, rate: Double, promise: Promise) {
+    do {
+      try requireIdle()
+      guard ["automatic", "advanced", "standard"].contains(engine), (0.75...1.25).contains(rate),
+            !recognitionLocale.isEmpty, recognitionLocale.count <= 100,
+            !voiceLocale.isEmpty, voiceLocale.count <= 100,
+            voiceIdentifier.isEmpty || SpeechPreferences.voices.contains(where: { $0.identifier == voiceIdentifier && SpeechPreferences.sameLocale($0.language, voiceLocale) }) else {
+        throw failure("Choose an available language, voice, and speaking rate.")
+      }
+      try SpeechPreferences(engine: engine, recognitionLocale: recognitionLocale, voiceLocale: voiceLocale, voiceIdentifier: voiceIdentifier, rate: rate).save()
+      promise.resolve(nil)
+    } catch { promise.reject("VOICE_SETTINGS", (error as? Exception)?.reason ?? error.localizedDescription) }
+  }
+
+  func installRecognitionModel(_ promise: Promise) {
+    do { try requireIdle() }
+    catch { promise.reject("VOICE_BUSY", (error as? Exception)?.reason ?? error.localizedDescription); return }
+    let preferences = SpeechPreferences.saved
+    installing = Task { @MainActor in
+      defer { installing = nil; downloadProgress = nil }
+      do {
+        guard #available(iOS 26.0, *), SpeechTranscriber.isAvailable,
+              let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: preferences.recognitionLocale)) else {
+          throw failure("Advanced recognition is not supported for this device and language.")
+        }
+        let module = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
+        for reserved in await AssetInventory.reservedLocales where !SpeechPreferences.sameLocale(reserved.identifier, locale.identifier) {
+          await AssetInventory.release(reservedLocale: reserved)
+        }
+        try Task.checkCancellation()
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
+          downloadProgress = request.progress
+          try await request.downloadAndInstall()
+        }
+        try Task.checkCancellation()
+        promise.resolve(nil)
+      } catch {
+        promise.reject("VOICE_MODEL", Task.isCancelled ? "Model download cancelled." : "The Apple recognition model could not be downloaded. Check your connection and available storage, then try again.")
+      }
+    }
+  }
+
+  func cancelRecognitionDownload() {
+    installing?.cancel()
+    downloadProgress?.cancel()
+  }
+
   func requestPermissions(_ promise: Promise) {
-    guard UIApplication.shared.applicationState == .active, operation == nil, !requestingPermissions else {
+    guard UIApplication.shared.applicationState == .active, operation == nil, installing == nil, !requestingPermissions else {
       promise.reject("VOICE_BUSY", "Stop the current test and keep the app open before changing permissions.")
       return
     }
@@ -132,7 +262,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     requestingPermissions = true
     let finish = {
       self.requestingPermissions = false
-      promise.resolve(self.capabilities())
+      self.readCapabilities(promise)
     }
     let requestSpeech = { (granted: Bool) in
       DispatchQueue.main.async {
@@ -176,23 +306,67 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     }
   }
 
-  func startCapture(_ id: String) throws {
-    try requireIdle()
-    guard microphonePermission == "granted", speechPermission == "granted" else {
-      throw failure("Allow microphone and speech recognition access first.")
-    }
-    guard let recognizer = SFSpeechRecognizer(locale: locale),
-          recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else {
-      throw failure("On-device English speech recognition is unavailable. The microphone stayed off.")
-    }
-    let request = SFSpeechAudioBufferRecognitionRequest()
-    request.requiresOnDeviceRecognition = true
-    request.shouldReportPartialResults = true
-    request.taskHint = .dictation
+  func startCapture(_ id: String, automaticTurn: Bool = false, promise: Promise) {
+    do {
+      try requireIdle()
+      guard microphonePermission == "granted", speechPermission == "granted" else {
+        throw failure("Allow microphone and speech recognition access first.")
+      }
+    } catch { promise.reject("VOICE_UNAVAILABLE", (error as? Exception)?.reason ?? error.localizedDescription); return }
     let op = Operation(id)
     operation = op
+    turnDetection = automaticTurn ? SpeechTurnDetection() : nil
+    let receiveAdvanced: (String, Bool, String?) -> Void = { [weak self, weak op] text, final, error in
+      guard let self, let op, self.operation === op else { return }
+      if let error { self.complete(op, kind: "error", detail: error) }
+      else if final { self.clear(); self.event(op, "capture.final", fields: ["text": text]) }
+      else {
+        self.turnDetection?.receiveText(text, at: ProcessInfo.processInfo.systemUptime)
+        self.event(op, "capture.partial", fields: ["text": text])
+      }
+    }
+    Task { @MainActor in
+      do {
+        let preferences = SpeechPreferences.saved
+        let support = await AppleRecognitionSupport.read(preferences)
+        guard operation === op, UIApplication.shared.applicationState == .active else { throw CancellationError() }
+        if #available(iOS 26.0, *), support.effectiveEngine == "advanced", let locale = support.advancedLocale {
+          try session.setCategory(.record, mode: .measurement)
+          try session.setActive(true)
+          ownsSession = true
+          guard session.isInputAvailable else { throw failure("There is no available microphone input.") }
+          try await AssetInventory.reserve(locale: locale)
+          guard operation === op else { throw CancellationError() }
+          let activity: ((Double, TimeInterval) -> Void)? = automaticTurn ? { [weak self, weak op] level, time in
+            guard let self, let op else { return }
+            self.receiveLevel(level, at: time, op: op)
+          } : nil
+          let capture = AdvancedSpeechCapture(locale: locale, activity: activity, update: receiveAdvanced)
+          advanced = capture
+          try await capture.start()
+        } else if support.effectiveEngine == "standard" {
+          try startStandardCapture(op)
+        } else {
+          throw failure(preferences.engine == "advanced" ? "Download the Apple model in Recognition settings before using Advanced recognition." : "On-device recognition is unavailable for the selected language. Choose another language in Recognition settings.")
+        }
+        guard operation === op else { throw CancellationError() }
+        captureReady = true
+        event(op, "capture.started")
+        after(45, op: op) { experiment in experiment.finishCapture(id) }
+        promise.resolve(nil)
+      } catch {
+        if operation === op { clear() }
+        promise.reject("VOICE_UNAVAILABLE", error is CancellationError ? "Recognition cancelled." : ((error as? Exception)?.reason ?? error.localizedDescription))
+      }
+    }
+  }
+
+  private func startStandardCapture(_ op: Operation) throws {
+    guard let recognizer = SFSpeechRecognizer(locale: locale),
+          recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else {
+      throw failure("On-device recognition is unavailable for the selected language. The microphone stayed off.")
+    }
     self.recognizer = recognizer
-    self.request = request
     do {
       try session.setCategory(.record, mode: .measurement)
       try session.setActive(true)
@@ -205,15 +379,8 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
       guard format.sampleRate > 0, format.channelCount > 0 else {
         throw failure("The microphone route could not provide audio.")
       }
-      task = recognizer.recognitionTask(with: request) { [weak self, weak op] result, error in
-        DispatchQueue.main.async {
-          guard let self, let op, self.operation === op else { return }
-          self.received(result, error: error, op: op)
-        }
-      }
-      input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-        request.append(buffer)
-      }
+      startStandardTask(op)
+      input.installTap(onBus: 0, bufferSize: 1024, format: format, block: standardAudioTap(op))
       hasTap = true
       engine.prepare()
       try engine.start()
@@ -222,16 +389,63 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
       if let error = error as? Exception { throw error }
       throw failure("Could not start the microphone. Check the audio route and try again.")
     }
-    event(op, "capture.started")
-    after(45, op: op) { experiment in experiment.finishCapture(id) }
+  }
+
+  private func startStandardTask(_ op: Operation) {
+    guard let recognizer else { return }
+    standardGeneration += 1
+    let generation = standardGeneration
+    task?.cancel()
+    let request = SFSpeechAudioBufferRecognitionRequest()
+    request.requiresOnDeviceRecognition = true
+    request.shouldReportPartialResults = true
+    request.taskHint = .dictation
+    self.request = request
+    task = recognizer.recognitionTask(with: request) { [weak self, weak op] result, error in
+      DispatchQueue.main.async {
+        guard let self, let op, self.operation === op, self.standardGeneration == generation else { return }
+        self.received(result, error: error, op: op)
+      }
+    }
+    standardInput.replace(request)
+  }
+
+  private func standardAudioTap(_ op: Operation) -> AVAudioNodeTapBlock {
+    let sink = standardInput
+    let detect = turnDetection != nil
+    return { [weak self, weak op] buffer, _ in
+      sink.append(buffer)
+      if detect, let level = SpeechAudioLevel.decibels(buffer) {
+        let time = ProcessInfo.processInfo.systemUptime
+        DispatchQueue.main.async { [weak self, weak op] in
+          guard let self, let op else { return }
+          self.receiveLevel(level, at: time, op: op)
+        }
+      }
+    }
+  }
+
+  private func receiveLevel(_ level: Double, at time: TimeInterval, op: Operation) {
+    guard operation === op, captureReady, !draining, turnDetection != nil else { return }
+    let ready = turnDetection!.receiveLevel(level, at: time)
+    if turnDetection!.audible { standardTurn.heardAudio() }
+    // Do not hand off from a delayed audio callback while newer speech may be queued.
+    if ready, ProcessInfo.processInfo.systemUptime - time < 0.25 { finishCapture(op.id) }
   }
 
   func finishCapture(_ id: String) {
-    guard let op = operation, op.id == id, let request, !draining else { return }
+    guard let op = operation, op.id == id, !draining, request != nil || advanced != nil else { return }
     draining = true
-    releaseInput()
-    request.endAudio()
+    turnDetection = nil
     event(op, "capture.draining")
+    if advanced == nil, standardTurn.canFinishCommitted {
+      let text = standardTurn.text
+      clear()
+      event(op, "capture.final", fields: ["text": text])
+      return
+    }
+    if let advanced { advanced.finish() }
+    else { releaseInput(); request?.endAudio() }
     after(3, op: op) { experiment in
       experiment.complete(op, kind: "error", detail: "No final speech result arrived. Try another short turn.")
     }
@@ -239,7 +453,19 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
 
   private func received(_ result: SFSpeechRecognitionResult?, error: Error?, op: Operation) {
     if let result {
-      let text = String(result.bestTranscription.formattedString.prefix(4000))
+      if result.isFinal, result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+         !standardTurn.canFinishCommitted {
+        complete(op, kind: "error", detail: "No final words were recognized. Try another spoken turn.")
+        return
+      }
+      standardTurn.receive(result.bestTranscription.formattedString, final: result.isFinal)
+      let text = standardTurn.text
+      turnDetection?.receiveText(text, at: ProcessInfo.processInfo.systemUptime)
+      if result.isFinal, turnDetection != nil, !draining {
+        if !text.isEmpty { event(op, "capture.partial", fields: ["text": text]) }
+        startStandardTask(op)
+        return
+      }
       if result.isFinal, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         clear()
         event(op, "capture.final", fields: ["text": text])
@@ -261,9 +487,9 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
 
   func play(_ id: String, text: String) throws {
     try requireIdle()
-    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf16.count <= 1000,
-          let voice = AVSpeechSynthesisVoice(language: "en-US") else {
-      throw failure("An English playback voice and a short reply are needed.")
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          let voice = SpeechPreferences.saved.selectedVoice else {
+      throw failure("An installed playback voice and a nonempty reply are needed.")
     }
     let op = Operation(id)
     operation = op
@@ -277,13 +503,16 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     }
     let utterance = AVSpeechUtterance(string: text)
     utterance.voice = voice
-    utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+    utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * Float(SpeechPreferences.saved.rate)))
     self.utterance = utterance
     synthesizer.speak(utterance)
-    if operation === op {
-      after(60, op: op) { experiment in
-        experiment.complete(op, kind: "error", detail: "Playback did not complete in time.")
-      }
+    if operation === op { watchPlayback(op) }
+  }
+
+  // Detect a stalled synthesizer without cutting off a longer reply that is still speaking.
+  private func watchPlayback(_ op: Operation) {
+    after(90, op: op) { experiment in
+      experiment.complete(op, kind: "error", detail: "Playback stopped making progress. Check your audio output and try again.")
     }
   }
 
@@ -293,6 +522,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   }
 
   func stopAll(reason: String) {
+    cancelRecognitionDownload()
     guard let op = operation else { return }
     complete(op, kind: "stopped", detail: reason)
   }
@@ -301,7 +531,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     guard UIApplication.shared.applicationState == .active else {
       throw failure("Keep Repartee in the foreground while testing voice.")
     }
-    guard operation == nil, !requestingPermissions else {
+    guard operation == nil, installing == nil, !requestingPermissions else {
       throw failure("Stop the current voice test before starting another.")
     }
   }
@@ -319,12 +549,19 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     operation = nil
     deadline?.cancel()
     deadline = nil
+    turnDetection = nil
+    captureReady = false
+    standardInput.replace(nil)
+    standardGeneration += 1
+    standardTurn = StandardSpeechTurn()
     releaseInput()
     if !draining { request?.endAudio() }
     task?.cancel()
     task = nil
     request = nil
     recognizer = nil
+    advanced?.cancel()
+    advanced = nil
     draining = false
     lastPartial = ""
     if utterance != nil {
@@ -393,11 +630,15 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   }
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
-    withPlayback(utterance) { experiment, op in experiment.event(op, "playback.started") }
+    withPlayback(utterance) { experiment, op in
+      experiment.watchPlayback(op)
+      experiment.event(op, "playback.started")
+    }
   }
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
     withPlayback(utterance) { experiment, op in
+      experiment.watchPlayback(op)
       experiment.event(op, "playback.progress", fields: ["offset": range.location])
     }
   }

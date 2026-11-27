@@ -19,6 +19,9 @@ import { savedFirecrawl } from '@/services/search/firecrawl-keychain';
 import { resumeLocalReset } from '@/services/storage/reset';
 import { AppText, Button, Notice, Screen } from '@/ui/primitives';
 import { useTheme } from '@/ui/theme';
+import { TextLink } from '@/ui/repartee';
+import { copyDiagnostics } from '@/services/storage/copy-diagnostics';
+import { speechSettingsBridge } from '@/services/voice/native';
 import { createPreviewStore, type PreviewStore } from './model';
 
 const PreviewContext = createContext<PreviewStore | null>(null);
@@ -40,6 +43,7 @@ function ResetRecovery({ store }: { store: PreviewStore }) {
     const clearConnection = async () => {
       recapJobs(store).purge();
       await Promise.all([releasePracticeRuntime(), cancelForeground()]);
+      await speechSettingsBridge?.resetSpeechPreferences();
       const [endpoint, search] = await Promise.all([
         savedConnection.clear(),
         savedFirecrawl.clear(),
@@ -82,6 +86,7 @@ function OpenStore({ store, children }: PropsWithChildren<{ store: PreviewStore 
 }
 
 export function PreviewProvider({ children }: PropsWithChildren) {
+  const [copied, setCopied] = useState('');
   const [store, setStore] = useState<PreviewStore | null>();
   const [attempt, setAttempt] = useState(0);
 
@@ -121,7 +126,11 @@ export function PreviewProvider({ children }: PropsWithChildren) {
       <StartupScreen>
         {store === null ? (
           <>
-            <Notice title="Could not open local data">Try opening your saved data again.</Notice>
+            <AppText kind="title">Your library couldn’t be opened.</AppText>
+            <AppText muted>
+              Nothing has been deleted. Try again, or restart Repartee. Freeing up storage on your
+              iPhone can help.
+            </AppText>
             <Button
               label="Try again"
               onPress={() => {
@@ -129,6 +138,17 @@ export function PreviewProvider({ children }: PropsWithChildren) {
                 setAttempt((value) => value + 1);
               }}
             />
+            <TextLink
+              label="Copy error details"
+              onPress={() => {
+                void copyDiagnostics(
+                  'Repartee 0.1.0\nError: local_library_open_failed\nNo library contents or credentials included.',
+                ).then((ok) =>
+                  setCopied(ok ? 'Error details copied.' : 'Could not copy error details.'),
+                );
+              }}
+            />
+            {Boolean(copied) && <AppText accessibilityLiveRegion="polite">{copied}</AppText>}
           </>
         ) : (
           <AppText accessibilityLiveRegion="polite">Opening Repartee…</AppText>

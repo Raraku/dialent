@@ -101,7 +101,7 @@ export function bindReminderNotifications(
       schedule: ({ id, date }) =>
         native.scheduleNotificationAsync({
           identifier: id,
-          content: { title: 'Repartee', body: 'A conversation is ready to revisit.' },
+          content: { title: 'Repartee', body: 'Time to revisit an agent.' },
           trigger: { type: native.SchedulableTriggerInputTypes.DATE, date },
         }),
       cancel: native.cancelScheduledNotificationAsync,

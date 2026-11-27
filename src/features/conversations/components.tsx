@@ -1,7 +1,9 @@
+import { Pressable, StyleSheet, View } from 'react-native';
 import type { Session } from '@/domain/contracts';
 import { recapStatus } from '@/domain/recap-status';
-import { AppText, Card, Chip } from '@/ui/primitives';
-
+import { AppText } from '@/ui/primitives';
+import { Symbol } from '@/ui/repartee';
+import { fonts, useTheme } from '@/ui/theme';
 export function SessionCard({
   session,
   agentName,
@@ -13,42 +15,62 @@ export function SessionCard({
   historicalPurpose?: string;
   onPress: () => void;
 }) {
-  const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(
-    new Date(session.started_at),
-  );
+  const { colors } = useTheme();
+  const date = new Date(session.started_at).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
   const intention = session.intention[0]!.toUpperCase() + session.intention.slice(1);
   const length =
     session.active_seconds < 60
       ? `${session.active_seconds}s`
       : `${Math.floor(session.active_seconds / 60)} min`;
-  const recap = recapStatus(session);
-  const state = session.connection
-    ? `${session.status === 'interrupted' ? 'Interrupted' : 'Completed'} · ${recap === 'ready' ? 'Recap ready' : recap === 'pending' ? 'Preparing recap' : session.save_transcript ? 'Transcript on' : 'Transcript off'}`
-    : session.recap
-      ? 'Sample recap'
-      : 'Preview · No recap';
+  const status = recapStatus(session);
+  const states = [
+    intention,
+    ...(session.status === 'interrupted' ? ['Ended early'] : []),
+    status === 'ready'
+      ? session.recap?.coverage === 'partial'
+        ? 'Partial recap'
+        : 'Recap'
+      : status === 'pending'
+        ? 'Writing recap'
+        : status === 'not_applicable'
+          ? 'No recap'
+          : 'Recap unavailable',
+    ...(session.save_transcript && !session.transcript_deleted ? ['Transcript'] : []),
+    ...(historicalPurpose ? ['Earlier brief'] : []),
+  ];
   return (
-    <Card
-      label={
-        session.recap
-          ? `Read ${agentName} recap`
-          : session.connection
-            ? `Open ${agentName} session`
-            : `Open ${agentName} preview entry`
-      }
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${agentName} conversation: ${session.focus}`}
       onPress={onPress}
+      style={({ pressed }) => ({
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderColor: colors.border,
+        paddingVertical: 17,
+        gap: 8,
+        opacity: pressed ? 0.6 : 1,
+      })}
     >
-      <Chip label={`${intention} · ${length}`} />
-      <AppText kind="heading">{agentName}</AppText>
-      <AppText>{session.focus}</AppText>
-      {historicalPurpose && (
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <AppText kind="caption" muted>
-          Purpose at the time · {historicalPurpose}
+          {date}
         </AppText>
-      )}
+        <AppText kind="caption" muted>
+          {length}
+        </AppText>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
+        <AppText style={{ flex: 1, fontFamily: fonts.serifRegular, fontSize: 22, lineHeight: 28 }}>
+          {session.focus}
+        </AppText>
+        <Symbol name="chevron-forward" size={16} color={colors.secondary} />
+      </View>
       <AppText kind="caption" muted>
-        {date} · {state}
+        {states.join(' · ')}
       </AppText>
-    </Card>
+    </Pressable>
   );
 }

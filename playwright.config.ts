@@ -4,7 +4,7 @@ export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
-  use: { baseURL: 'http://127.0.0.1:8081', trace: 'retain-on-failure' },
+  use: { baseURL: 'http://127.0.0.1:8131', trace: 'retain-on-failure' },
   projects: [
     {
       name: 'chromium',
@@ -12,9 +12,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run web -- --port 8081',
-    url: 'http://127.0.0.1:8081',
-    reuseExistingServer: !process.env.CI,
+    command: 'node scripts/serve-preview.mjs',
+    url: 'http://127.0.0.1:8131',
+    reuseExistingServer: false,
     timeout: 120_000,
     env: { CI: '1', EXPO_NO_TELEMETRY: '1' },
   },

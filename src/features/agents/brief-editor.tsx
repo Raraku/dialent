@@ -1,5 +1,9 @@
 import { useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
+import type { ComponentProps } from 'react';
+import { usePreview } from '@/preview/store';
+import { useDraftDictation } from './use-draft-dictation';
+import { DraftDictationControls } from './draft-dictation-controls';
 import type { Agent, AgentBrief, Intention, Result } from '@/domain/contracts';
 import { agentBriefSchema } from '@/domain/contracts';
 import type { AgentEditDraft, EditDraftVersion } from '@/domain/agent-edit';
@@ -7,9 +11,27 @@ import { changesPurpose, describeBriefChanges } from '@/preview/edits';
 import type { BriefEditMode } from '@/preview/model';
 import { generateAgentRevision } from '@/services/drafting/agent-revision';
 import { ChoiceGroup, Disclosure, EditorSheet } from '@/ui/controls';
-import { AppText, Button, Card, Field, Notice, Stack } from '@/ui/primitives';
+import { AppText, Button, Field as BaseField, Notice, Stack } from '@/ui/primitives';
 import { useTheme } from '@/ui/theme';
 import { useDraftRequest } from './use-draft-guide';
+
+function Field(props: ComponentProps<typeof BaseField>) {
+  return (
+    <BaseField
+      {...props}
+      style={[
+        {
+          backgroundColor: 'transparent',
+          borderWidth: 0,
+          borderRadius: 0,
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          paddingHorizontal: 0,
+        },
+        props.style,
+      ]}
+    />
+  );
+}
 
 type SavedEditor = {
   draft?: AgentEditDraft;
@@ -52,6 +74,8 @@ export function AgentBriefEditor({
   onApply: (brief: AgentBrief, mode: BriefEditMode, draft: AgentEditDraft | null) => Result<Agent>;
   durable?: SavedEditor;
 }) {
+  const { getSnapshot } = usePreview();
+  const dictation = useDraftDictation(Boolean(durable), getSnapshot);
   const initial = durable?.draft?.brief ?? agent.brief;
   const [saved, setSaved] = useState(durable?.draft ?? null);
   const [brief, setBrief] = useState(initial);
@@ -75,6 +99,7 @@ export function AgentBriefEditor({
 
   function close() {
     guide.cancel();
+    void dictation.cancel();
     onClose();
   }
 
@@ -103,7 +128,7 @@ export function AgentBriefEditor({
   }
 
   function submit() {
-    if (guide.isRunning() || stale) return;
+    if (guide.isRunning() || dictation.isBusy() || stale) return;
     const valid = validate();
     if (!valid) return;
     if (review) {
@@ -123,7 +148,8 @@ export function AgentBriefEditor({
   }
 
   function suggest() {
-    if (!durable?.canSuggest() || guide.isRunning() || !request.trim()) return;
+    if (!durable?.canSuggest() || guide.isRunning() || dictation.isBusy() || !request.trim())
+      return;
     const valid = validate();
     if (!valid) return;
     let expected = saved;
@@ -183,12 +209,7 @@ export function AgentBriefEditor({
   }
   return (
     <EditorSheet
-      title={review ? 'Review agent changes' : 'Edit agent brief'}
-      subtitle={
-        durable
-          ? 'Save a draft and return later. The accepted brief changes when you apply a reviewed revision.'
-          : 'Changes apply to this preview and reset on reload.'
-      }
+      title={review ? 'Review changes' : 'Edit brief'}
       onClose={close}
       footer={
         <>
@@ -278,13 +299,21 @@ export function AgentBriefEditor({
               />
             </Stack>
           ) : (
-            <Notice title="Keep your continuity">
-              These changes preserve the agent&apos;s knowledge area and purpose.
-            </Notice>
+            <AppText muted>Same purpose, so memory and history carry over.</AppText>
           )}
           {changes.map((change) => (
-            <Card key={change.label}>
-              <AppText kind="heading">{change.label}</AppText>
+            <View
+              key={change.label}
+              style={{
+                paddingVertical: 18,
+                gap: 8,
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderColor: colors.border,
+              }}
+            >
+              <AppText kind="caption" muted>
+                {change.label}
+              </AppText>
               <AppText kind="caption" muted>
                 Before
               </AppText>
@@ -292,8 +321,8 @@ export function AgentBriefEditor({
               <AppText kind="caption" muted>
                 After
               </AppText>
-              <AppText>{change.after || 'Not specified'}</AppText>
-            </Card>
+              <AppText kind="subheading">{change.after || 'Not specified'}</AppText>
+            </View>
           ))}
         </>
       ) : guide.pending ? (
@@ -428,13 +457,21 @@ export function AgentBriefEditor({
                   />
                 )}
               </Disclosure>
-              <Disclosure title="Describe an edit to AI">
+              <Disclosure title="Or say what to change…">
                 <Field
                   label="What should change?"
                   value={request}
                   onChangeText={setRequest}
                   multiline
                   maxLength={2000}
+                />
+                <DraftDictationControls
+                  dictation={dictation}
+                  target="answer"
+                  existingText={Boolean(request.trim())}
+                  disabled={guide.pending}
+                  practiceOpen={durable.practiceOpen}
+                  onStart={() => void dictation.start('answer', setRequest)}
                 />
                 <AppText muted>
                   Repartee sends the brief and your edit request to the saved AI endpoint. The
@@ -483,12 +520,8 @@ export function NotesEditor({
   const [error, setError] = useState('');
   return (
     <EditorSheet
-      title="Reference notes"
-      subtitle={
-        localStorage
-          ? 'Optional context saved on this iPhone.'
-          : 'Optional context for this agent. Changes stay in this running preview.'
-      }
+      title="Notes"
+
       onClose={onClose}
       footer={
         <>
@@ -510,7 +543,13 @@ export function NotesEditor({
         onChangeText={setNotes}
         multiline
         maxLength={20_000}
-        hint={`${notes.length.toLocaleString()} / 20,000 characters. Notes provide context; they don't override the agent's purpose.`}
+        hideLabel
+        style={{ minHeight: 340, borderWidth: 0, fontSize: 16, lineHeight: 26 }}
+        hint={
+          localStorage
+            ? 'Shared with your AI provider when included in a conversation.'
+            : 'Notes stay in this running preview.'
+        }
         {...(error ? { error } : {})}
       />
     </EditorSheet>

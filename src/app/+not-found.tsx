@@ -1,14 +1,9 @@
-import { router } from 'expo-router';
-import { ErrorState, Screen } from '@/ui/primitives';
-
+import { Screen } from '@/ui/primitives';
+import { MissingRecord } from '@/ui/repartee';
 export default function NotFoundScreen() {
   return (
     <Screen>
-      <ErrorState
-        title="This page isn't available"
-        detail="Return to your agents to continue."
-        onRetry={() => router.replace('/')}
-      />
+      <MissingRecord />
     </Screen>
   );
 }

@@ -6,6 +6,7 @@ Phase 1 decisions and the Phase 2 product specification are complete. The baseli
 
 | Document | Purpose |
 | --- | --- |
+| [Current redesign](redesign.md) | Authoritative full-app design, migration coverage and verification. |
 | [Overview](overview.md) | Product goals, agent/session model, core loop, and scope. |
 | [Agent creation](agent-creation.md) | Goal discovery, draft/review flow, generated prompts, and agent revisions. |
 | [Creation contract](creation-contract.md) | Brief/draft schemas, provenance, review rules, compiler inputs, and change scope. |
@@ -19,6 +20,7 @@ Phase 1 decisions and the Phase 2 product specification are complete. The baseli
 | [Phase 1 decisions](phase-1-decisions.md) | Cost/storage choices, BYOK and account research, sources, and feasibility gates. |
 | [UI components](components.md) | Shared controls, agent/conversation components, preview interactions, and verification. |
 | [Voice Lab](voice-lab.md) | Native playback, interruption, and on-device recognition experiment. |
+| [Apple speech settings](apple-speech.md) | Recognition engines, model downloads, installed voices, speed, and local previews. |
 | [Development guide](development.md) | Current scaffold, local commands, verified checks, and pending device gate. |
 | [Troubleshooting](troubleshooting.md) | Recovery for connection, drafting, practice, local storage, and voice failures. |
 | [Private iOS pilot](pilot.md) | Tester description, privacy and deletion copy, and distribution prerequisites. |

@@ -1,5 +1,8 @@
 # Screens and user flows
 
+> Superseded for screens and navigation by the [11 November redesign](redesign.md).
+> The earlier specification below is retained as historical context.
+
 The implemented preview follows the [supplied visual exports](../design/), including their pale blue surfaces, Newsreader display type, and Inter interface text. This document describes the intended workflows and accessibility behavior. See [UI implementation](components.md) for the screen-by-screen mapping and current preview boundaries.
 
 

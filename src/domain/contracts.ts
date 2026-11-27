@@ -74,6 +74,7 @@ export const recapSchema = z.strictObject({
     .max(6)
     .optional(),
   source_turn_sequences: z.array(z.number().int().positive()).max(40).optional(),
+  takeaway_sources: z.array(z.array(z.number().int().positive()).min(1).max(3)).max(6).optional(),
   expression_suggestion: z
     .strictObject({
       text: text(500),
@@ -107,10 +108,11 @@ export const practiceTurnSchema = z
   .strictObject({
     sequence: z.number().int().positive(),
     role: z.enum(['user', 'assistant']),
-    text: text(4000),
+    text: z.string().trim().min(1),
     delivery: z.enum(['final', 'spoken', 'interrupted']),
   })
-  .refine((turn) => (turn.role === 'user') === (turn.delivery === 'final'));
+  .refine((turn) => (turn.role === 'user') === (turn.delivery === 'final'))
+  .refine((turn) => turn.role !== 'user' || turn.text.length <= 4000);
 export type PracticeTurn = z.infer<typeof practiceTurnSchema>;
 
 const memorySourceSchema = z.strictObject({
@@ -135,10 +137,38 @@ export const contextNoteTextLimit = 500;
 const contextNoteIdSchema = text(120).brand<'ContextNoteId'>();
 export type ContextNoteId = z.infer<typeof contextNoteIdSchema>;
 export const contextNoteInputSchema = z.strictObject({ text: text(contextNoteTextLimit) });
-export const contextNoteSchema = contextNoteInputSchema.extend({
-  id: contextNoteIdSchema,
-  saved_at: z.iso.datetime(),
+export const webContextBlockLimit = 1200;
+export const maxWebContextSelection = 3;
+
+const webSourceSchema = z.strictObject({
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(600)
+    .refine((value) => {
+      try {
+        const url = new URL(value);
+        return !url.username && !url.password;
+      } catch {
+        return false;
+      }
+    }),
+  title: text(180),
+  heading: text(160).optional(),
 });
+export const webContextBlockSchema = z.strictObject({
+  text: text(webContextBlockLimit),
+  web_source: webSourceSchema,
+});
+export type WebContextBlock = z.infer<typeof webContextBlockSchema>;
+
+export const contextNoteSchema = z
+  .strictObject({
+    id: contextNoteIdSchema,
+    saved_at: z.iso.datetime(),
+    text: text(webContextBlockLimit),
+    web_source: webSourceSchema.optional(),
+  })
+  .refine((note) => note.web_source !== undefined || note.text.length <= contextNoteTextLimit);
 export type ContextNote = z.infer<typeof contextNoteSchema>;
 
 export const sessionSchema = z.strictObject({
@@ -151,6 +181,7 @@ export const sessionSchema = z.strictObject({
   saved_preferences: z.array(memoryPreferenceSchema).max(maxMemoryPreferences).optional(),
   context_note_ids: z.array(contextNoteIdSchema).max(maxContextNotes).optional(),
   context_notes: z.array(contextNoteSchema).max(maxContextNotes).optional(),
+  forgotten_memory: z.array(text(500)).max(12).optional(),
   intention: intentionSchema,
   focus: text(500),
   scenario: scenarioSchema.nullable(),
@@ -232,6 +263,8 @@ export type ModelEvent =
       transport?: 'streaming' | 'json';
       reached_output_limit?: true;
       context_note?: string;
+      web_blocks?: WebContextBlock[];
+      imported_web_blocks?: WebContextBlock[];
     }
   | { type: 'response.failed'; code: AppErrorCode; message?: string };
 export type SpeechEvent =

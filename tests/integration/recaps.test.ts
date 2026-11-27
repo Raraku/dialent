@@ -137,6 +137,7 @@ describe('practice recaps', () => {
       expression_suggestion: { text: response.expression_suggestion.text },
     });
     expect(session().recap?.source_turn_sequences).toBeUndefined();
+    expect(session().recap?.takeaway_sources).toBeUndefined();
     expect(session().recap?.expression_suggestion?.turn_sequence).toBeUndefined();
     expect(JSON.stringify(store.getSnapshot())).not.toContain(turns[1]!.text);
     expect(nextFocus(agent, store.getSnapshot().sessions).focus).toBe(response.next_conversation);
@@ -184,6 +185,7 @@ describe('practice recaps', () => {
         coverage: 'partial',
         evidence_mode: 'retained_turns',
         source_turn_sequences: [1, 2],
+        takeaway_sources: [[1], [2]],
         expression_suggestion: { turn_sequence: 2 },
       },
     });

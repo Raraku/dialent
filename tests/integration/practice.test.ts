@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { sessionIdSchema, type PracticeTurn } from '@/domain/contracts';
+import { practiceTurnSchema, sessionIdSchema, type PracticeTurn } from '@/domain/contracts';
+import { FixtureTextProvider } from '@/fixtures/text-provider';
 import type { ModelRequest, TextGenerationPort } from '@/services/ports';
 import { createPracticeController } from '@/services/practice/controller';
 import {
@@ -7,7 +8,7 @@ import {
   practiceInstructions,
   practiceMessages,
 } from '@/services/practice/context';
-import { isContextSaveRequest } from '@/services/practice/context-tool';
+import { isContextSaveRequest, webContextSaveRequest } from '@/services/practice/context-tool';
 import type { VoiceBridge, VoiceEvent } from '@/services/voice/contracts';
 
 function voiceFixture() {
@@ -16,6 +17,9 @@ function voiceFixture() {
     capabilities: vi.fn(),
     requestPermissions: vi.fn(),
     startCapture: vi.fn<VoiceBridge['startCapture']>().mockResolvedValue(undefined),
+    startConversationCapture: vi
+      .fn<NonNullable<VoiceBridge['startConversationCapture']>>()
+      .mockResolvedValue(undefined),
     finishCapture: vi.fn<VoiceBridge['finishCapture']>().mockResolvedValue(undefined),
     play: vi.fn<VoiceBridge['play']>().mockResolvedValue(undefined),
     stop: vi.fn<VoiceBridge['stop']>().mockResolvedValue(undefined),
@@ -38,7 +42,7 @@ function runtime(
   notes?: string,
   context: Pick<
     Parameters<typeof createPracticeController>[0],
-    'saveContext' | 'refreshInstructions'
+    'saveContext' | 'saveWebContext' | 'refreshInstructions'
   > = {},
 ) {
   const voice = voiceFixture();
@@ -101,6 +105,92 @@ describe('spoken practice runtime', () => {
     ])
       expect(isContextSaveRequest(comment)).toBe(false);
   });
+  it('waits for finalized speech after an automatic handoff and sends only one request', async () => {
+    const { controller, bridge, emit, requests, disconnect } = runtime();
+    try {
+      await controller.listen();
+      expect(bridge.startCapture).not.toHaveBeenCalled();
+      const operationId = bridge.startConversationCapture.mock.calls[0]![0];
+      emit({ operationId, sequence: 1, kind: 'capture.started' });
+      emit({ operationId, sequence: 2, kind: 'capture.partial', text: 'I think' });
+      emit({ operationId, sequence: 3, kind: 'capture.draining' });
+      expect(controller.getSnapshot().phase).toBe('finishing');
+      expect(requests).toHaveLength(0);
+      emit({
+        operationId,
+        sequence: 4,
+        kind: 'capture.final',
+        text: 'I think the layers came later.',
+      });
+      emit({ operationId, sequence: 5, kind: 'capture.final', text: 'Duplicate result' });
+      await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(1));
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.messages.at(-1)?.content).toBe('I think the layers came later.');
+      const playback = bridge.play.mock.calls[0]![0];
+      emit({ operationId: playback, sequence: 1, kind: 'playback.finished' });
+      await controller.listen();
+      expect(bridge.startConversationCapture).toHaveBeenCalledTimes(2);
+      expect(controller.getSnapshot().caption).toBeNull();
+    } finally {
+      disconnect();
+      await controller.waitForAudioStop();
+    }
+  });
+
+  it('keeps Send now available and never sends an empty finalized turn', async () => {
+    const { controller, bridge, emit, requests, disconnect } = runtime();
+    try {
+      await controller.listen();
+      const operationId = bridge.startConversationCapture.mock.calls[0]![0];
+      emit({ operationId, sequence: 1, kind: 'capture.started' });
+      await controller.finish();
+      expect(bridge.finishCapture).toHaveBeenCalledWith(operationId);
+      emit({ operationId, sequence: 2, kind: 'capture.final', text: '  ' });
+      expect(requests).toHaveLength(0);
+      expect(bridge.play).not.toHaveBeenCalled();
+    } finally {
+      disconnect();
+      await controller.waitForAudioStop();
+    }
+  });
+
+  it.each(['finished', 'interrupted'] as const)(
+    'plays a longer reply and records the %s text',
+    async (ending) => {
+      const reply = 'A longer spoken explanation can include a useful example. '.repeat(100).trim();
+      const { controller, bridge, emit, recorded, pause, disconnect } = runtime(
+        new FixtureTextProvider([reply.slice(0, 950), reply.slice(950)]),
+      );
+      try {
+        await controller.open();
+        expect(bridge.play).toHaveBeenCalledTimes(1);
+        const [operationId, played] = bridge.play.mock.calls[0]!;
+        expect(played).toBe(reply);
+        emit({ operationId, sequence: 1, kind: 'playback.started' });
+        emit({ operationId, sequence: 2, kind: 'playback.progress', offset: 4500 });
+        expect(controller.getSnapshot().reply?.offset).toBe(4500);
+        if (ending === 'finished') emit({ operationId, sequence: 3, kind: 'playback.finished' });
+        else await controller.stop();
+        const expected = {
+          sequence: 1,
+          role: 'assistant',
+          text: ending === 'finished' ? reply : reply.slice(0, 4500).trim(),
+          delivery: ending === 'finished' ? 'spoken' : 'interrupted',
+        };
+        expect(recorded).toEqual([expected]);
+        expect(practiceTurnSchema.parse(recorded[0])).toEqual(expected);
+        expect(pause).not.toHaveBeenCalled();
+        expect(controller.getSnapshot().error).toBe('');
+        expect(
+          practiceTurnSchema.safeParse({ ...expected, role: 'user', delivery: 'final' }).success,
+        ).toBe(false);
+      } finally {
+        disconnect();
+        await controller.waitForAudioStop();
+      }
+    },
+  );
+
   it('keeps the newest maximum-length turn even when practice context is full at wrap-up', () => {
     const setup = {
       intention: 'build',
@@ -190,7 +280,7 @@ describe('spoken practice runtime', () => {
       const opened = bridge.play.mock.calls[0]![0];
       emit({ kind: 'playback.finished', operationId: opened, sequence: 1 });
       await controller.listen();
-      const operation = bridge.startCapture.mock.calls[0]![0];
+      const operation = bridge.startConversationCapture.mock.calls[0]![0];
       emit({ kind: 'capture.started', operationId: operation, sequence: 1 });
       emit({ kind: 'capture.partial', operationId: operation, sequence: 2, text: 'Remember that' });
       expect(saveContext).not.toHaveBeenCalled();
@@ -210,7 +300,7 @@ describe('spoken practice runtime', () => {
       await controller.listen();
       emit({
         kind: 'capture.final',
-        operationId: bridge.startCapture.mock.calls[1]![0],
+        operationId: bridge.startConversationCapture.mock.calls[1]![0],
         sequence: 1,
         text: 'What should we practise next?',
       });
@@ -224,10 +314,91 @@ describe('spoken practice runtime', () => {
     }
   });
 
+  it('imports recent web blocks only after an explicit finalized request', async () => {
+    expect(webContextSaveRequest('Search for basalt and save the relevant sections.')).toBe(
+      'search',
+    );
+    expect(webContextSaveRequest('Please save those search results.')).toBe('recent');
+    expect(webContextSaveRequest('Look up basalt but do not save it.')).toBeUndefined();
+    expect(webContextSaveRequest('Save sections from my attachment for later.')).toBeUndefined();
+    const blocks = [
+      {
+        text: 'Basalt cools quickly at the surface.',
+        web_source: { url: 'https://museum.example/basalt', title: 'City Museum' },
+      },
+    ];
+    const requests: ModelRequest[] = [];
+    const provider: TextGenerationPort = {
+      async *stream(request) {
+        requests.push(request);
+        const frame = { request_id: request.request_id, generation: request.generation };
+        if (request.webContextImport === 'recent') {
+          yield {
+            ...frame,
+            sequence: 0,
+            payload: { type: 'response.completed', imported_web_blocks: blocks },
+          };
+        } else {
+          yield {
+            ...frame,
+            sequence: 0,
+            payload: { type: 'text.delta', text: 'The museum describes basalt.' },
+          };
+          yield {
+            ...frame,
+            sequence: 1,
+            payload: { type: 'response.completed', web_blocks: blocks },
+          };
+        }
+      },
+    };
+    const saveWebContext = vi.fn(() => ({ ok: true as const, value: 1 }));
+    const { controller, bridge, emit, disconnect } = runtime(provider, undefined, {
+      saveWebContext,
+    });
+    try {
+      await controller.listen();
+      emit({
+        kind: 'capture.final',
+        operationId: bridge.startConversationCapture.mock.calls[0]![0],
+        sequence: 1,
+        text: 'Look up basalt.',
+      });
+      await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(1));
+      expect(requests[0]?.webContextImport).toBeUndefined();
+      expect(saveWebContext).not.toHaveBeenCalled();
+      emit({ kind: 'playback.finished', operationId: bridge.play.mock.calls[0]![0], sequence: 1 });
+      await controller.listen();
+      const capture = bridge.startConversationCapture.mock.calls[1]![0];
+      emit({
+        kind: 'capture.partial',
+        operationId: capture,
+        sequence: 1,
+        text: 'Save those search results',
+      });
+      expect(saveWebContext).not.toHaveBeenCalled();
+      emit({
+        kind: 'capture.final',
+        operationId: capture,
+        sequence: 2,
+        text: 'Save those search results.',
+      });
+      await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(2));
+      expect(requests[1]).toMatchObject({ webContextImport: 'recent', recentWebBlocks: blocks });
+      expect(saveWebContext).toHaveBeenCalledExactlyOnceWith(3, blocks);
+      expect(bridge.play.mock.calls[1]?.[1]).toBe(
+        'I saved 1 source excerpt for future conversations.',
+      );
+    } finally {
+      disconnect();
+      await controller.waitForAudioStop();
+    }
+  });
+
   it('drains one final recognition event at end without requesting another reply', async () => {
     const { controller, bridge, emit, requests, disconnect } = runtime();
     await controller.listen();
-    const operationId = bridge.startCapture.mock.calls[0]![0];
+    const operationId = bridge.startConversationCapture.mock.calls[0]![0];
     emit({ kind: 'capture.started', operationId, sequence: 1 });
     const frozen = controller.finishForRecap();
     expect(controller.finishForRecap(true)).toBe(frozen);
@@ -249,7 +420,7 @@ describe('spoken practice runtime', () => {
     try {
       const { controller, bridge, emit, disconnect } = runtime();
       await controller.listen();
-      const operationId = bridge.startCapture.mock.calls[0]![0];
+      const operationId = bridge.startConversationCapture.mock.calls[0]![0];
       emit({ kind: 'capture.started', operationId, sequence: 1 });
       const frozen = controller.finishForRecap();
       await vi.advanceTimersByTimeAsync(750);
@@ -278,7 +449,7 @@ describe('spoken practice runtime', () => {
       text: 'A short geology',
     });
     emit({ kind: 'playback.finished', operationId: opening, sequence: 3 });
-    const capture = bridge.startCapture.mock.calls[0]![0];
+    const capture = bridge.startConversationCapture.mock.calls[0]![0];
     emit({ kind: 'capture.started', operationId: capture, sequence: 1 });
     emit({ kind: 'capture.partial', operationId: capture, sequence: 2, text: 'Partial words' });
     expect(requests).toHaveLength(1);
@@ -354,7 +525,7 @@ describe('spoken practice runtime', () => {
     });
     const { controller, bridge, emit, pause, recorded } = result;
     await controller.listen();
-    const muted = bridge.startCapture.mock.calls[0]![0];
+    const muted = bridge.startConversationCapture.mock.calls[0]![0];
     emit({ kind: 'capture.partial', operationId: muted, sequence: 1, text: 'Partial words.' });
     controller.toggleMute();
     emit({ kind: 'capture.final', operationId: muted, sequence: 2, text: 'Muted text.' });
@@ -395,7 +566,7 @@ describe('spoken practice runtime', () => {
     await controller.open();
     emit({ kind: 'playback.finished', operationId: bridge.play.mock.calls[0]![0], sequence: 1 });
     await controller.listen();
-    const before = bridge.startCapture.mock.calls[0]![0];
+    const before = bridge.startConversationCapture.mock.calls[0]![0];
     emit({
       kind: 'capture.final',
       operationId: before,
@@ -404,7 +575,7 @@ describe('spoken practice runtime', () => {
     });
     await vi.waitFor(() => expect(controller.getSnapshot().recoveryRequired).toBe(true));
     await controller.listen();
-    expect(bridge.startCapture).toHaveBeenCalledTimes(1);
+    expect(bridge.startConversationCapture).toHaveBeenCalledTimes(1);
     await controller.waitForAudioStop();
     controller.resumeWith({
       text: 'Revalidated erosion instructions.',
@@ -415,7 +586,7 @@ describe('spoken practice runtime', () => {
     expect(controller.getSnapshot()).toMatchObject({ error: '', recoveryRequired: false });
 
     await controller.listen();
-    const after = bridge.startCapture.mock.calls[1]![0];
+    const after = bridge.startConversationCapture.mock.calls[1]![0];
     emit({ kind: 'capture.final', operationId: before, sequence: 2, text: 'Late recognition.' });
     emit({ kind: 'capture.final', operationId: after, sequence: 1, text: 'My next answer.' });
     await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(2));

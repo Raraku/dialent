@@ -14,8 +14,8 @@ export interface LocalDatabase {
 export function migrateDatabase(db: LocalDatabase) {
   // The caller validates the restored library before committing this migration.
   const version = db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version;
-  if (version === 13) return;
-  if (version === undefined || version < 0 || version > 13)
+  if (version === 15) return;
+  if (version === undefined || version < 0 || version > 15)
     throw new Error('Unsupported local database version.');
   if (version === 0)
     db.execSync(`
@@ -183,14 +183,39 @@ export function migrateDatabase(db: LocalDatabase) {
     `);
   if (version < 12)
     db.execSync(`
-      CREATE TABLE draft_transcripts (
-        draft_id TEXT PRIMARY KEY NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
-        messages TEXT NOT NULL CHECK (json_valid(messages) AND json_type(messages) = 'array'
-          AND json_array_length(messages) <= ${maxDraftTranscriptMessages})
-      );
-    `);
-  db.execSync(`
-    ALTER TABLE settings ADD COLUMN firecrawl_enabled INTEGER NOT NULL DEFAULT 0 CHECK (firecrawl_enabled IN (0, 1));
-    PRAGMA user_version = 13;
+    CREATE TABLE draft_transcripts (
+      draft_id TEXT PRIMARY KEY NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+      messages TEXT NOT NULL CHECK (json_valid(messages) AND json_type(messages) = 'array'
+        AND json_array_length(messages) <= ${maxDraftTranscriptMessages})
+    );
   `);
+  const settingsColumns = db.getAllSync<{ name: string }>('PRAGMA table_info(settings)');
+  if (!settingsColumns.some((column) => column.name === 'onboarding_complete'))
+    db.execSync(
+      'ALTER TABLE settings ADD COLUMN onboarding_complete INTEGER NOT NULL DEFAULT 0 CHECK (onboarding_complete IN (0, 1));',
+    );
+  if (version < 14)
+    db.execSync(`
+      CREATE TABLE practice_turns_v14 (
+        session_id TEXT NOT NULL,
+        retained INTEGER NOT NULL DEFAULT 1 CHECK (retained = 1),
+        sequence INTEGER NOT NULL CHECK (sequence > 0),
+        role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+        text TEXT NOT NULL CHECK (length(text) > 0 AND (role = 'assistant' OR length(text) <= 4000)),
+        delivery TEXT NOT NULL CHECK (
+          (role = 'user' AND delivery = 'final') OR
+          (role = 'assistant' AND delivery IN ('spoken', 'interrupted'))
+        ),
+        PRIMARY KEY (session_id, sequence),
+        FOREIGN KEY (session_id, retained) REFERENCES practice_sessions(id, save_transcript) ON DELETE CASCADE
+      );
+      INSERT INTO practice_turns_v14 SELECT session_id, retained, sequence, role, text, delivery FROM practice_turns;
+      DROP TABLE practice_turns;
+      ALTER TABLE practice_turns_v14 RENAME TO practice_turns;
+    `);
+  if (!settingsColumns.some((column) => column.name === 'firecrawl_enabled'))
+    db.execSync(
+      'ALTER TABLE settings ADD COLUMN firecrawl_enabled INTEGER NOT NULL DEFAULT 0 CHECK (firecrawl_enabled IN (0, 1));',
+    );
+  db.execSync('PRAGMA user_version = 15;');
 }

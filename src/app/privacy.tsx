@@ -1,92 +1,162 @@
+import { useState } from 'react';
 import { router } from 'expo-router';
+import { Alert, View } from 'react-native';
 import { usePreview } from '@/preview/store';
-import { AppText, Button, Card, Screen } from '@/ui/primitives';
-
+import { cancelForeground } from '@/services/foreground';
+import { recapJobs } from '@/features/conversations/recap-runtime';
+import { releasePracticeRuntime } from '@/features/conversations/practice-runtime';
+import { finishLocalRemoval } from '@/features/conversations/local-removal';
+import { AppText, Button, Notice, Screen } from '@/ui/primitives';
+import { BottomSheet, Group, ListRow, Symbol, TextLink } from '@/ui/repartee';
 export default function PrivacyScreen() {
-  const { localStorage } = usePreview();
+  const store = usePreview();
+  const [deleting, setDeleting] = useState(false);
+  const [scope, setScope] = useState<'transcripts' | 'drafts' | 'all'>('all');
+  const [error, setError] = useState('');
+  function remove() {
+    const labels = {
+      transcripts: 'saved transcripts',
+      drafts: 'unfinished drafts',
+      all: 'everything',
+    };
+    Alert.alert(
+      `Delete ${labels[scope]}?`,
+      scope === 'all'
+        ? 'All agents, notes, history, memory, your provider keys, usage records and reminders will be deleted from this phone. This can’t be undone.'
+        : scope === 'transcripts'
+          ? 'Saved setup and conversation transcripts will be deleted. Recaps stay with source links and copied passages removed. The current conversation will end.'
+          : 'All unfinished agents and saved brief edit drafts will be deleted. Accepted agents and conversations stay.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: `Delete ${labels[scope]}`,
+          style: 'destructive',
+          onPress: () => {
+            if (scope === 'transcripts') {
+              const result = store.deleteSavedTranscripts();
+              if (!result.ok) {
+                setError(result.error.message);
+                return;
+              }
+              finishLocalRemoval(store, result.value);
+            } else if (scope === 'drafts') {
+              const result = store.deleteUnfinishedDrafts();
+              if (!result.ok) {
+                setError(result.error.message);
+                return;
+              }
+              void cancelForeground();
+            } else {
+              const active = store.getSnapshot().activeSession;
+              const result = store.reset();
+              if (!result.ok) {
+                setError(result.error.message);
+                return;
+              }
+              void cancelForeground();
+              if (active) void releasePracticeRuntime(active.id);
+              recapJobs(store).purge();
+            }
+            setDeleting(false);
+          },
+        },
+      ],
+    );
+  }
+  const explanations = [
+    [
+      'phone-portrait-outline',
+      'Stays on this phone',
+      'Agents, drafts, notes, recaps, memory and history. Your provider keys are in Keychain. There is no cloud copy.',
+    ],
+    [
+      'paper-plane-outline',
+      'Sent to your AI provider',
+      'Your goal, brief, relevant notes, saved context, attachment excerpts and finished speech can be sent for a reply. Your provider decides how long to keep them.',
+    ],
+    [
+      'mic-off-outline',
+      'Never kept',
+      'Audio. Speech is transcribed on the phone during each turn, then discarded.',
+    ],
+  ] as const;
   return (
-    <Screen>
-      {!localStorage && (
-        <AppText muted>
-          The browser preview keeps sample data in memory. These details describe the iPhone app.
-        </AppText>
-      )}
-      <Card>
-        <AppText kind="heading">On your iPhone</AppText>
-        <AppText>
-          Repartee saves your agents, drafts, notes, practice history, recaps, and conversation
-          memory on this iPhone. Your AI and Firecrawl keys stay in Keychain. Repartee has no cloud
-          library or account.
-        </AppText>
-        <AppText>
-          Spoken setup and practice process microphone audio on the iPhone during each turn.
-        </AppText>
-      </Card>
-      <Card>
-        <AppText kind="heading">Text you share with AI</AppText>
-        <AppText>
-          After you allow sharing, Repartee sends relevant text directly to your saved AI endpoint.
-          Requests can include goals, briefs, selected notes, attachment excerpts, saved context,
-          finalized speech, and recap summaries. Your provider controls how it uses and retains the
-          text.
-        </AppText>
-        <AppText>
+    <>
+      <Screen>
+        <AppText kind="title">Privacy & data</AppText>
+        {explanations.map(([icon, title, text]) => (
+          <View key={title} style={{ gap: 10 }}>
+            <Symbol name={icon} size={24} />
+            <AppText kind="subheading">{title}</AppText>
+            <AppText muted>{text}</AppText>
+          </View>
+        ))}
+        <AppText kind="caption" muted>
           Files are read on this phone. Repartee sends the reviewed text and filename for the
           conversation, then discards the attachment. The discussion may appear in transcripts or
           recaps.
         </AppText>
-        <AppText>
-          Notes you ask an agent to remember are kept in Conversation memory. You can remove them
+        <AppText kind="caption" muted>
+          Full transcript saving is optional. With saving off, finished conversation text stays in
+          memory for the conversation and up to five minutes afterward for its recap. Saved setup
+          transcripts expire with an unfinished draft after 30 days of inactivity.
+        </AppText>
+        <AppText kind="caption" muted>
+          Notes you ask an agent to remember are kept in What it remembers. You can remove them
           there.
         </AppText>
-        <AppText>
-          Use Stop sharing text in AI connection to turn off future sharing and keep your
-          connection. The connection test uses a sample prompt.
+        <AppText kind="caption" muted>
+          Optional web tools use practice queries. Firecrawl receives the query, and your AI
+          endpoint receives the results. With OpenRouter web tools enabled, OpenRouter can share
+          queries and public URLs with its search and fetch services. If you ask to save results,
+          selected excerpts and links stay in the agent’s memory even when transcripts are off.
         </AppText>
-        <AppText>
-          If you enable Firecrawl, it receives search queries your agent writes during practice.
-          Queries can include words from the conversation. Search results go to your AI endpoint.
-          You can turn off web search and remove the key in AI connection.
+        <TextLink label="Manage AI connection" onPress={() => router.push('/connection')} />
+        <TextLink label="Delete data…" danger onPress={() => setDeleting(true)} />
+        {Boolean(error) && <Notice title="Could not delete data">{error}</Notice>}
+      </Screen>
+      <BottomSheet label="delete data" visible={deleting} onClose={() => setDeleting(false)}>
+        <AppText kind="heading">Delete data</AppText>
+        <Group>
+          {(['transcripts', 'drafts', 'all'] as const).map((item, index) => (
+            <ListRow
+              key={item}
+              label={
+                item === 'transcripts'
+                  ? 'Saved transcripts only'
+                  : item === 'drafts'
+                    ? 'Unfinished drafts'
+                    : 'Everything'
+              }
+              last={index === 2}
+              onPress={() => setScope(item)}
+            >
+              {scope === item && <Symbol name="checkmark-circle" />}
+            </ListRow>
+          ))}
+        </Group>
+        <AppText muted>
+          {scope === 'transcripts'
+            ? 'Recaps stay, marked as transcript removed.'
+            : scope === 'drafts'
+              ? `${store.drafts.length + Object.keys(store.agentEdits).length} drafts. Accepted agents stay.`
+              : 'All agents, history, memory, your provider keys and reminders.'}
         </AppText>
-        <AppText>
-          If you enable OpenRouter web tools, OpenRouter can send search queries and public page
-          URLs from practice to the services that run those tools. You can turn off OpenRouter web
-          tools in AI connection.
+        <AppText kind="caption" muted>
+          This can’t be undone, and there’s no backup. Your AI provider may keep its own records.
         </AppText>
-        {localStorage && (
-          <Button
-            label="Manage AI connection"
-            variant="secondary"
-            onPress={() => router.push('/connection')}
-          />
-        )}
-      </Card>
-      <Card>
-        <AppText kind="heading">Transcripts and recaps</AppText>
-        <AppText>
-          Full transcript saving is off by default. An opted-in setup transcript lasts until its
-          draft is activated, discarded, or expires after 30 days of inactivity. An opted-in
-          practice transcript stays with its conversation until you delete it.
-        </AppText>
-        <AppText>
-          With saving off, finalized practice text stays in memory for the conversation and for up
-          to five minutes afterward so Repartee can make a recap. The recap and conversation history
-          can stay saved.
-        </AppText>
-      </Card>
-      <Card>
-        <AppText kind="heading">Remove saved data</AppText>
-        <AppText>
-          Open a recap to delete its transcript or conversation. Delete an agent from its detail
-          screen. You can view or clear request timings, status, and reported token counts in AI
-          usage and diagnostics.
-        </AppText>
-        <AppText>
-          Use Delete all local data in Settings to remove the library, saved connections and keys,
-          diagnostics, and reminders from this iPhone. Ask your providers about deleting text they
-          already received.
-        </AppText>
-      </Card>
-    </Screen>
+        <Button
+          label={
+            scope === 'all'
+              ? 'Delete everything'
+              : scope === 'drafts'
+                ? 'Delete unfinished drafts'
+                : 'Delete saved transcripts'
+          }
+          onPress={remove}
+        />
+        <TextLink label="Cancel" onPress={() => setDeleting(false)} />
+      </BottomSheet>
+    </>
   );
 }

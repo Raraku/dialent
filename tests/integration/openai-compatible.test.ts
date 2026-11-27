@@ -161,6 +161,52 @@ describe('OpenAI-compatible connection', () => {
     });
   });
 
+  it.each(['json', 'streaming'] as const)(
+    'accepts a complete long %s spoken reply while preserving the requested token limit',
+    async (transport) => {
+      const reply = 'Here is a longer explanation with a concrete example. '.repeat(100).trim();
+      const response = () =>
+        transport === 'json'
+          ? Response.json({
+              choices: [{ finish_reason: 'stop', message: { content: reply } }],
+              usage: { completion_tokens: 315 },
+            })
+          : wire(
+              sse(
+                delta(reply.slice(0, 900)),
+                delta(reply.slice(900)),
+                terminal,
+                { choices: [], usage: { completion_tokens: 315 } },
+                '[DONE]',
+              ),
+            );
+      const send = vi.fn<FetchTransport>().mockImplementation(async () => response());
+      const events = await collect(provider(send));
+      expect(
+        events
+          .filter(({ payload }) => payload.type === 'text.delta')
+          .map(({ payload }) => (payload.type === 'text.delta' ? payload.text : ''))
+          .join(''),
+      ).toBe(reply);
+      expect(events.at(-1)?.payload).toMatchObject({
+        type: 'response.completed',
+        output_tokens: 315,
+      });
+      expect(JSON.parse(String(send.mock.calls[0]![1].body))).toMatchObject({
+        max_completion_tokens: 4096,
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+
+      // Drafting, recaps, and the connection probe can still request their own text bounds.
+      const bounded = await collect(provider(async () => response(), { maxCharacters: 1000 }));
+      expect(bounded.at(-1)?.payload).toMatchObject({
+        type: 'response.failed',
+        code: 'invalid_response',
+        message: 'HTTP 200. The assistant reply exceeded the text size limit.',
+      });
+    },
+  );
+
   it.each(['Firecrawl', 'OpenRouter'])(
     'can save a context note when %s web tools are enabled',
     async (webProvider) => {
@@ -258,7 +304,7 @@ describe('OpenAI-compatible connection', () => {
       expect(records[0]).toMatchObject({
         purpose: 'connection_test',
         outcome: 'completed',
-        output_limit: 512,
+        output_limit: 2048,
         transport: 'json',
         http_status: 200,
         input_tokens: 13,
@@ -291,7 +337,7 @@ describe('OpenAI-compatible connection', () => {
         http_status: 200,
         input_tokens: 21,
         output_tokens: 0,
-        output_limit: 1024,
+        output_limit: 4096,
       });
       await collect(
         provider(async () =>
@@ -380,7 +426,7 @@ describe('OpenAI-compatible connection', () => {
     expect(JSON.parse(String(init.body))).toMatchObject({
       model: 'test-model',
       stream: true,
-      max_completion_tokens: 512,
+      max_completion_tokens: 2048,
       messages: [
         { role: 'system', content: 'Answer in plain text.' },
         { role: 'user', content: 'Say hello.' },
@@ -406,7 +452,7 @@ describe('OpenAI-compatible connection', () => {
     ).toBe(true);
     expect(JSON.parse(String(send.mock.calls[0]![1].body))).toMatchObject({
       store: false,
-      max_completion_tokens: 1024,
+      max_completion_tokens: 4096,
       stream_options: { include_usage: true },
     });
   });
@@ -424,7 +470,7 @@ describe('OpenAI-compatible connection', () => {
     const init = send.mock.calls[0]![1];
     expect(new Headers(init.headers).has('Authorization')).toBe(false);
     const body = JSON.parse(String(init.body));
-    expect(body).toMatchObject({ stream: false, max_tokens: 1024 });
+    expect(body).toMatchObject({ stream: false, max_tokens: 4096 });
     expect(body).not.toHaveProperty('max_completion_tokens');
     expect(body).not.toHaveProperty('store');
   });

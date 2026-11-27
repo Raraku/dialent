@@ -1,20 +1,10 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import type { AgentBrief } from '@/domain/contracts';
 import { fieldOrigin, type DraftDetails } from '@/domain/draft-guidance';
-import {
-  Action,
-  CaptionRow,
-  Icon,
-  Paper,
-  Pill,
-  Rule,
-  TextAction,
-  editorialStyles as layout,
-} from '@/ui/editorial';
-import { AppText, Notice, Stack } from '@/ui/primitives';
-import { fonts, largeTextScale, useTheme } from '@/ui/theme';
-
+import { AppText, Button, Notice, Stack } from '@/ui/primitives';
+import { Symbol, TextLink } from '@/ui/repartee';
+import { useTheme } from '@/ui/theme';
 export function BriefReview({
   brief,
   draftDetails,
@@ -37,232 +27,147 @@ export function BriefReview({
   onCreate: () => void;
 }) {
   const { colors } = useTheme();
-  const largeText = useWindowDimensions().fontScale > largeTextScale;
-  const [showScope, setShowScope] = useState(true);
-  const suggestedLabel = (path: string, value: string) =>
-    fieldOrigin(draftDetails, path, '') === 'Suggested' ? `${value} · Suggested` : value;
-  const actions = () => (
-    <Stack style={{ gap: 8 }}>
-      <Action label="Create agent" icon="robot-outline" onPress={onCreate} />
-      <Action
-        label="Refine by typing"
-        icon="text-box-edit-outline"
-        variant="soft"
-        onPress={onRefine}
-      />
-    </Stack>
+  const [details, setDetails] = useState(false);
+  const section = (label: string, content: React.ReactNode, path?: string) => (
+    <View
+      style={{
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderColor: colors.border,
+        paddingVertical: 18,
+        gap: 8,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <AppText kind="caption" muted>
+          {label}
+        </AppText>
+        {path && fieldOrigin(draftDetails, path, 'Suggested') === 'Suggested' && (
+          <View
+            style={{
+              backgroundColor: colors.inset,
+              borderRadius: 6,
+              paddingHorizontal: 7,
+              paddingVertical: 2,
+            }}
+          >
+            <AppText kind="caption" muted style={{ fontSize: 11 }}>
+              Suggested
+            </AppText>
+          </View>
+        )}
+      </View>
+      {content}
+    </View>
   );
   return (
     <>
-      <View style={[layout.spread, styles.reviewBar]}>
-        <TextAction label="Refine" icon="chevron-left" onPress={onRefine} />
-        {!largeText && (
-          <AppText kind="subheading" numberOfLines={1} style={styles.reviewTitle}>
+      <View style={{ gap: 5 }}>
+        <AppText kind="caption" muted>
+          {brief.knowledge_area}
+        </AppText>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Edit agent name and brief"
+          onPress={onRefine}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}
+        >
+          <AppText kind="title" style={{ flex: 1 }}>
             {brief.name}
           </AppText>
-        )}
-        <TextAction label="Save draft" muted onPress={onSave} />
+          <Symbol name="pencil" size={17} color={colors.secondary} />
+        </Pressable>
       </View>
-      {saved && (
-        <Notice title="Draft saved">
-          {localStorage
-            ? 'You can resume it from Agents on this device.'
-            : 'You can resume it from Agents in this preview.'}
-        </Notice>
-      )}
+      <View>
+        {section(
+          'Purpose',
+          <AppText kind="subheading">{brief.primary_objective}</AppText>,
+          'primary_objective',
+        )}
+        {section(
+          'How you’ll talk',
+          <AppText>{brief.approach.preferences.join(' ')}</AppText>,
+          'approach',
+        )}
+        {section(
+          'First conversation',
+          <Stack style={{ gap: 6 }}>
+            <AppText>{brief.first_conversation.focus}</AppText>
+            <AppText kind="caption" muted>
+              {brief.default_intention[0]!.toUpperCase() + brief.default_intention.slice(1)} · 10
+              min
+            </AppText>
+          </Stack>,
+          'first_conversation',
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: details }}
+          onPress={() => setDetails((value) => !value)}
+          style={{
+            minHeight: 54,
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderColor: colors.border,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <AppText style={{ flex: 1 }}>More details</AppText>
+          <AppText kind="caption" muted>
+            Scope, notes
+          </AppText>
+          <Symbol
+            name={details ? 'chevron-down' : 'chevron-forward'}
+            size={16}
+            color={colors.secondary}
+          />
+        </Pressable>
+        {details && (
+          <Stack style={{ paddingVertical: 18 }}>
+            <AppText kind="caption" muted>
+              Opening question
+            </AppText>
+            <AppText>{brief.first_conversation.opening_question}</AppText>
+            {brief.starting_point && <AppText>Starting point · {brief.starting_point}</AppText>}
+            {brief.scenario && <AppText>The situation · {brief.scenario.situation}</AppText>}
+            <AppText kind="caption" muted>
+              In scope
+            </AppText>
+            {brief.scope.include.length ? (
+              brief.scope.include.map((item) => <AppText key={item}>{item}</AppText>)
+            ) : (
+              <AppText>Start from your purpose and refine as needed.</AppText>
+            )}
+            {brief.scope.exclude.length > 0 && (
+              <AppText kind="caption" muted>
+                Outside the scope
+              </AppText>
+            )}
+            {brief.scope.exclude.map((item) => (
+              <AppText key={item}>{item}</AppText>
+            ))}
+            <AppText kind="caption" muted>
+              Notes
+            </AppText>
+            <AppText>{notes || 'No notes added.'}</AppText>
+          </Stack>
+        )}
+      </View>
+      <View style={{ flexGrow: 1, minHeight: 20 }} />
       {Boolean(error) && <Notice title="Could not create this agent">{error}</Notice>}
-      {actions()}
-      <Paper tone="inset" style={largeText ? undefined : layout.spread}>
-        <View style={largeText ? undefined : styles.grow}>
-          <AppText kind="eyebrow" muted>
-            {localStorage ? 'Agent brief' : 'Preview brief'}
-          </AppText>
-          <AppText kind="subheading">{brief.name}</AppText>
+      {saved && (
+        <TextLink
+          label={localStorage ? 'Draft saved on this phone' : 'Draft saved in this preview'}
+          onPress={onSave}
+        />
+      )}
+      <Stack style={{ alignItems: 'stretch', gap: 4 }}>
+        <Button label="Create agent" onPress={onCreate} />
+        <View style={{ alignItems: 'center' }}>
+          <TextLink label="Refine by talking" onPress={onRefine} />
         </View>
-        <Pill label="Draft ready to create" tone="mint" center />
-      </Paper>
-      <Paper style={styles.brief}>
-        <View style={styles.section}>
-          <CaptionRow
-            title="Your purpose"
-            detail={fieldOrigin(draftDetails, 'primary_objective', 'From your input')}
-          />
-          <AppText
-            kind="heading"
-            style={{ fontFamily: fonts.serifRegular, fontSize: 25, lineHeight: 32 }}
-          >
-            “{brief.primary_objective}”
-          </AppText>
-        </View>
-        <Rule />
-        <View style={styles.section}>
-          <CaptionRow
-            title="How we’ll talk"
-            detail={fieldOrigin(draftDetails, 'approach', 'Conversation approach')}
-          />
-          <AppText>{brief.approach.preferences.join(' ')}</AppText>
-          <View style={styles.tags}>
-            <Pill label="Conversational" icon="message-text-outline" />
-            <Pill label="Ungraded" icon="timer-off-outline" />
-            <Pill label="Real examples" icon="console" />
-          </View>
-        </View>
-        {brief.scenario && (
-          <>
-            <Rule />
-            <View style={styles.section}>
-              <CaptionRow
-                title="Preparation scenario"
-                detail={brief.scenario.event_date ?? undefined}
-              />
-              <AppText>{brief.scenario.situation}</AppText>
-              {brief.scenario.audience && (
-                <AppText muted>Audience · {brief.scenario.audience}</AppText>
-              )}
-              {brief.scenario.ai_role && (
-                <AppText muted>
-                  Partner’s role · {suggestedLabel('scenario.ai_role', brief.scenario.ai_role)}
-                </AppText>
-              )}
-              {brief.scenario.position && (
-                <AppText muted>Position · {brief.scenario.position}</AppText>
-              )}
-            </View>
-          </>
-        )}
-        <Rule />
-        <View style={[styles.section, { backgroundColor: colors.soft }]}>
-          <View style={[layout.spread, styles.reviewBar]}>
-            <Pill label="First conversation" tone="green" icon="play-circle-outline" />
-            <AppText kind="caption" style={{ color: colors.accent }}>
-              Session 1
-            </AppText>
-          </View>
-          <AppText kind="subheading">{brief.first_conversation.focus}</AppText>
-          <CaptionRow
-            title="Default intention"
-            detail={fieldOrigin(draftDetails, 'default_intention', 'Suggested')}
-          />
-          <AppText kind="label" style={{ textTransform: 'capitalize' }}>
-            {brief.default_intention}
-          </AppText>
-          <Paper style={{ padding: 12, gap: 4 }}>
-            <AppText kind="eyebrow" muted>
-              Sample opening
-            </AppText>
-            <AppText kind="quote" style={{ color: colors.accent }}>
-              “{brief.first_conversation.opening_question}”
-            </AppText>
-          </Paper>
-        </View>
-        <Rule />
-        <View style={[styles.section, { backgroundColor: colors.canvas }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Scope, boundaries & notes"
-            accessibilityState={{ expanded: showScope }}
-            aria-expanded={showScope}
-            onPress={() => setShowScope((open) => !open)}
-            style={[layout.spread, { minHeight: 48 }]}
-          >
-            <Icon name="tune" color={colors.secondary} />
-            <AppText kind="subheading" style={styles.grow}>
-              Scope, boundaries &amp; notes
-            </AppText>
-            <Icon name={showScope ? 'chevron-up' : 'chevron-down'} color={colors.secondary} />
-          </Pressable>
-          {showScope && (
-            <>
-              <AppText kind="eyebrow" muted>
-                {fieldOrigin(draftDetails, 'knowledge_area', 'Topic')}
-              </AppText>
-              <View style={layout.inline}>
-                <Icon name="database-outline" />
-                <AppText style={styles.grow}>{brief.knowledge_area}</AppText>
-              </View>
-              {brief.starting_point && (
-                <>
-                  <CaptionRow
-                    title="Starting point"
-                    detail={fieldOrigin(draftDetails, 'starting_point', 'From your input')}
-                  />
-                  <AppText>{brief.starting_point}</AppText>
-                </>
-              )}
-              <AppText kind="eyebrow" muted>
-                In scope
-              </AppText>
-              {brief.scope.include.length ? (
-                <View style={styles.tags}>
-                  {brief.scope.include.map((item, index) => (
-                    <Pill
-                      key={index}
-                      label={suggestedLabel(`scope.include.${index}`, item)}
-                      dot
-                      tone="soft"
-                    />
-                  ))}
-                </View>
-              ) : (
-                <AppText kind="caption" muted>
-                  Start from your purpose and refine the scope as needed.
-                </AppText>
-              )}
-              <AppText kind="eyebrow" muted>
-                Out of scope
-              </AppText>
-              {brief.scope.exclude.length ? (
-                <View style={styles.tags}>
-                  {brief.scope.exclude.map((item, index) => (
-                    <Pill
-                      key={index}
-                      label={suggestedLabel(`scope.exclude.${index}`, item)}
-                      icon="close"
-                    />
-                  ))}
-                </View>
-              ) : (
-                <AppText kind="caption" muted>
-                  No extra boundaries added.
-                </AppText>
-              )}
-              <AppText kind="eyebrow" muted>
-                Reference notes
-              </AppText>
-              {notes.trim() ? (
-                <Paper style={{ padding: 12 }}>
-                  <View style={layout.inline}>
-                    <Icon name="file-document-outline" />
-                    <AppText style={styles.grow}>{notes}</AppText>
-                  </View>
-                </Paper>
-              ) : (
-                <AppText kind="caption" muted>
-                  No notes added.
-                </AppText>
-              )}
-            </>
-          )}
-        </View>
-      </Paper>
-      <View style={layout.inline}>
-        <Icon name="shield-check-outline" />
-        <AppText kind="caption" muted style={styles.grow}>
-          {localStorage
-            ? 'Repartee saves this reviewed brief on this device. Conversations are ungraded.'
-            : 'This preview uses your reviewed brief during this run. Conversations are ungraded.'}
-        </AppText>
-      </View>
-      {actions()}
+      </Stack>
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  reviewBar: { flexWrap: 'wrap' },
-  reviewTitle: { flex: 1, textAlign: 'center' },
-  grow: { flex: 1, minWidth: 0 },
-  brief: { overflow: 'hidden', padding: 0, gap: 0 },
-  section: { padding: 20, gap: 10 },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-});

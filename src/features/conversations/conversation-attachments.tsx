@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, View } from 'react-native';
 import {
   attachmentCountLimit,
@@ -9,6 +8,7 @@ import {
 } from '@/services/practice/attachments';
 import { attachmentFormats, pickContextFile } from '@/services/practice/pick-context-file';
 import { AppText, Field, Notice, Stack } from '@/ui/primitives';
+import { CircleButton, Group, Symbol } from '@/ui/repartee';
 import { useTheme } from '@/ui/theme';
 
 export type AttachmentDraft = PickedAttachment & { id: number };
@@ -74,7 +74,7 @@ export function ConversationAttachments({
           opacity: locked || full ? 0.6 : pressed ? 0.7 : 1,
         })}
       >
-        <Ionicons accessible={false} color={colors.accent} name="attach-outline" />
+        <Symbol name="attach-outline" />
         <AppText kind="label" style={{ color: colors.accent }}>
           {picking ? 'Reading attachment…' : 'Add attachment'}
         </AppText>
@@ -86,14 +86,7 @@ export function ConversationAttachments({
               ? 'Review the extracted text in this preview.'
               : 'Your AI provider receives these filenames and excerpts for this conversation.'}
           </AppText>
-          <View
-            style={{
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              borderWidth: 1,
-              borderRadius: 16,
-            }}
-          >
+          <Group>
             {files.map((file, index) => (
               <View
                 key={file.id}
@@ -118,12 +111,7 @@ export function ConversationAttachments({
                       opacity: pressed ? 0.6 : 1,
                     })}
                   >
-                    <Ionicons
-                      accessible={false}
-                      color={colors.accent}
-                      name="document-text-outline"
-                      size={17}
-                    />
+                    <Symbol name="document-text-outline" size={17} />
                     <View style={{ flex: 1, paddingVertical: 8 }}>
                       <AppText numberOfLines={2}>{file.name}</AppText>
                       {file.excerpt && (
@@ -132,30 +120,17 @@ export function ConversationAttachments({
                         </AppText>
                       )}
                     </View>
-                    <Ionicons
-                      accessible={false}
-                      color={colors.accent}
-                      name={editing === file.id ? 'chevron-up' : 'chevron-down'}
-                      size={16}
-                    />
+                    <Symbol name={editing === file.id ? 'chevron-up' : 'chevron-down'} size={16} />
                   </Pressable>
                   {!locked && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Remove ${file.name}`}
-                      style={{
-                        width: 48,
-                        height: 48,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
+                    <CircleButton
+                      icon="close"
+                      label={`Remove ${file.name}`}
                       onPress={() => {
                         onChange(files.filter((item) => item.id !== file.id));
                         if (editing === file.id) setEditing(null);
                       }}
-                    >
-                      <Ionicons accessible={false} name="close" size={20} color={colors.text} />
-                    </Pressable>
+                    />
                   )}
                 </View>
                 {editing === file.id && (
@@ -178,7 +153,7 @@ export function ConversationAttachments({
                 )}
               </View>
             ))}
-          </View>
+          </Group>
         </>
       ) : (
         <AppText kind="caption" muted>

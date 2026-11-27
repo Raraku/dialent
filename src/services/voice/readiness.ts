@@ -2,8 +2,10 @@ import type { VoiceCapabilities } from './contracts';
 
 export function recognitionReadiness(capabilities: VoiceCapabilities | null): string | null {
   if (!capabilities) return 'Voice is unavailable in this build.';
+  if (capabilities.recognitionNeedsDownload)
+    return 'Download the Apple model in Recognition settings before starting.';
   if (!capabilities.localRecognition)
-    return 'On-device English speech recognition is unavailable. The microphone stays off.';
+    return 'On-device speech recognition is unavailable for the selected language. The microphone stays off.';
   if (
     [capabilities.microphonePermission, capabilities.speechPermission].some(
       (permission) => permission === 'denied' || permission === 'restricted',
@@ -23,6 +25,8 @@ export function recognitionReadiness(capabilities: VoiceCapabilities | null): st
 export function voiceReadiness(capabilities: VoiceCapabilities | null): string | null {
   return (
     recognitionReadiness(capabilities) ??
-    (capabilities?.playbackAvailable ? null : 'An English playback voice is required for practice.')
+    (capabilities?.playbackAvailable
+      ? null
+      : 'An installed playback voice is required for practice.')
   );
 }
