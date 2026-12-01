@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { PracticeTurn } from '@/domain/contracts';
+import type { PracticeVisual } from '@/domain/practice-visual';
 import { AppText, Button, Screen, Stack } from '@/ui/primitives';
 import {
   BottomSheet,
@@ -12,6 +13,7 @@ import {
   type SymbolName,
 } from '@/ui/repartee';
 import { fonts, useTheme } from '@/ui/theme';
+import { PracticeVisualCard } from './practice-visual';
 import { useSpokenScroll } from './use-spoken-scroll';
 export type ConversationStageProps = {
   name: string;
@@ -24,6 +26,7 @@ export type ConversationStageProps = {
   mainLabel: string;
   mainText: string;
   spokenOffset?: number | undefined;
+  visual?: PracticeVisual | null;
   primaryLabel: string;
   primaryIcon: SymbolName;
   primaryDisabled: boolean;
@@ -271,6 +274,7 @@ export function ConversationStage(props: ConversationStageProps) {
               </AppText>
             </View>
           </Stack>
+          {props.visual && <PracticeVisualCard visual={props.visual} />}
         </View>
         {props.children}
       </Screen>

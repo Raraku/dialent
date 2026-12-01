@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { requestIdSchema, type EventEnvelope, type ModelEvent } from '@/domain/contracts';
 import type { ModelRequest, TextGenerationPort } from '@/services/ports';
 import { testConnection } from '@/services/inference/connection-test';
+import { generateReply } from '@/services/inference/generate-text';
+import { fixturePracticeVisuals } from '@/fixtures/practice-visuals';
 import { bindInferenceActivity, type InferenceActivity } from '@/services/inference/activity';
 import { openRouterBaseUrl } from '@/services/inference/openrouter-web';
 import {
@@ -77,6 +79,38 @@ const delta = (content: string) => ({
 const terminal = { choices: [{ index: 0, finish_reason: 'stop', delta: {} }] };
 
 describe('OpenAI-compatible connection', () => {
+  it.each(['json', 'streaming'])(
+    'delivers narration and a visual through %s without requiring tools',
+    async (format) => {
+      const visual = fixturePracticeVisuals['agent-indexes']!;
+      const spoken = 'The index adds two milliseconds in this example.';
+      const block = `\n\n\`\`\`practice-visual\n${JSON.stringify(visual)}\n\`\`\``;
+      const send = vi.fn<FetchTransport>().mockImplementation(async () =>
+        format === 'json'
+          ? Response.json({
+              choices: [{ finish_reason: 'stop', message: { content: spoken + block } }],
+            })
+          : wire(
+              sse(
+                delta(spoken),
+                delta(block.slice(0, 10)),
+                delta(block.slice(10)),
+                terminal,
+                '[DONE]',
+              ),
+            ),
+      );
+      const input = { ...request, practiceVisual: { previous: visual } };
+      const reply = await generateReply(provider(send), input, new AbortController().signal);
+      expect(reply).toEqual({ ok: true, value: { text: spoken, visual } });
+      const body = JSON.parse(String(send.mock.calls[0]![1].body));
+      expect(body).not.toHaveProperty('tools');
+      expect(body.messages[0].content).toContain('practice-visual');
+      expect(body.messages[1].content).toContain(JSON.stringify(visual));
+      expect(body.messages.at(-1)).toEqual(request.messages[0]);
+    },
+  );
+
   it.each(['json', 'streaming'])('reads one complete %s save-context call', async (format) => {
     const call = { index: 0, id: 'call_note', type: 'function' } as const;
     const args = '{"text":"I use basalt in the workshop."}';

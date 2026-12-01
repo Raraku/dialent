@@ -17,6 +17,7 @@ import {
   contextToolName,
   parseContextToolArguments,
 } from '@/services/practice/context-tool';
+import { visualReplyInstructions } from '@/services/practice/visual-reply';
 import { beginInferenceActivity, reportedTokenSchema, type InferenceActivity } from './activity';
 import {
   importWebContextTool,
@@ -521,16 +522,27 @@ export function createOpenAICompatibleProvider(
         : allowSearch
           ? `\n\n${webSearchInstructions}`
           : '';
+      const practiceVisual =
+        request.purpose === 'conversation' ? request.practiceVisual : undefined;
       const messages: ChatMessage[] = [
         {
           role: 'system',
           content:
             request.instructions +
             webInstructions +
+            (practiceVisual ? `\n\n${visualReplyInstructions}` : '') +
             (webImport === 'search'
               ? '\n\nThe user asked to import source excerpts. Search the public web for relevant evidence. A separate step selects excerpts for saving. For hosted search, reply briefly using citations from the search results.'
               : ''),
         },
+        ...(practiceVisual?.previous
+          ? [
+              {
+                role: 'user' as const,
+                content: `Previous Practice visual (reference JSON):\n${JSON.stringify(practiceVisual.previous)}`,
+              },
+            ]
+          : []),
         ...request.messages,
       ];
 

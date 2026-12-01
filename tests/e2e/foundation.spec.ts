@@ -156,6 +156,54 @@ test('direct Start bypasses setup and leaves an honest preview', async ({ page }
   await expect(page.getByRole('button', { name: 'Configure conversation' })).toHaveCount(0);
 });
 
+for (const { agent, kind, title, mark, count, dark } of [
+  {
+    agent: 'agent-kubernetes',
+    kind: 'sketch',
+    title: 'Quorum with one member offline',
+    mark: 'path',
+    count: 7,
+    dark: true,
+  },
+  {
+    agent: 'agent-indexes',
+    kind: 'bar',
+    title: 'Write latency with and without the index',
+    mark: 'rect',
+    count: 2,
+    dark: false,
+  },
+  {
+    agent: 'agent-monetary-policy',
+    kind: 'line',
+    title: 'Inflation approaching a 2% target',
+    mark: 'circle',
+    count: 5,
+    dark: true,
+  },
+]) {
+  test(`Practice displays a ${kind} beside the sample reply on a small screen`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
+    await page.goto(`/agents/${agent}`);
+    await page.getByRole('button', { name: 'Start conversation', exact: true }).click();
+    const visual = page.getByTestId(`practice-visual-${kind}`);
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
+    await expect(page.getByText('Sample reply · microphone off', { exact: true })).toBeVisible();
+    await expect(visual.locator('svg')).toBeVisible();
+    await expect(visual.locator(`svg ${mark}`)).toHaveCount(count);
+    if (kind !== 'sketch') await expect(page.getByText('Illustrative data')).toBeVisible();
+    const bounds = await visual.boundingBox();
+    expect(bounds?.width).toBeGreaterThan(200);
+    expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(320);
+    await expect(
+      page.getByRole('button', { name: 'End conversation', exact: true }),
+    ).toBeInViewport();
+  });
+}
+
 test('per-agent conversations filter and open recaps', async ({ page }) => {
   await page.goto('/agents/agent-indexes/conversations');
   await expect(page.getByRole('heading', { name: 'Conversations', exact: true })).toBeVisible();
@@ -177,7 +225,7 @@ test('per-agent conversations filter and open recaps', async ({ page }) => {
   ).toBeVisible();
   await page.getByRole('button', { name: /What it remembers/ }).click();
   await expect(page.getByRole('heading', { name: 'What it remembers' })).toBeVisible();
-  await expect(page.getByText(/Say “Remember that…” during a conversation/)).toBeVisible();
+  await expect(page.getByText(/Say “Remember that…” to save a note/)).toBeVisible();
 });
 
 test('notes edit and cancellation preserve the saved value', async ({ page }) => {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { AppState } from 'react-native';
 import { indexDialogue } from '@/fixtures/data';
+import { fixturePracticeVisuals } from '@/fixtures/practice-visuals';
 import { LivePractice } from '@/features/conversations/live-practice';
 import { ConversationStage } from '@/features/conversations/conversation-stage';
 import { usePreview } from '@/preview/store';
@@ -114,6 +115,7 @@ function PreviewConversation({ sessionId }: { sessionId: string }) {
       mainText={
         interrupted ? 'Your words will appear here when speaking in the iPhone app.' : partner
       }
+      visual={fixturePracticeVisuals[agent.id] ?? null}
       primaryIcon={paused ? 'play' : interrupted ? 'arrow-up' : 'mic'}
       primaryLabel={paused ? 'Resume' : interrupted ? 'Done speaking' : 'Interrupt'}
       primaryDisabled={false}

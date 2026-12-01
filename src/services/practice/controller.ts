@@ -5,6 +5,7 @@ import {
   type SessionId,
   type WebContextBlock,
 } from '@/domain/contracts';
+import type { PracticeVisual } from '@/domain/practice-visual';
 import { generateReply } from '@/services/inference/generate-text';
 import { foregroundBusyMessage, reserveForeground } from '@/services/foreground';
 import type { TextGenerationPort } from '@/services/ports';
@@ -26,6 +27,7 @@ type Snapshot = {
   muted: boolean;
   caption: { text: string; final: boolean } | null;
   reply: Reply | null;
+  visual: PracticeVisual | null;
   turns: readonly PracticeTurn[];
   opened: boolean;
   closing: 'end' | 'expiry' | null;
@@ -74,6 +76,7 @@ export function createPracticeController({
     muted: false,
     caption: null,
     reply: null,
+    visual: null,
     turns: [],
     opened: false,
     closing: null,
@@ -274,6 +277,9 @@ export function createPracticeController({
           instructions: prompt.text,
           messages: practiceMessages(state.turns, prompt, opening),
           ...(offerContextTool ? { offerContextTool: true } : {}),
+          ...(!opening && !offerContextTool && !webContextImport
+            ? { practiceVisual: state.visual ? { previous: state.visual } : {} }
+            : {}),
           ...(webContextImport
             ? {
                 webContextImport,
@@ -343,7 +349,12 @@ export function createPracticeController({
         pauseWithError(foregroundBusyMessage);
         return;
       }
-      update({ phase: 'starting', reply: { text: spoken, offset: 0 } });
+      const visual = reply.ok && 'text' in reply.value ? reply.value.visual : undefined;
+      update({
+        phase: 'starting',
+        reply: { text: spoken, offset: 0 },
+        ...(visual ? { visual } : {}),
+      });
       try {
         if (audio) await voice.play(id, spoken, audio.id);
         else await voice.play(id, spoken);

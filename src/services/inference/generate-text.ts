@@ -5,9 +5,11 @@ import {
   type Result,
   type WebContextBlock,
 } from '@/domain/contracts';
+import type { PracticeVisual } from '@/domain/practice-visual';
 import { z } from 'zod';
 import { maxWebContextCandidates } from '@/services/search/web-context';
 import type { ModelRequest, TextGenerationPort } from '@/services/ports';
+import { readVisualReply } from '@/services/practice/visual-reply';
 import { modelErrorMessage } from './openai-compatible';
 
 export async function generateText(
@@ -27,7 +29,7 @@ const incompleteReply = {
 } as const;
 
 type GeneratedReply =
-  | { text: string; webBlocks?: WebContextBlock[] }
+  | { text: string; webBlocks?: WebContextBlock[]; visual?: PracticeVisual }
   | { contextNote: string }
   | { importedWebBlocks: WebContextBlock[]; webBlocks?: WebContextBlock[] };
 const importSchema = z.array(webContextBlockSchema).min(1).max(maxWebContextSelection);
@@ -72,7 +74,11 @@ export async function generateReply(
           break;
         }
         if (text.trim()) {
-          return { ok: true, value: { text: text.trim(), ...webBlocks } };
+          const reply =
+            request.purpose === 'conversation' && request.practiceVisual
+              ? readVisualReply(text)
+              : { text: text.trim() };
+          return { ok: true, value: { ...reply, ...webBlocks } };
         }
         break;
       }

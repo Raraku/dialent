@@ -16,6 +16,7 @@ import type {
   SpeechEvent,
   WebContextBlock,
 } from '@/domain/contracts';
+import type { PracticeVisual } from '@/domain/practice-visual';
 
 // Contracts only in Phase 3. Durable implementations belong to Phase 5.
 export interface AgentsRepository {
@@ -53,6 +54,7 @@ export type ModelRequest = {
   instructions: string;
   messages: readonly { role: 'user' | 'assistant'; content: string }[];
   offerContextTool?: true;
+  practiceVisual?: { previous?: PracticeVisual };
   webContextImport?: 'search' | 'recent';
   recentWebBlocks?: readonly WebContextBlock[];
 };

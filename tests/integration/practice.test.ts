@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { practiceTurnSchema, sessionIdSchema, type PracticeTurn } from '@/domain/contracts';
 import { FixtureTextProvider } from '@/fixtures/text-provider';
+import { fixturePracticeVisuals } from '@/fixtures/practice-visuals';
 import type { ModelRequest, TextGenerationPort } from '@/services/ports';
 import { createPracticeController } from '@/services/practice/controller';
 import {
@@ -115,6 +116,52 @@ function runtime(
 }
 
 describe('spoken practice runtime', () => {
+  it('publishes a visual alongside speech and replaces it on a follow-up without recording JSON', async () => {
+    const requests: ModelRequest[] = [];
+    const first = fixturePracticeVisuals['agent-kubernetes']!;
+    const second = { ...first, title: 'Quorum with B highlighted' };
+    const narration = 'Two reachable members still form a majority.';
+    const responses = [first, second];
+    const { controller, bridge, emit, recorded, disconnect } = runtime({
+      async *stream(request) {
+        const visual = responses[requests.length];
+        requests.push(request);
+        const frame = { request_id: request.request_id, generation: request.generation };
+        yield {
+          ...frame,
+          sequence: 0,
+          payload: { type: 'text.delta', text: `${narration}\n\n\`\`\`practice-` },
+        };
+        yield {
+          ...frame,
+          sequence: 1,
+          payload: { type: 'text.delta', text: `visual\n${JSON.stringify(visual)}\n\`\`\`` },
+        };
+        yield { ...frame, sequence: 2, payload: { type: 'response.completed' } };
+      },
+    });
+    try {
+      for (const [index, text] of ['Draw that quorum.', 'Highlight B.'].entries()) {
+        await controller.listen();
+        const operationId = bridge.startConversationCapture.mock.calls[index]![0];
+        emit({ operationId, sequence: 1, kind: 'capture.started' });
+        emit({ operationId, sequence: 2, kind: 'capture.final', text });
+        await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(index + 1));
+        const [playback, spoken] = bridge.play.mock.calls[index]!;
+        expect(spoken).toBe(narration);
+        expect(controller.getSnapshot().visual).toEqual(responses[index]);
+        emit({ operationId: playback, sequence: 1, kind: 'playback.finished' });
+      }
+      expect(requests.map((request) => request.practiceVisual)).toEqual([{}, { previous: first }]);
+      expect(recorded.filter(({ role }) => role === 'assistant').map(({ text }) => text)).toEqual([
+        narration,
+        narration,
+      ]);
+    } finally {
+      disconnect();
+    }
+  });
+
   it('recognizes direct save and create-and-save requests in finalized speech', () => {
     for (const command of [
       'Please, remember that our workshop uses basalt.',

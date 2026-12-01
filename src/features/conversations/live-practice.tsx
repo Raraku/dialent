@@ -350,6 +350,7 @@ function PracticeControls({
       mainLabel={replying ? 'Partner' : listening || state.phase === 'responding' ? 'You' : ''}
       mainText={mainText}
       spokenOffset={state.reply?.offset}
+      visual={state.visual}
       primaryLabel={
         paused ? 'Resume' : listening ? 'Send now' : canInterrupt ? 'Interrupt' : 'Speak'
       }

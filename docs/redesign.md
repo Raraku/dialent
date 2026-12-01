@@ -325,3 +325,32 @@ fixtures cover JSON and streaming replies over the former caps for every request
 purpose, valid long draft/edit/recap JSON, and persistence of the larger token
 limit. No real endpoint requests were made. The iPhone was unavailable, so no
 device installation was performed. No simulator or development server was started.
+
+### Practice visuals
+
+In live Practice, ask the partner to draw a sketch, compare values in a bar
+chart, or plot a line chart. A valid visual appears beside the narration. It
+stays on screen for follow-up requests such as “highlight B” and is replaced
+when the partner supplies a new visual. Each visual belongs to the active
+conversation and is held in memory. Saved transcripts keep the spoken words.
+
+The configured endpoint returns narration and an optional bounded JSON visual
+in the same reply. Repartee validates the visual with Zod and sends the narration
+to speech playback. Invalid or truncated visual data leaves the narration
+available. Rough.js draws the sketch strokes, D3 supplies chart scales, and
+`react-native-svg` renders both on-device. Charts label illustrative values and
+visuals include a screen-reader description. The web preview uses authored
+examples for all three visual types.
+
+TypeScript, ESLint, formatting, all 241 application tests, and all 17 Chromium
+flows pass. Integration coverage includes JSON and streaming replies, malformed
+visuals, and spoken follow-up revisions. The browser checks render all three
+types at 320 px, exercise light and dark appearances, and check that the End
+control stays within the viewport. Web and iOS/Hermes bundles export.
+
+A Release fixture build ran on an iPhone 18 Pro simulator (iOS 27.2). All
+three visuals rendered beside the reply, and the native Apple speech bridge
+reported playback completion for each. The checks used synthetic input and
+provider responses. At verification time the physical iPhone was unavailable.
+The test app was removed, the simulator was shut down, and the preview server
+processes and port were verified clear.
