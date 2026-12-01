@@ -60,7 +60,8 @@ Acceptance criteria:
 - Pause stops local recognition, playback, and response generation. Mute stops microphone capture while permitting the current AI response to finish. In the baseline, inference receives finalized text rather than microphone audio.
 - The UI distinguishes listening, responding, muted, paused, and connection failure. It never displays “listening” when capture is unavailable.
 - Ending stops local audio immediately; a failed save cannot leave the microphone running.
-- Locking the device, leaving the foreground, or receiving an audio interruption pauses the session. Resuming requires an explicit user action.
+- An active iOS conversation continues when the device locks or the app moves to the background. The AI gives spoken explanations that work without looking at the screen.
+- Leaving the conversation screen within Repartee or receiving a system audio interruption pauses the session. Resuming requires an explicit user action.
 - A denied permission, unavailable service, or lost connection has a recovery path without losing saved records. Unsaved speech/transcripts may be lost on process termination and must be labeled honestly.
 
 ## 5. Recaps and history
@@ -120,6 +121,6 @@ Acceptance criteria:
 | Full mock debate formats, presentation recording, pronunciation analysis | Prepare initially supports flexible conversational rehearsal. |
 | Curricula, flashcards, quizzes, code execution | Separate interaction models beyond the core conversation. |
 | Social features, human coaches, sharing, collaboration | Initial experience is private and individual. |
-| Background voice, bundled offline models, audio replay, realtime cloud speech | The baseline uses foreground native speech with user-selected text inference. |
+| Bundled offline models, audio replay, realtime cloud speech | The app uses native speech with user-selected text inference. |
 | Hosted accounts, cloud storage/sync, inference credits, hosted analytics | Unnecessary for the initial low-cost local app. |
 | Android release, multilingual support, billing | Revisit after validating the iOS English-language conversation loop. |

@@ -15,6 +15,7 @@ import { intentionSchema, type Intention, type PracticeConnection } from '@/doma
 import { nextFocus } from '@/domain/continuity';
 import { usePreview } from '@/preview/store';
 import { usePracticeSetup } from '@/features/conversations/use-practice-setup';
+import { voiceBridge } from '@/services/voice/native';
 import {
   ConversationAttachments,
   type AttachmentDraft,
@@ -330,6 +331,12 @@ export default function SetupScreen() {
                 <Notice title="Notes are too long">
                   Shorten the notes or turn off Include agent notes before starting.
                 </Notice>
+              )}
+              {!active && store.localStorage && voiceBridge?.startConversationAudio && (
+                <AppText kind="caption" muted>
+                  Conversation audio stays active when you lock your iPhone. Use Mute, Pause, or End
+                  to turn off the microphone.
+                </AppText>
               )}
               {active ? (
                 <Button

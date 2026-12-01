@@ -44,8 +44,18 @@ function runtime(
     Parameters<typeof createPracticeController>[0],
     'saveContext' | 'saveWebContext' | 'refreshInstructions'
   > = {},
+  background?: { screenVisible: () => boolean },
 ) {
-  const voice = voiceFixture();
+  const fixture = voiceFixture();
+  const backgroundAudio = {
+    startConversationAudio: vi.fn().mockResolvedValue(undefined),
+    stopConversationAudio: vi.fn().mockResolvedValue(undefined),
+    setConversationMuted: vi.fn().mockResolvedValue(undefined),
+  };
+  const bridge = {
+    ...fixture.bridge,
+    ...(background ? backgroundAudio : {}),
+  } satisfies VoiceBridge;
   const requests: ModelRequest[] = [];
   const recorded: PracticeTurn[] = [];
   const pause = vi.fn(() => ({ ok: true as const, value: undefined }));
@@ -68,16 +78,19 @@ function runtime(
       )
     : { ok: true as const, value: { text: 'Test geology instructions.', reference } };
   if (!instructions.ok) throw new Error(instructions.error.message);
-  const resolveProvider = vi.fn(async (_allowWebSearch: boolean) => ({
+  const resolveProvider = vi.fn((_allowWebSearch: boolean) => ({
     ok: true as const,
     value: provider ?? defaultProvider,
   }));
+  const prepareProviders = vi.fn(async () => resolveProvider);
   const controller = createPracticeController({
     sessionId: sessionIdSchema.parse('session-test'),
     instructions: instructions.value,
-    voice: voice.bridge,
-    resolveProvider,
+    voice: bridge,
+    prepareProviders,
     canRun: () => true,
+    screenVisible: background?.screenVisible ?? (() => true),
+    audioDuration: () => 1200,
     nearTarget: () => false,
     record(turn) {
       recorded.push(turn);
@@ -87,7 +100,18 @@ function runtime(
     ...context,
   });
   const disconnect = controller.connect();
-  return { ...voice, controller, requests, recorded, pause, disconnect, resolveProvider };
+  return {
+    ...fixture,
+    bridge,
+    backgroundAudio,
+    controller,
+    requests,
+    recorded,
+    pause,
+    disconnect,
+    resolveProvider,
+    prepareProviders,
+  };
 }
 
 describe('spoken practice runtime', () => {
@@ -131,6 +155,83 @@ describe('spoken practice runtime', () => {
       await controller.listen();
       expect(bridge.startConversationCapture).toHaveBeenCalledTimes(2);
       expect(controller.getSnapshot().caption).toBeNull();
+    } finally {
+      disconnect();
+      await controller.waitForAudioStop();
+    }
+  });
+
+  it('keeps handing off turns through lock, silence, and proximity changes', async () => {
+    let visible = true;
+    const {
+      controller,
+      bridge,
+      backgroundAudio,
+      emit,
+      requests,
+      pause,
+      disconnect,
+      prepareProviders,
+    } = runtime(undefined, undefined, {}, { screenVisible: () => visible });
+    try {
+      await controller.open();
+      const conversationId = backgroundAudio.startConversationAudio.mock.calls[0]![0];
+      expect(controller.hasConversationAudio()).toBe(true);
+      expect(requests[0]?.instructions).toContain('Avoid charts, images, tables');
+      expect(requests[0]?.instructions).not.toContain('The user cannot see the screen.');
+
+      const finishReply = (index: number) => {
+        const [operationId, , audioId] = bridge.play.mock.calls[index]!;
+        expect(audioId).toBe(conversationId);
+        emit({ kind: 'playback.finished', operationId, sequence: 1 });
+      };
+      const speak = (index: number) => {
+        const [operationId, audioId] = bridge.startConversationCapture.mock.calls[index]!;
+        expect(audioId).toBe(conversationId);
+        emit({ kind: 'capture.final', operationId, sequence: 1, text: 'Explain that graph.' });
+      };
+
+      visible = false;
+      finishReply(0);
+      await vi.waitFor(() => expect(bridge.startConversationCapture).toHaveBeenCalledTimes(1));
+      emit({
+        kind: 'capture.silence',
+        operationId: bridge.startConversationCapture.mock.calls[0]![0],
+        sequence: 1,
+      });
+      await vi.waitFor(() => expect(bridge.startConversationCapture).toHaveBeenCalledTimes(2));
+      expect(requests).toHaveLength(1);
+      speak(1);
+      await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(2));
+      expect(requests[1]?.instructions).toContain('The user cannot see the screen.');
+
+      visible = true;
+      emit({ kind: 'conversation.proximity', conversationId, covered: true });
+      finishReply(1);
+      await vi.waitFor(() => expect(bridge.startConversationCapture).toHaveBeenCalledTimes(3));
+      speak(2);
+      await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(3));
+      expect(requests[2]?.instructions).toContain('The user cannot see the screen.');
+
+      emit({ kind: 'conversation.proximity', conversationId, covered: false });
+      emit({ kind: 'conversation.proximity', conversationId: 'earlier-call', covered: true });
+      finishReply(2);
+      await vi.waitFor(() => expect(bridge.startConversationCapture).toHaveBeenCalledTimes(4));
+      speak(3);
+      await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(4));
+      expect(requests[3]?.instructions).not.toContain('The user cannot see the screen.');
+      expect(prepareProviders).toHaveBeenCalledOnce();
+      expect(backgroundAudio.startConversationAudio).toHaveBeenCalledOnce();
+      expect(pause).not.toHaveBeenCalled();
+
+      controller.toggleMute();
+      expect(backgroundAudio.setConversationMuted).toHaveBeenCalledWith(conversationId, true);
+      finishReply(3);
+      expect(bridge.startConversationCapture).toHaveBeenCalledTimes(4);
+      emit({ kind: 'audio.interrupted' });
+      expect(pause).toHaveBeenCalledOnce();
+      expect(controller.hasConversationAudio()).toBe(false);
+      expect(backgroundAudio.stopConversationAudio).toHaveBeenCalledExactlyOnceWith(conversationId);
     } finally {
       disconnect();
       await controller.waitForAudioStop();
@@ -591,7 +692,7 @@ describe('spoken practice runtime', () => {
     emit({ kind: 'capture.final', operationId: after, sequence: 1, text: 'My next answer.' });
     await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(2));
     expect(requests[2]!.generation).toBeGreaterThan(requests[1]!.generation);
-    expect(requests[2]!.instructions).toBe('Revalidated erosion instructions.');
+    expect(requests[2]!.instructions).toMatch(/^Revalidated erosion instructions\./u);
     expect(requests[2]!.messages).toEqual([
       { role: 'user', content: 'Updated context.' },
       { role: 'assistant', content: 'One question about erosion.' },

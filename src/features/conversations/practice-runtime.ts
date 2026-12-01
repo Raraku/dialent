@@ -2,9 +2,10 @@ import { nativeFetch } from '@/services/inference/native-fetch';
 import { AppState } from 'react-native';
 import type { Result, Session } from '@/domain/contracts';
 import type { PreviewStore } from '@/preview/model';
-import { getConfiguredProvider } from '@/services/inference/configured-provider';
+import { preparePracticeProviders } from '@/services/inference/configured-provider';
 import { practiceInstructions } from '@/services/practice/context';
 import { createPracticeController } from '@/services/practice/controller';
+import { practiceActiveLimit, practiceLifetimeLimit } from '@/services/practice/limits';
 import type { RecapStore } from '@/services/recaps/jobs';
 import type { VoiceBridge } from '@/services/voice/contracts';
 import { recapJobs } from './recap-runtime';
@@ -53,16 +54,28 @@ export function openPracticeRuntime(
     sessionId: session.id,
     instructions: instructions.value,
     voice,
-    async resolveProvider(allowWebTools) {
-      const configured = await getConfiguredProvider(connection, nativeFetch, { allowWebTools });
-      return configured.ok ? { ok: true, value: configured.value.provider } : configured;
+    async prepareProviders() {
+      const select = await preparePracticeProviders(connection, nativeFetch);
+      return (allowWebTools) => {
+        const configured = select(allowWebTools);
+        return configured.ok ? { ok: true, value: configured.value.provider } : configured;
+      };
     },
+    screenVisible: () => AppState.currentState === 'active',
     canRun() {
       const { activeSession } = store.getSnapshot();
       return (
-        AppState.currentState === 'active' &&
+        (AppState.currentState === 'active' || Boolean(voice.startConversationAudio)) &&
         activeSession?.id === session.id &&
         activeSession.status === 'active'
+      );
+    },
+    audioDuration() {
+      const { activeSession, activeSince } = store.getSnapshot();
+      const now = Date.now();
+      return Math.min(
+        practiceActiveLimit - sessionSeconds(activeSession ?? session, activeSince, now),
+        (Date.parse(session.started_at) + practiceLifetimeLimit - now) / 1000,
       );
     },
     nearTarget() {

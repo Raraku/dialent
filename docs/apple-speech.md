@@ -78,22 +78,26 @@ the finalized turn. Resumed microphone activity or new recognized words resets t
 pause window. Silence before any recognized words never submits a request.
 **Send now** finishes immediately; **Interrupt**, **Mute**, **Pause**, and ending
 the session retain their existing local controls. Unmuting while waiting for the
-user starts listening again. The microphone stays off during partner playback.
+user starts listening again. The active conversation keeps the microphone running
+while unmuted so the next turn can begin with the phone locked. During partner
+playback and inference, microphone frames are discarded and recognition is idle.
 
 Both Standard and Advanced use the same native audio-level detector, gated by
 nonempty recognition. It adapts to the background level and treats louder audio
 as a reason to wait, so a noisy room can require **Send now**. Detection is local;
 only finalized text goes to the configured endpoint. The 1.5-second window is
 before finalization and inference, not the full delay until the partner speaks.
-Existing 45-second capture and session-duration bounds still apply.
+The 45-second bound for a single capture and the session-duration limits still
+apply. When a capture ends without recognized words after waiting, the app
+starts a fresh listening turn without sending a request.
 
 Standard recognition may finalize individual phrases early. Repartee preserves
 those phrases and replaces the recognition task while keeping the microphone
 running, so a continuation inside the pause window remains part of the same turn.
 Partial results alone never count as a completed turn. Capture generations and
-cleanup discard queued activity and recognition callbacks after mute, stop,
-backgrounding, or end. Setup dictation, Recognition tests, and Voice Lab keep
-their explicit capture behavior.
+cleanup discard queued activity and recognition callbacks after mute, pause,
+audio interruption, or end. Setup dictation, Recognition tests, and Voice Lab
+keep their explicit capture behavior and stop on backgrounding.
 
 Apple's [SpeechDetector documentation](https://developer.apple.com/documentation/speech/speechdetector)
 currently limits its reported results to error handling and requires a newer

@@ -198,7 +198,13 @@ function PracticeControls({
       };
       if (AppState.currentState === 'active') void controller.open();
       const listener = AppState.addEventListener('change', (state) => {
-        if (state !== 'active') pause();
+        if (state === 'active') {
+          setNow(Date.now());
+        } else if (controller.hasConversationAudio()) {
+          cancelResume();
+        } else {
+          pause();
+        }
       });
       return () => {
         active.current = false;
@@ -213,7 +219,7 @@ function PracticeControls({
     const interval = setInterval(() => {
       if (!active.current || controller.getSnapshot().closing) return;
       const time = Date.now();
-      setNow(time);
+      if (AppState.currentState === 'active') setNow(time);
       const snapshot = getSnapshot();
       const current = snapshot.activeSession;
       if (current?.id !== id || (current.status !== 'active' && current.status !== 'paused'))
@@ -291,37 +297,6 @@ function PracticeControls({
   const canInterrupt = state.phase === 'responding' || state.phase === 'speaking';
   const lastPartner = [...state.turns].reverse().find((turn) => turn.role === 'assistant');
   const lastUser = [...state.turns].reverse().find((turn) => turn.role === 'user');
-  const autoListened = useRef<number | null>(null);
-  useEffect(() => {
-    if (
-      !lastPartner ||
-      lastPartner.delivery !== 'spoken' ||
-      state.phase !== 'idle' ||
-      state.error ||
-      state.muted ||
-      paused ||
-      ending ||
-      state.closing ||
-      state.recoveryRequired ||
-      maxTurns ||
-      !active.current ||
-      autoListened.current === lastPartner.sequence
-    )
-      return;
-    autoListened.current = lastPartner.sequence;
-    void controller.listen();
-  }, [
-    controller,
-    lastPartner,
-    state.phase,
-    state.error,
-    state.muted,
-    paused,
-    ending,
-    state.closing,
-    state.recoveryRequired,
-    maxTurns,
-  ]);
   const primaryDisabled =
     ending ||
     state.closing !== null ||
@@ -336,7 +311,7 @@ function PracticeControls({
     : state.muted
       ? 'Microphone muted'
       : state.phase === 'speaking'
-        ? 'Partner speaking · mic off'
+        ? 'Partner speaking'
         : listening
           ? automaticTurns
             ? 'Listening · sends after a 1.5s pause'

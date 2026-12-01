@@ -131,6 +131,43 @@ final class StandardSpeechInput: @unchecked Sendable {
   }
 }
 
+/// A single input engine spans the conversation. Frames have no consumer
+/// between recognition turns, including while the partner is speaking.
+final class SpeechAudioInput: @unchecked Sendable {
+  private let engine = AVAudioEngine()
+  private let lock = NSLock()
+  private var receiver: AVAudioNodeTapBlock?
+  private var hasTap = false
+
+  var format: AVAudioFormat { engine.inputNode.outputFormat(forBus: 0) }
+
+  func start() throws {
+    let format = format
+    guard format.sampleRate > 0, format.channelCount > 0 else {
+      throw NSError(domain: "ReparteeSpeech", code: 1, userInfo: [NSLocalizedDescriptionKey: "The microphone route could not provide audio."])
+    }
+    engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, time in
+      guard let self else { return }
+      lock.lock(); defer { lock.unlock() }
+      receiver?(buffer, time)
+    }
+    hasTap = true
+    engine.prepare()
+    try engine.start()
+  }
+
+  func receive(_ receiver: AVAudioNodeTapBlock?) {
+    lock.lock(); defer { lock.unlock() }
+    self.receiver = receiver
+  }
+
+  func stop() {
+    receive(nil)
+    if hasTap { engine.inputNode.removeTap(onBus: 0); hasTap = false }
+    engine.stop()
+  }
+}
+
 struct SpeechTranscript {
   private struct Segment {
     let start: Double
@@ -157,7 +194,6 @@ struct SpeechTranscript {
 /// only converts owned PCM buffers and yields them into a bounded input stream.
 @available(iOS 26.0, *)
 final class AdvancedSpeechCapture: LocalSpeechCapture, @unchecked Sendable {
-  private let engine = AVAudioEngine()
   private let transcriber: SpeechTranscriber
   private let analyzer: SpeechAnalyzer
   private let update: (String, Bool, String?) -> Void
@@ -166,7 +202,6 @@ final class AdvancedSpeechCapture: LocalSpeechCapture, @unchecked Sendable {
   private var results: Task<Void, Never>?
   private var finalizing: Task<Void, Never>?
   private var transcript = SpeechTranscript()
-  private var hasTap = false
   private var cancelled = false
   private var finishing = false
 
@@ -178,11 +213,8 @@ final class AdvancedSpeechCapture: LocalSpeechCapture, @unchecked Sendable {
   }
 
   @MainActor
-  func start() async throws {
-    let node = engine.inputNode
-    let sourceFormat = node.outputFormat(forBus: 0)
-    guard sourceFormat.sampleRate > 0, sourceFormat.channelCount > 0,
-          let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber], considering: sourceFormat),
+  func start(sourceFormat: AVAudioFormat) async throws -> AVAudioNodeTapBlock {
+    guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber], considering: sourceFormat),
           let converter = AVAudioConverter(from: sourceFormat, to: format) else {
       throw NSError(domain: "ReparteeSpeech", code: 1, userInfo: [NSLocalizedDescriptionKey: "The microphone format is unavailable."])
     }
@@ -210,10 +242,7 @@ final class AdvancedSpeechCapture: LocalSpeechCapture, @unchecked Sendable {
     }
     try await analyzer.start(inputSequence: stream)
     guard !cancelled else { throw CancellationError() }
-    node.installTap(onBus: 0, bufferSize: 1024, format: sourceFormat, block: makeAudioTap(sourceFormat: sourceFormat, format: format, converter: converter, continuation: continuation))
-    hasTap = true
-    engine.prepare()
-    try engine.start()
+    return makeAudioTap(sourceFormat: sourceFormat, format: format, converter: converter, continuation: continuation)
   }
 
   // Create the audio-thread callback outside MainActor isolation. Only its error
@@ -250,8 +279,6 @@ final class AdvancedSpeechCapture: LocalSpeechCapture, @unchecked Sendable {
   }
 
   private func stopInput() {
-    if hasTap { engine.inputNode.removeTap(onBus: 0); hasTap = false }
-    engine.stop()
     input?.finish()
     input = nil
   }

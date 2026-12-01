@@ -16,6 +16,9 @@ function serial<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 export const savedFirecrawl = {
+  mayUse() {
+    return deviceFirecrawlPermission().read();
+  },
   load: () =>
     serial(async (): Promise<Result<string | null>> => {
       try {

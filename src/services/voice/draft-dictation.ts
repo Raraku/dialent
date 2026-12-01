@@ -112,7 +112,7 @@ export function createDraftDictation(voice: VoiceBridge | null, canCapture: () =
   function onEvent(event: VoiceEvent) {
     const current = operation;
     if (
-      event.kind === 'audio.interrupted' ||
+      !('operationId' in event) ||
       !current ||
       event.operationId !== current.id ||
       event.sequence <= current.sequence ||

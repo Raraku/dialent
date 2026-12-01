@@ -31,16 +31,28 @@ public final class ReparteeVoiceModule: Module {
       self.experiment().startCapture(operationId, promise: promise)
     }.runOnQueue(.main)
 
-    AsyncFunction("startConversationCapture") { (operationId: String, promise: Promise) in
-      self.experiment().startCapture(operationId, automaticTurn: true, promise: promise)
+    AsyncFunction("startConversationAudio") { (id: String, muted: Bool, duration: Double) in
+      try self.experiment().startConversationAudio(id, muted: muted, duration: duration)
+    }.runOnQueue(.main)
+
+    AsyncFunction("stopConversationAudio") { (id: String) in
+      self.audio?.stopConversationAudio(id)
+    }.runOnQueue(.main)
+
+    AsyncFunction("setConversationMuted") { (id: String, muted: Bool) in
+      try self.audio?.setConversationMuted(id, muted: muted)
+    }.runOnQueue(.main)
+
+    AsyncFunction("startConversationCapture") { (operationId: String, conversationId: String?, promise: Promise) in
+      self.experiment().startCapture(operationId, automaticTurn: true, conversationId: conversationId, promise: promise)
     }.runOnQueue(.main)
 
     AsyncFunction("finishCapture") { (operationId: String) in
       self.audio?.finishCapture(operationId)
     }.runOnQueue(.main)
 
-    AsyncFunction("play") { (operationId: String, text: String) in
-      try self.experiment().play(operationId, text: text)
+    AsyncFunction("play") { (operationId: String, text: String, conversationId: String?) in
+      try self.experiment().play(operationId, text: text, conversationId: conversationId)
     }.runOnQueue(.main)
 
     AsyncFunction("stop") { (operationId: String) in
@@ -105,14 +117,16 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   private let synthesizer = AVSpeechSynthesizer()
   private let emit: ([String: Any?]) -> Void
   private var operation: Operation?
-  private var engine: AVAudioEngine?
-  private var hasTap = false
+  private var input: SpeechAudioInput?
   private var recognizer: SFSpeechRecognizer?
   private var request: SFSpeechAudioBufferRecognitionRequest?
   private var task: SFSpeechRecognitionTask?
   private var utterance: AVSpeechUtterance?
   private var deadline: DispatchWorkItem?
   private var ownsSession = false
+  private var conversationId: String?
+  private var conversationDeadline: DispatchWorkItem?
+  private var enabledProximity = false
   private var draining = false
   private var requestingPermissions = false
   private var lastPartial = ""
@@ -132,6 +146,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     synthesizer.usesApplicationAudioSession = true
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(backgrounded), name: UIApplication.willResignActiveNotification, object: nil)
+    center.addObserver(self, selector: #selector(proximityChanged), name: UIDevice.proximityStateDidChangeNotification, object: nil)
     center.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: session)
     center.addObserver(self, selector: #selector(routeChanged(_:)), name: AVAudioSession.routeChangeNotification, object: session)
     center.addObserver(self, selector: #selector(audioReset), name: AVAudioSession.mediaServicesWereResetNotification, object: session)
@@ -141,7 +156,8 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     NotificationCenter.default.removeObserver(self)
     // Releasing the engine and cancelling the task also covers a JS runtime teardown.
     deadline?.cancel()
-    engine?.stop()
+    conversationDeadline?.cancel()
+    input?.stop()
     task?.cancel()
     advanced?.cancel()
     installing?.cancel()
@@ -250,7 +266,8 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   }
 
   func requestPermissions(_ promise: Promise) {
-    guard UIApplication.shared.applicationState == .active, operation == nil, installing == nil, !requestingPermissions else {
+    guard UIApplication.shared.applicationState == .active, conversationId == nil,
+          operation == nil, installing == nil, !requestingPermissions else {
       promise.reject("VOICE_BUSY", "Stop the current test and keep the app open before changing permissions.")
       return
     }
@@ -306,9 +323,52 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     }
   }
 
-  func startCapture(_ id: String, automaticTurn: Bool = false, promise: Promise) {
+  func startConversationAudio(_ id: String, muted: Bool, duration: Double) throws {
+    try requireIdle()
+    guard microphonePermission == "granted", speechPermission == "granted",
+          duration.isFinite, duration > 0 else {
+      throw failure("A conversation requires microphone access and time remaining.")
+    }
+    conversationId = id
     do {
-      try requireIdle()
+      try activateSession(.playAndRecord, options: [.defaultToSpeaker, .allowBluetoothHFP])
+      if !muted { _ = try startInput() }
+    } catch {
+      clearConversation()
+      throw failure("Could not start conversation audio. Check your audio route.")
+    }
+    let device = UIDevice.current
+    if !device.isProximityMonitoringEnabled {
+      device.isProximityMonitoringEnabled = true
+      enabledProximity = device.isProximityMonitoringEnabled
+    }
+    proximityChanged()
+    let deadline = DispatchWorkItem { [weak self] in
+      guard let self, self.conversationId == id else { return }
+      self.stopOnMain(reason: "conversation time limit", notifyWhileIdle: true)
+    }
+    conversationDeadline = deadline
+    // Give the app time to finish its bounded final-turn drain at the normal limit.
+    DispatchQueue.main.asyncAfter(deadline: .now() + min(duration, 1200) + 2, execute: deadline)
+  }
+
+  func stopConversationAudio(_ id: String) {
+    if conversationId == id { stopAll(reason: "conversation ended") }
+  }
+
+  func setConversationMuted(_ id: String, muted: Bool) throws {
+    guard conversationId == id else { return }
+    if muted {
+      input?.stop()
+      input = nil
+    } else if input == nil {
+      _ = try startInput()
+    }
+  }
+
+  func startCapture(_ id: String, automaticTurn: Bool = false, conversationId: String? = nil, promise: Promise) {
+    do {
+      try requireIdle(conversation: conversationId)
       guard microphonePermission == "granted", speechPermission == "granted" else {
         throw failure("Allow microphone and speech recognition access first.")
       }
@@ -325,16 +385,17 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
         self.event(op, "capture.partial", fields: ["text": text])
       }
     }
-    Task { @MainActor in
+    Task { @MainActor [self, op] in
       do {
         let preferences = SpeechPreferences.saved
         let support = await AppleRecognitionSupport.read(preferences)
-        guard operation === op, UIApplication.shared.applicationState == .active else { throw CancellationError() }
+        guard operation === op, canUseAudio(conversationId) else { throw CancellationError() }
+        if conversationId == nil { try activateSession(.record, mode: .measurement) }
+        let input: SpeechAudioInput
+        if let existing = self.input { input = existing }
+        else if conversationId == nil { input = try startInput() }
+        else { throw failure("The conversation microphone is muted.") }
         if #available(iOS 26.0, *), support.effectiveEngine == "advanced", let locale = support.advancedLocale {
-          try session.setCategory(.record, mode: .measurement)
-          try session.setActive(true)
-          ownsSession = true
-          guard session.isInputAvailable else { throw failure("There is no available microphone input.") }
           try await AssetInventory.reserve(locale: locale)
           guard operation === op else { throw CancellationError() }
           let activity: ((Double, TimeInterval) -> Void)? = automaticTurn ? { [weak self, weak op] level, time in
@@ -343,16 +404,25 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
           } : nil
           let capture = AdvancedSpeechCapture(locale: locale, activity: activity, update: receiveAdvanced)
           advanced = capture
-          try await capture.start()
+          let receiver = try await capture.start(sourceFormat: input.format)
+          guard operation === op else { throw CancellationError() }
+          input.receive(receiver)
         } else if support.effectiveEngine == "standard" {
-          try startStandardCapture(op)
+          try startStandardCapture(op, input: input)
         } else {
           throw failure(preferences.engine == "advanced" ? "Download the Apple model in Recognition settings before using Advanced recognition." : "On-device recognition is unavailable for the selected language. Choose another language in Recognition settings.")
         }
         guard operation === op else { throw CancellationError() }
         captureReady = true
         event(op, "capture.started")
-        after(45, op: op) { experiment in experiment.finishCapture(id) }
+        after(45, op: op) { experiment in
+          if conversationId != nil, experiment.turnDetection?.hasWords == false {
+            experiment.clear()
+            experiment.event(op, "capture.silence")
+          } else {
+            experiment.finishCapture(id)
+          }
+        }
         promise.resolve(nil)
       } catch {
         if operation === op { clear() }
@@ -361,34 +431,14 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     }
   }
 
-  private func startStandardCapture(_ op: Operation) throws {
+  private func startStandardCapture(_ op: Operation, input: SpeechAudioInput) throws {
     guard let recognizer = SFSpeechRecognizer(locale: locale),
           recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else {
       throw failure("On-device recognition is unavailable for the selected language. The microphone stayed off.")
     }
     self.recognizer = recognizer
-    do {
-      try session.setCategory(.record, mode: .measurement)
-      try session.setActive(true)
-      ownsSession = true
-      guard session.isInputAvailable else { throw failure("There is no available microphone input.") }
-      let engine = AVAudioEngine()
-      self.engine = engine
-      let input = engine.inputNode
-      let format = input.outputFormat(forBus: 0)
-      guard format.sampleRate > 0, format.channelCount > 0 else {
-        throw failure("The microphone route could not provide audio.")
-      }
-      startStandardTask(op)
-      input.installTap(onBus: 0, bufferSize: 1024, format: format, block: standardAudioTap(op))
-      hasTap = true
-      engine.prepare()
-      try engine.start()
-    } catch {
-      clear()
-      if let error = error as? Exception { throw error }
-      throw failure("Could not start the microphone. Check the audio route and try again.")
-    }
+    startStandardTask(op)
+    input.receive(standardAudioTap(op))
   }
 
   private func startStandardTask(_ op: Operation) {
@@ -444,8 +494,9 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
       event(op, "capture.final", fields: ["text": text])
       return
     }
+    releaseInput()
     if let advanced { advanced.finish() }
-    else { releaseInput(); request?.endAudio() }
+    else { request?.endAudio() }
     after(3, op: op) { experiment in
       experiment.complete(op, kind: "error", detail: "No final speech result arrived. Try another short turn.")
     }
@@ -485,8 +536,8 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     }
   }
 
-  func play(_ id: String, text: String) throws {
-    try requireIdle()
+  func play(_ id: String, text: String, conversationId: String?) throws {
+    try requireIdle(conversation: conversationId)
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
           let voice = SpeechPreferences.saved.selectedVoice else {
       throw failure("An installed playback voice and a nonempty reply are needed.")
@@ -494,9 +545,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     let op = Operation(id)
     operation = op
     do {
-      try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-      try session.setActive(true)
-      ownsSession = true
+      if conversationId == nil { try activateSession(.playback, mode: .spokenAudio, options: [.duckOthers]) }
     } catch {
       clear()
       throw failure("Could not start playback. Check your audio output and try again.")
@@ -517,23 +566,58 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   }
 
   func stop(_ id: String) {
-    guard operation?.id == id else { return }
-    stopAll(reason: "user")
+    guard let op = operation, op.id == id else { return }
+    complete(op, kind: "stopped", detail: "user")
   }
 
   func stopAll(reason: String) {
     cancelRecognitionDownload()
-    guard let op = operation else { return }
-    complete(op, kind: "stopped", detail: reason)
+    let op = operation
+    clear()
+    clearConversation()
+    if let op { event(op, "stopped", fields: ["detail": reason]) }
   }
 
-  private func requireIdle() throws {
-    guard UIApplication.shared.applicationState == .active else {
+  private func canUseAudio(_ conversation: String?) -> Bool {
+    guard conversationId == conversation else { return false }
+    return conversation != nil || UIApplication.shared.applicationState == .active
+  }
+
+  private func requireIdle(conversation: String? = nil) throws {
+    guard canUseAudio(conversation) else {
       throw failure("Keep Repartee in the foreground while testing voice.")
     }
     guard operation == nil, installing == nil, !requestingPermissions else {
       throw failure("Stop the current voice test before starting another.")
     }
+  }
+
+  private func activateSession(_ category: AVAudioSession.Category, mode: AVAudioSession.Mode = .default, options: AVAudioSession.CategoryOptions = []) throws {
+    try session.setCategory(category, mode: mode, options: options)
+    try session.setActive(true)
+    ownsSession = true
+  }
+
+  private func startInput() throws -> SpeechAudioInput {
+    guard session.isInputAvailable else { throw failure("There is no available microphone input.") }
+    let input = SpeechAudioInput()
+    do { try input.start() }
+    catch { input.stop(); throw error }
+    self.input = input
+    return input
+  }
+
+  private func clearConversation() {
+    guard conversationId != nil else { return }
+    conversationId = nil
+    conversationDeadline?.cancel()
+    conversationDeadline = nil
+    if enabledProximity {
+      enabledProximity = false
+      UIDevice.current.isProximityMonitoringEnabled = false
+    }
+    releaseInput()
+    deactivateSession()
   }
 
   private func failure(_ description: String) -> Exception {
@@ -568,6 +652,10 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
       utterance = nil
       synthesizer.stopSpeaking(at: .immediate)
     }
+    if conversationId == nil { deactivateSession() }
+  }
+
+  private func deactivateSession() {
     if ownsSession {
       ownsSession = false
       try? session.setActive(false, options: [.notifyOthersOnDeactivation])
@@ -575,12 +663,11 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   }
 
   private func releaseInput() {
-    if hasTap {
-      engine?.inputNode.removeTap(onBus: 0)
-      hasTap = false
+    input?.receive(nil)
+    if conversationId == nil {
+      input?.stop()
+      input = nil
     }
-    engine?.stop()
-    engine = nil
   }
 
   private func after(_ seconds: Double, op: Operation, action: @escaping (VoiceExperiment) -> Void) {
@@ -602,7 +689,14 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     emit(payload)
   }
 
-  @objc private func backgrounded() { stopOnMain(reason: "background") }
+  @objc private func backgrounded() {
+    if conversationId == nil { stopOnMain(reason: "background") }
+  }
+
+  @objc private func proximityChanged() {
+    guard let conversationId else { return }
+    emit(["kind": "conversation.proximity", "conversationId": conversationId, "covered": UIDevice.current.proximityState])
+  }
   @objc private func audioReset() { stopOnMain(reason: "audio reset", notifyWhileIdle: true) }
   @objc private func interrupted(_ note: Notification) {
     guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
@@ -618,12 +712,10 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   private func stopOnMain(reason: String, notifyWhileIdle: Bool = false) {
     let stop: @Sendable () -> Void = { [weak self] in
       guard let self else { return }
+      let wasIdle = self.operation == nil
+      self.stopAll(reason: reason)
       // Practice can be waiting for inference between native audio operations.
-      if notifyWhileIdle && self.operation == nil {
-        self.emit(["kind": "audio.interrupted"])
-      } else {
-        self.stopAll(reason: reason)
-      }
+      if notifyWhileIdle && wasIdle { self.emit(["kind": "audio.interrupted"]) }
     }
     if Thread.isMainThread { stop() }
     else { DispatchQueue.main.async(execute: stop) }

@@ -194,7 +194,7 @@ export function createVoiceLab(
   function onEvent(event: VoiceEvent) {
     if (
       !connected ||
-      event.kind === 'audio.interrupted' ||
+      !('operationId' in event) ||
       current?.id !== event.operationId ||
       event.sequence <= current.sequence
     )

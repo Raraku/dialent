@@ -2,6 +2,7 @@ import type { Result } from '@/domain/contracts';
 import { createFirecrawlSearch } from '@/services/search/firecrawl';
 import { savedFirecrawl } from '@/services/search/firecrawl-keychain';
 import { savedConnection } from './connection-keychain';
+import type { SavedConnection } from './saved-connection';
 import { openRouterBaseUrl } from './openrouter-web';
 import {
   createOpenAICompatibleProvider,
@@ -12,6 +13,10 @@ import {
 } from './openai-compatible';
 
 export type EndpointIdentity = { destination: string; modelId: string };
+type ProviderLimits = Pick<
+  NonNullable<Parameters<typeof createOpenAICompatibleProvider>[2]>,
+  'maxTokens' | 'timeoutMs'
+>;
 
 const sharingRequired = {
   ok: false,
@@ -32,29 +37,63 @@ export async function getEndpointIdentity(): Promise<Result<EndpointIdentity | n
 export async function getConfiguredProvider(
   expected: EndpointIdentity,
   fetch: FetchTransport,
-  {
-    allowWebTools = false,
-    ...limits
-  }: Pick<
-    NonNullable<Parameters<typeof createOpenAICompatibleProvider>[2]>,
-    'maxTokens' | 'timeoutMs'
-  > & { allowWebTools?: boolean } = {},
+  { allowWebTools = false, ...limits }: ProviderLimits & { allowWebTools?: boolean } = {},
 ) {
   const saved = await savedConnection.load();
   if (!saved.ok) return saved;
-  if (!saved.value)
+  const firecrawl =
+    allowWebTools && saved.value?.textSharingAllowed && !canUseHostedWeb(saved.value)
+      ? await savedFirecrawl.load()
+      : null;
+  return configuredProvider(
+    expected,
+    fetch,
+    saved.value,
+    limits,
+    allowWebTools ? { firecrawlKey: firecrawl?.ok ? firecrawl.value : null } : undefined,
+  );
+}
+
+export async function preparePracticeProviders(expected: EndpointIdentity, fetch: FetchTransport) {
+  const [saved, firecrawl] = await Promise.all([savedConnection.load(), savedFirecrawl.load()]);
+  if (!saved.ok) return () => saved;
+  const opening = configuredProvider(expected, fetch, saved.value);
+  const conversation = configuredProvider(
+    expected,
+    fetch,
+    saved.value,
+    {},
+    {
+      firecrawlKey: firecrawl.ok ? firecrawl.value : null,
+    },
+  );
+  return (allowWebTools: boolean) => (allowWebTools ? conversation : opening);
+}
+
+function canUseHostedWeb(saved: SavedConnection) {
+  return (
+    saved.openRouterWebToolsAllowed &&
+    saved.settings.baseUrl === openRouterBaseUrl &&
+    Boolean(saved.settings.apiKey)
+  );
+}
+
+function configuredProvider(
+  expected: EndpointIdentity,
+  fetch: FetchTransport,
+  saved: SavedConnection | null,
+  limits: ProviderLimits = {},
+  web?: { firecrawlKey: string | null },
+) {
+  if (!saved)
     return {
       ok: false,
       error: { code: 'credential_unavailable', message: 'Save an AI connection first.' },
     } as const;
-  if (!saved.value.textSharingAllowed) return sharingRequired;
-  const { settings } = saved.value;
-  const openRouterWebTools =
-    allowWebTools &&
-    saved.value.openRouterWebToolsAllowed &&
-    settings.baseUrl === openRouterBaseUrl &&
-    Boolean(settings.apiKey);
-  const firecrawl = allowWebTools && !openRouterWebTools ? await savedFirecrawl.load() : null;
+  if (!saved.textSharingAllowed) return sharingRequired;
+  const { settings } = saved;
+  const openRouterWebTools = Boolean(web) && canUseHostedWeb(saved);
+  const firecrawlKey = !openRouterWebTools ? web?.firecrawlKey : null;
   const result = createOpenAICompatibleProvider(
     settings,
     (url, init) => {
@@ -67,8 +106,13 @@ export async function getConfiguredProvider(
     {
       ...limits,
       openRouterWebTools,
-      ...(firecrawl?.ok && firecrawl.value
-        ? { searchWeb: createFirecrawlSearch(firecrawl.value, fetch) }
+      ...(firecrawlKey
+        ? {
+            searchWeb: createFirecrawlSearch(firecrawlKey, (url, init) => {
+              if (!savedFirecrawl.mayUse()) throw new ProviderFailure('cancelled');
+              return fetch(url, init);
+            }),
+          }
         : {}),
     },
   );

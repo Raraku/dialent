@@ -77,7 +77,7 @@ export default function PrivacyScreen() {
     [
       'mic-off-outline',
       'Never kept',
-      'Audio. Speech is transcribed on the phone during each turn, then discarded.',
+      'Audio. The microphone stays active during a conversation, even when your iPhone is locked. Only your speaking turns are transcribed on the phone. Use Mute, Pause, or End to turn off the microphone.',
     ],
   ] as const;
   return (

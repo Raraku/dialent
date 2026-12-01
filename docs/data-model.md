@@ -76,7 +76,7 @@ active | paused -> completed | interrupted
 
 Completed means intentionally ended or ended at a duration cap, not that the user learned the area. Interrupted means unexpected termination or expired pause. Failed means startup never reached active. A completed revisit requires completed status and at least one finalized user turn; persist its count even when text retention is off. Only completed revisits advance reminder cadence.
 
-Lost network pauses capture and permits explicit recovery with a new generation. Resume uses available context and never silently resubmits an earlier request. Background/lock/native audio interruption pauses and cancels in-flight work. After process restart, mark unfinished sessions interrupted; offer a new conversation, not automatic audio resumption.
+Lost network or a native audio interruption pauses capture and permits explicit recovery with a new generation. Resume uses available context and never silently resubmits an earlier request. Active practice continues through backgrounding and screen lock. After process restart, mark unfinished sessions interrupted and offer a new conversation.
 
 A bounded final-event drain freezes source_revision and coverage for recap generation. Late events from cancelled/older generations are discarded. Do not regenerate recaps indefinitely as events trickle in. Coverage records what was available/delivered, independently of whether those turns were persisted.
 

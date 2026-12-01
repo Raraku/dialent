@@ -38,8 +38,10 @@ type Dependencies = {
   sessionId: SessionId;
   instructions: PracticePrompt;
   voice: VoiceBridge;
-  resolveProvider: (allowWebTools: boolean) => Promise<Result<TextGenerationPort>>;
+  prepareProviders: () => Promise<(allowWebTools: boolean) => Result<TextGenerationPort>>;
   canRun: () => boolean;
+  screenVisible: () => boolean;
+  audioDuration: () => number;
   nearTarget: () => boolean;
   record: (turn: PracticeTurn) => Result<void>;
   pause: () => Result<void>;
@@ -56,8 +58,10 @@ export function createPracticeController({
   sessionId,
   instructions: initialInstructions,
   voice,
-  resolveProvider,
+  prepareProviders,
   canRun,
+  screenVisible,
+  audioDuration,
   nearTarget,
   record,
   pause,
@@ -87,6 +91,10 @@ export function createPracticeController({
   let openingAttempted = false;
   let connected = false;
   let stopPending: Promise<void> | null = null;
+  let audioStop: Promise<void> | null = null;
+  let audio: { id: string; ready: Promise<void> } | null = null;
+  let providers: ReturnType<Dependencies['prepareProviders']> | null = null;
+  let covered = false;
   let resolveDrain: ((complete: boolean) => void) | undefined;
   let frozen: Promise<{ turns: readonly PracticeTurn[]; partial: boolean }> | undefined;
   let sourceIncomplete = false;
@@ -98,7 +106,7 @@ export function createPracticeController({
   }
 
   function begin(kind: Operation['kind']) {
-    const release = reserveForeground(() => void cancel());
+    const release = reserveForeground(() => void stop());
     if (!release) return null;
     current = { id: `practice-${++nextOperation}`, sequence: 0, kind, release };
     return current.id;
@@ -164,16 +172,50 @@ export function createPracticeController({
 
   function pauseWithError(message: string) {
     sourceIncomplete = true;
-    void cancel();
+    void stop();
     const result = pause();
     update({ error: result.ok ? message : result.error.message, recoveryRequired: true });
   }
 
+  function prepareAudio() {
+    // Read the locked-device credentials while the user is starting or resuming the call.
+    providers ??= prepareProviders().catch(() => () => ({
+      ok: false,
+      error: { code: 'credential_unavailable', message: 'Could not prepare the AI connection.' },
+    }));
+    if (!audio && voice.startConversationAudio) {
+      const id = `practice-audio-${++nextOperation}`;
+      audio = {
+        id,
+        ready: voice.startConversationAudio(id, state.muted, audioDuration()),
+      };
+    }
+    return { audio, providers };
+  }
+
+  function releaseAudio() {
+    providers = null;
+    covered = false;
+    const session = audio;
+    audio = null;
+    if (!session || !voice.stopConversationAudio) return audioStop;
+    const pending = voice
+      .stopConversationAudio(session.id)
+      .catch(() => update({ error: 'Could not confirm that conversation audio stopped.' }))
+      .finally(() => {
+        if (audioStop === pending) audioStop = null;
+      });
+    audioStop = pending;
+    return pending;
+  }
+
+  async function stop() {
+    await Promise.all([cancel(), releaseAudio()]);
+  }
+
   async function respond(opening: boolean) {
     if (frozen || !connected || !canRun() || state.phase !== 'idle') return;
-    const release = reserveForeground(() => {
-      void cancel();
-    });
+    const release = reserveForeground(() => void stop());
     if (!release) {
       pauseWithError(foregroundBusyMessage);
       return;
@@ -186,8 +228,16 @@ export function createPracticeController({
       connected && request === controller && !controller.signal.aborted && canRun();
     update({ phase: 'responding', error: '' });
     try {
-      const configured = await resolveProvider(!opening);
+      const prepared = prepareAudio();
+      try {
+        await prepared.audio?.ready;
+      } catch {
+        if (live()) pauseWithError('Could not start conversation audio. Check the audio route.');
+        return;
+      }
+      const selectProvider = await prepared.providers;
       if (!live()) return;
+      const configured = selectProvider(!opening);
       if (!configured.ok) {
         pauseWithError(configured.error.message);
         return;
@@ -195,7 +245,14 @@ export function createPracticeController({
       const wrapUp = nearTarget()
         ? '\n\nThe session reached its target duration. Offer a brief wrap-up and one possible next angle.'
         : '';
-      const prompt = { ...instructions, text: instructions.text + wrapUp };
+      const voiceOnly =
+        '\n\nReplies are spoken. Explain visuals aloud using words. Avoid charts, images, tables, and screen directions.';
+      const screenUnavailable =
+        !screenVisible() || covered ? ' The user cannot see the screen.' : '';
+      const prompt = {
+        ...instructions,
+        text: instructions.text + voiceOnly + screenUnavailable + wrapUp,
+      };
       const latest = state.turns.at(-1);
       const webContextImport =
         !opening && saveWebContext && latest?.role === 'user'
@@ -241,7 +298,10 @@ export function createPracticeController({
             reply.error.code === 'invalid_response' ||
             reply.error.code === 'incomplete_reply')
         ) {
-          spoken = 'I couldn’t save that note. You can add it under Brief and notes.';
+          spoken =
+            screenVisible() && !covered
+              ? 'I couldn’t save that note. You can add it under Brief and notes.'
+              : 'I couldn’t save that note. You can add it later.';
         } else {
           pauseWithError(
             reply.error.code === 'context_limit'
@@ -285,7 +345,8 @@ export function createPracticeController({
       }
       update({ phase: 'starting', reply: { text: spoken, offset: 0 } });
       try {
-        await voice.play(id, spoken);
+        if (audio) await voice.play(id, spoken, audio.id);
+        else await voice.play(id, spoken);
       } catch {
         if (current?.id === id)
           pauseWithError('Could not play the reply. Check the audio output before resuming.');
@@ -300,6 +361,10 @@ export function createPracticeController({
 
   function onEvent(event: VoiceEvent) {
     if (!connected) return;
+    if (event.kind === 'conversation.proximity') {
+      if (event.conversationId === audio?.id) covered = event.covered;
+      return;
+    }
     if (event.kind === 'audio.interrupted') {
       if (!frozen && !state.recoveryRequired && canRun()) pauseWithError(audioPaused);
       return;
@@ -337,6 +402,12 @@ export function createPracticeController({
       case 'capture.draining':
         update({ phase: 'finishing' });
         break;
+      case 'capture.silence':
+        finishOperation();
+        update({ phase: 'idle', caption: null });
+        if (resolveDrain) resolveDrain(true);
+        else void listen();
+        break;
       case 'capture.final': {
         finishOperation();
         const text = event.text.trim();
@@ -349,6 +420,7 @@ export function createPracticeController({
             error: 'Try a shorter spoken turn.',
             unsavedSpeech: Boolean(text),
           });
+          if (audio && !frozen) pauseWithError(state.error);
           break;
         }
         const recorded = append('user', text, 'final');
@@ -374,7 +446,53 @@ export function createPracticeController({
         finishOperation();
         settleReply(true);
         update({ phase: 'idle' });
+        if (state.error) pauseWithError(state.error);
+        else if (userTurns >= practiceUserTurnLimit) void releaseAudio();
+        else void listen();
         break;
+    }
+  }
+
+  async function listen() {
+    if (
+      frozen ||
+      !connected ||
+      !canRun() ||
+      state.muted ||
+      state.recoveryRequired ||
+      userTurns >= practiceUserTurnLimit
+    )
+      return;
+    if (current?.kind === 'playback' || request) await cancel();
+    if (audioStop) await audioStop;
+    if (
+      frozen ||
+      !connected ||
+      !canRun() ||
+      state.muted ||
+      state.recoveryRequired ||
+      state.phase !== 'idle'
+    )
+      return;
+    const id = begin('capture');
+    if (!id) {
+      pauseWithError(foregroundBusyMessage);
+      return;
+    }
+    update({ phase: 'starting', caption: null, error: '', unsavedSpeech: false });
+    try {
+      const prepared = prepareAudio();
+      if (prepared.audio) await prepared.audio.ready;
+      if (current?.id !== id) return;
+      if (voice.startConversationCapture) {
+        if (prepared.audio) await voice.startConversationCapture(id, prepared.audio.id);
+        else await voice.startConversationCapture(id);
+      } else await voice.startCapture(id);
+    } catch {
+      if (current?.id === id)
+        pauseWithError(
+          'Could not start local recognition. Check permissions and the microphone route.',
+        );
     }
   }
 
@@ -392,7 +510,7 @@ export function createPracticeController({
       return () => {
         connected = false;
         subscription.remove();
-        void cancel();
+        void stop();
       };
     },
     open() {
@@ -400,7 +518,10 @@ export function createPracticeController({
       openingAttempted = true;
       return respond(true);
     },
-    waitForAudioStop: () => stopPending ?? Promise.resolve(),
+    hasConversationAudio: () => audio !== null,
+    waitForAudioStop: async () => {
+      await Promise.all([stopPending, audioStop]);
+    },
     resumeWith(context: PracticePrompt) {
       instructions = context;
       generation++;
@@ -410,42 +531,7 @@ export function createPracticeController({
     resumeFailed(message: string) {
       update({ error: message, recoveryRequired: true });
     },
-    async listen() {
-      if (
-        frozen ||
-        !connected ||
-        !canRun() ||
-        state.muted ||
-        state.recoveryRequired ||
-        userTurns >= practiceUserTurnLimit
-      )
-        return;
-      if (current?.kind === 'playback' || request) await cancel();
-      if (
-        frozen ||
-        !connected ||
-        !canRun() ||
-        state.muted ||
-        state.recoveryRequired ||
-        state.phase !== 'idle'
-      )
-        return;
-      const id = begin('capture');
-      if (!id) {
-        pauseWithError(foregroundBusyMessage);
-        return;
-      }
-      update({ phase: 'starting', caption: null, error: '', unsavedSpeech: false });
-      try {
-        if (voice.startConversationCapture) await voice.startConversationCapture(id);
-        else await voice.startCapture(id);
-      } catch {
-        if (current?.id === id)
-          pauseWithError(
-            'Could not start local recognition. Check permissions and the microphone route.',
-          );
-      }
-    },
+    listen,
     async finish() {
       const operation = current;
       if (frozen || operation?.kind !== 'capture' || state.phase !== 'listening') return;
@@ -459,6 +545,12 @@ export function createPracticeController({
     toggleMute() {
       update({ muted: !state.muted });
       if (state.muted && current?.kind === 'capture') void cancel();
+      const id = audio?.id;
+      if (id) {
+        void voice.setConversationMuted?.(id, state.muted).catch(() => {
+          if (audio?.id === id) pauseWithError('Could not change the microphone state.');
+        });
+      }
     },
     finishForRecap(expired = false) {
       if (frozen) return frozen;
@@ -483,12 +575,12 @@ export function createPracticeController({
           }
           if (!(await drained)) sourceIncomplete = true;
         }
-        await cancel();
+        await stop();
         return { turns: [...state.turns], partial: sourceIncomplete };
       })();
       update({ closing: expired ? 'expiry' : 'end' });
       return frozen;
     },
-    stop: cancel,
+    stop,
   };
 }

@@ -8,6 +8,7 @@ struct SpeechTurnDetection {
   private var lastActivity: TimeInterval?
   private var lastText = ""
   private(set) var audible = false
+  var hasWords: Bool { !lastText.isEmpty }
 
   mutating func receiveText(_ text: String, at time: TimeInterval) {
     let text = text.trimmingCharacters(in: .whitespacesAndNewlines)

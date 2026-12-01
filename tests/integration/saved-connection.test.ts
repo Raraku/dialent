@@ -4,6 +4,7 @@ import { savedConnection } from '@/services/inference/connection-keychain';
 import {
   getConfiguredProvider,
   getEndpointIdentity,
+  preparePracticeProviders,
 } from '@/services/inference/configured-provider';
 import { generateText } from '@/services/inference/generate-text';
 import { openRouterBaseUrl } from '@/services/inference/openrouter-web';
@@ -282,6 +283,51 @@ describe('saved connection', () => {
       value: { tested: true, textSharingAllowed: false },
     });
     expect(vault.write).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses the conversation connection while locked and still enforces sharing consent', async () => {
+    const vault = fakeVault();
+    const store = createSavedConnectionStore(vault, fakeMetadata());
+    const baseUrl = 'https://test.example/api/v1';
+    await store.save(settings, true);
+    await store.setTextSharing(baseUrl, true);
+    const load = vi.spyOn(savedConnection, 'load').mockImplementation(store.load);
+    const sharing = vi
+      .spyOn(savedConnection, 'mayShareText')
+      .mockImplementation(store.mayShareText);
+    const send = vi.fn(async () =>
+      Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'Reply.' } }] }),
+    );
+    try {
+      const select = await preparePracticeProviders(
+        { destination: `${baseUrl}/chat/completions`, modelId: settings.modelId },
+        send,
+      );
+      vault.read.mockRejectedValue(new Error('Keychain unavailable while locked.'));
+      const configured = select(true);
+      if (!configured.ok) throw new Error(configured.error.message);
+      const answer = () =>
+        generateText(
+          configured.value.provider,
+          {
+            request_id: requestIdSchema.parse('locked-practice'),
+            generation: 1,
+            purpose: 'conversation',
+            instructions: 'Use plain text.',
+            messages: [{ role: 'user', content: 'Explain how magma cools.' }],
+          },
+          new AbortController().signal,
+        );
+      expect(await answer()).toEqual({ ok: true, value: 'Reply.' });
+      await store.setTextSharing(baseUrl, false);
+      expect(await answer()).toMatchObject({ ok: false, error: { code: 'text_sharing_required' } });
+      expect(load).toHaveBeenCalledOnce();
+      expect(vault.read).toHaveBeenCalledOnce();
+      expect(send).toHaveBeenCalledOnce();
+    } finally {
+      load.mockRestore();
+      sharing.mockRestore();
+    }
   });
 
   it('rejects an invalid destination before any credential write', async () => {

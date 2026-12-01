@@ -214,6 +214,35 @@ microphone audio or call an AI endpoint. Real microphone accuracy, noisy rooms,
 and Bluetooth handoff remain physical listening checks. No simulators or
 development servers were started for this change.
 
+### Background voice conversations
+
+Active iOS practice keeps listening and speaking while the app is in the
+background or the iPhone is locked. App visibility and the iPhone proximity
+sensor tell the partner when the screen is unavailable. It explains charts,
+images, and other visual material aloud. While unmuted, the call keeps the
+microphone active and passes frames to local recognition only during the user's
+turn. Pause, End, and system audio interruptions release the audio session.
+Returning from an interruption requires explicit resume. The endpoint and any
+enabled search connection are prepared in memory when the call starts or resumes
+so locked turns can use the existing Keychain protection.
+
+Automated checks cover turn handoff through simulated lock, proximity changes,
+silence, mute, interruption, and reuse of the prepared connection while Keychain
+reads fail. The iOS simulator build, the iOS bundle export, and standalone Swift
+turn detection checks pass. On a physical iPhone, verify several turns across
+lock and unlock using a speaker and headphones. Check that covering the proximity
+sensor keeps replies usable by voice and that Mute and an incoming call stop the
+microphone. The paired iPhone was unavailable during verification.
+
+On 1 December, signed Debug build 2 with the embedded bundle replaced build 1
+on the paired iPhone in place. The installed build number, background audio
+mode, signing identity, and pre-existing Debug library file were verified.
+The cached signing profile was used without the remote push entitlement.
+Revisit reminders use device-local scheduling. Remote launch timed out, so
+open Repartee on the iPhone and choose **Load embedded bundle** if the Expo
+launcher appears. No live conversation or provider request was started during
+installation.
+
 ### Conversation attachments
 
 Open **Configure conversation** on an agent, then choose **Add attachment**.
