@@ -7,7 +7,7 @@
 </head>
 <body>
 <x-dc>
-<helmet data-dc-atomics>
+<helmet data-dc-atomics="">
 <meta name="design_doc_mode" content="canvas">
 <script src="icon.js"></script>
 <style>
@@ -23,6 +23,319 @@ ion-icon{display:block;flex:none;width:1em;height:1em}
 .dv-turn{padding:44px 48px 40px;border-bottom:1px solid rgba(0,0,0,.08);scroll-margin-top:16px}.dv-thd{display:flex;align-items:baseline;gap:10px;margin:0 0 20px}.dv-tid{font:600 10px ui-monospace,Menlo,monospace;padding:3px 7px;background:#1a1a1a;color:#fff;border-radius:4px;text-decoration:none}.dv-tname{font:600 13px/1.2 Inter,system-ui,sans-serif;color:#1a1a1a}.dv-opts{display:flex;flex-wrap:wrap;gap:56px;align-items:flex-start}.dv-opt{flex:none;display:flex;flex-direction:column;gap:18px;scroll-margin-top:16px}.dv-oid{font:600 10.5px ui-monospace,Menlo,monospace;padding:3px 7px;background:rgba(0,0,0,.08);color:#1a1a1a;border-radius:5px;text-decoration:none}.dv-olabel{display:flex;align-items:baseline;gap:8px;font:400 12px/1.3 Inter,system-ui,sans-serif;color:rgba(0,0,0,.6)}.dv-opt:target .dv-oid{background:#255D4B;color:#fff}.dv-next{margin:36px 0 0;font:12px/1.5 Inter,system-ui,sans-serif;color:rgba(0,0,0,.55)}
 </style>
 </helmet>
+<section class="dv-turn" id="t5">
+<div class="dv-thd"><a class="dv-tid" href="#t5">5</a><span class="dv-tname">Paths: a goal too big for one partner becomes a short row of agents</span></div>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:28px;max-width:1240px;margin:0 0 44px;padding:24px 28px;background:#F7F6F2;border:1px solid #E5E9E6;border-radius:14px">
+<div style="grid-column:1/-1;font:400 26px/1.2 Newsreader,serif;color:#1F2933">A path is a quiet folder of agents, not a second app.</div>
+<div style="display:flex;flex-direction:column;gap:6px"><div style="font:600 13px Inter;color:#1F2933">Offered, never asked for</div><div style="font:400 13px/1.5 Inter;color:#52606D">No new button or tab. Creating an agent stays the same; a path is suggested only when the goal is clearly several things in a row.</div></div>
+<div style="display:flex;flex-direction:column;gap:6px"><div style="font:600 13px Inter;color:#1F2933">One row on home</div><div style="font:400 13px/1.5 Inter;color:#52606D">A path takes one line in Your agents. Its next module can become the hero, exactly like any agent that’s due.</div></div>
+<div style="display:flex;flex-direction:column;gap:6px"><div style="font:600 13px Inter;color:#1F2933">Modules are agents</div><div style="font:400 13px/1.5 Inter;color:#52606D">Each has its own conversations, memory and brief, and knows what the earlier modules covered.</div></div>
+<div style="display:flex;flex-direction:column;gap:6px"><div style="font:600 13px Inter;color:#1F2933">You decide when it’s done</div><div style="font:400 13px/1.5 Inter;color:#52606D">The agent suggests moving on; nothing is scored or locked. Progress is counted in words: “2 of 6 done.”</div></div>
+</div>
+
+<div class="dv-opts">
+
+<div class="dv-opt" id="5a">
+<div class="dv-olabel"><a class="dv-oid" href="#5a">5a</a>Same create flow as <a class="dv-oid" href="#1c">1c</a>. A big goal gets a path offered, with “one agent” right beside it. Review lists modules as plain, editable lines.</div>
+<div style="display:flex;gap:40px;flex-wrap:wrap">
+
+<div style="width:390px;height:844px;border-radius:52px;overflow:hidden;position:relative;background:#F7F6F2;box-shadow:0 0 0 10px #17191b,0 30px 60px rgba(0,0,0,.18);display:flex;flex-direction:column;color:#1F2933;margin:10px">
+<div style="height:54px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px 0 38px;font:600 16px Inter"><span>9:41</span><span style="display:flex;gap:6px;font-size:16px"><ion-icon name="cellular"></ion-icon><ion-icon name="wifi"></ion-icon><ion-icon name="battery-full"></ion-icon></span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0">
+<button type="button" aria-label="Close" style="width:40px;height:40px;border-radius:20px;border:1px solid #D8DFDB;background:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:20px;color:#1F2933;padding:0"><ion-icon name="close" aria-hidden="true"></ion-icon></button>
+<div style="font:500 13px Inter;color:#52606D">New agent</div>
+<div style="width:40px"></div>
+</div>
+<div style="padding:28px 24px 0;display:flex;flex-direction:column;gap:22px">
+<div style="align-self:flex-end;max-width:290px;padding:12px 16px;border-radius:20px 20px 6px 20px;background:#EDEBE5;font:400 15px/1.45 Inter;text-wrap:pretty">I want to properly understand Fourier transforms. I never really got them at uni.</div>
+<div style="display:flex;flex-direction:column;gap:10px">
+<div style="font:400 28px/1.22 Newsreader,serif;letter-spacing:-.015em;text-wrap:pretty">That’s a few ideas in a row. Want to take them one at a time?</div>
+<div style="font:400 15px/1.45 Inter;color:#52606D;text-wrap:pretty">I’d start with what Fourier builds on, then work up to the transform itself.</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:10px">
+<button type="button" style="padding:16px 18px;border-radius:18px;background:#FFFFFF;border:1.5px solid #255D4B;display:flex;align-items:center;gap:12px;text-align:left;color:#1F2933;font:inherit">
+<div style="flex:1;display:flex;flex-direction:column;gap:3px"><span style="font:500 12px Inter;color:#255D4B">Suggested</span><span style="font:400 19px/1.3 Newsreader,serif">Make it a path</span><span style="font:400 13px/1.4 Inter;color:#52606D">6 short modules, from integration up</span></div>
+<ion-icon name="arrow-forward" aria-hidden="true" style="font-size:18px;color:#255D4B"></ion-icon></button>
+<button type="button" style="padding:16px 18px;border-radius:18px;background:#FFFFFF;border:1px solid #D8DFDB;display:flex;align-items:center;gap:12px;text-align:left;color:#1F2933;font:inherit">
+<div style="flex:1;display:flex;flex-direction:column;gap:3px"><span style="font:400 19px/1.3 Newsreader,serif">Keep it as one agent</span><span style="font:400 13px/1.4 Inter;color:#52606D">Talk about Fourier transforms directly</span></div>
+<ion-icon name="arrow-forward" aria-hidden="true" style="font-size:18px;color:#52606D"></ion-icon></button>
+</div>
+</div>
+<div style="flex:1"></div>
+<div style="margin:0 16px 40px;height:56px;border-radius:28px;background:#FFFFFF;border:1px solid #D8DFDB;display:flex;align-items:center;padding:0 6px 0 20px;gap:8px">
+<span style="flex:1;font:400 15px Inter;color:#6B7680">Or say it differently…</span>
+<button type="button" aria-label="Speak" style="width:44px;height:44px;border-radius:22px;background:#255D4B;color:#FFFFFF;border:none;display:flex;align-items:center;justify-content:center;font-size:20px;padding:0"><ion-icon name="mic" aria-hidden="true"></ion-icon></button>
+</div>
+<div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:#1F2933"></div>
+</div>
+
+<div style="width:390px;height:844px;border-radius:52px;overflow:hidden;position:relative;background:#F7F6F2;box-shadow:0 0 0 10px #17191b,0 30px 60px rgba(0,0,0,.18);display:flex;flex-direction:column;color:#1F2933;margin:10px">
+<div style="height:54px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px 0 38px;font:600 16px Inter"><span>9:41</span><span style="display:flex;gap:6px;font-size:16px"><ion-icon name="cellular"></ion-icon><ion-icon name="wifi"></ion-icon><ion-icon name="battery-full"></ion-icon></span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0">
+<button type="button" aria-label="Back" style="width:40px;height:40px;border-radius:20px;border:1px solid #D8DFDB;background:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:20px;color:#1F2933;padding:0"><ion-icon name="chevron-back" aria-hidden="true"></ion-icon></button>
+<div style="font:500 13px Inter;color:#52606D">Review path</div>
+<button type="button" style="font:600 14px Inter;color:#255D4B;width:40px;text-align:right;background:none;border:none;padding:0">Save</button>
+</div>
+<div style="padding:22px 24px 0;display:flex;flex-direction:column;gap:6px">
+<div style="font:500 13px Inter;color:#52606D">Mathematics · Path</div>
+<div style="display:flex;align-items:baseline;justify-content:space-between"><div style="font:400 34px/1.1 Newsreader,serif;letter-spacing:-.02em">Fourier transforms</div><ion-icon name="pencil" aria-hidden="true" style="font-size:17px;color:#52606D"></ion-icon></div>
+<div style="font:400 15px/1.45 Inter;color:#52606D;text-wrap:pretty">Understand what a Fourier transform does, well enough to explain it.</div>
+</div>
+<div style="display:flex;justify-content:space-between;align-items:baseline;padding:20px 24px 4px"><span style="font:500 13px Inter;color:#52606D">6 modules</span><button type="button" style="font:600 13px Inter;color:#255D4B;background:none;border:none;padding:0">Reorder</button></div>
+<ol style="list-style:none;margin:0;padding:0 24px;display:flex;flex-direction:column">
+<li style="display:flex;gap:14px;padding:11px 0;border-top:1px solid #E5E9E6"><span style="font:500 13px/22px Inter;color:#52606D;width:14px">1</span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font:400 18px/1.25 Newsreader,serif">Integration, refreshed</span><span style="font:400 13px Inter;color:#52606D">Refresh · you may know this</span></div><button type="button" style="align-self:center;font:600 13px Inter;color:#255D4B;background:none;border:none;padding:0">Skip</button></li>
+<li style="display:flex;gap:14px;padding:11px 0;border-top:1px solid #E5E9E6"><span style="font:500 13px/22px Inter;color:#52606D;width:14px">2</span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font:400 18px/1.25 Newsreader,serif">Integrals of sine and cosine</span><span style="font:400 13px Inter;color:#52606D">Why they cancel over a full period</span></div></li>
+<li style="display:flex;gap:14px;padding:11px 0;border-top:1px solid #E5E9E6"><span style="font:500 13px/22px Inter;color:#52606D;width:14px">3</span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font:400 18px/1.25 Newsreader,serif">Complex exponentials</span><span style="font:400 13px Inter;color:#52606D">Euler’s formula as a rotation</span></div></li>
+<li style="display:flex;gap:14px;padding:11px 0;border-top:1px solid #E5E9E6"><span style="font:500 13px/22px Inter;color:#52606D;width:14px">4</span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font:400 18px/1.25 Newsreader,serif">Fourier series</span><span style="font:400 13px Inter;color:#52606D">Building any wave out of sines</span></div></li>
+<li style="display:flex;gap:14px;padding:11px 0;border-top:1px solid #E5E9E6"><span style="font:500 13px/22px Inter;color:#52606D;width:14px">5</span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font:400 18px/1.25 Newsreader,serif">The Fourier transform</span><span style="font:400 13px Inter;color:#52606D">From a series to a continuous spectrum</span></div></li>
+<li style="display:flex;gap:14px;padding:11px 0;border-top:1px solid #E5E9E6;border-bottom:1px solid #E5E9E6"><span style="font:500 13px/22px Inter;color:#52606D;width:14px">6</span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font:400 18px/1.25 Newsreader,serif">Time and frequency</span><span style="font:400 13px Inter;color:#52606D">Reading one signal two ways</span></div></li>
+</ol>
+<div style="flex:1"></div>
+<div style="padding:0 20px 40px;display:flex;flex-direction:column;gap:6px">
+<button type="button" style="height:56px;border-radius:28px;background:#255D4B;color:#FFFFFF;border:none;display:flex;align-items:center;justify-content:center;font:600 16px Inter">Create path</button>
+<button type="button" style="height:44px;display:flex;align-items:center;justify-content:center;font:600 15px Inter;color:#255D4B;background:none;border:none">Refine by talking</button>
+</div>
+<div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:#1F2933"></div>
+</div>
+
+</div>
+</div>
+
+<div class="dv-opt" id="5b">
+<div class="dv-olabel"><a class="dv-oid" href="#5b">5b</a>Home from <a class="dv-oid" href="#1a">1a</a>, unchanged in shape. The path is one row; when its next module is due, it takes the hero like any agent.</div>
+<div style="display:flex;gap:40px;flex-wrap:wrap">
+
+<div style="width:390px;height:844px;border-radius:52px;overflow:hidden;position:relative;background:#F7F6F2;box-shadow:0 0 0 10px #17191b,0 30px 60px rgba(0,0,0,.18);display:flex;flex-direction:column;color:#1F2933;margin:10px">
+<div style="height:54px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px 0 38px;font:600 16px Inter"><span>9:41</span><span style="display:flex;gap:6px;font-size:16px"><ion-icon name="cellular"></ion-icon><ion-icon name="wifi"></ion-icon><ion-icon name="battery-full"></ion-icon></span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0 24px">
+<div style="display:flex;align-items:center;gap:8px"><img src="assets/mark.png" alt="" style="width:26px;height:26px;border-radius:6px"><span style="font:500 20px Newsreader,serif;color:#255D4B">Repartee</span></div>
+<button type="button" aria-label="Settings" style="width:40px;height:40px;border-radius:20px;border:1px solid #D8DFDB;background:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:19px;color:#1F2933;padding:0"><ion-icon name="person-outline" aria-hidden="true"></ion-icon></button>
+</div>
+<div style="padding:28px 24px 0;display:flex;flex-direction:column;gap:4px">
+<div style="font:500 13px Inter;color:#52606D">Tuesday, November 24</div>
+<div style="font:400 38px/1.15 Newsreader,serif;letter-spacing:-.02em">Good evening.</div>
+</div>
+<div style="margin:22px 20px 0;padding:22px;background:#FFFFFF;border:1px solid #E5E9E6;border-radius:22px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:center;gap:8px;font:500 13px Inter;color:#255D4B"><span style="width:7px;height:7px;border-radius:4px;background:#255D4B"></span>Due for a revisit</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<div style="font:400 30px/1.1 Newsreader,serif;letter-spacing:-.015em">Index tradeoffs</div>
+<div style="font:400 16px/1.45 Inter;color:#52606D;text-wrap:pretty">Refresh B-tree leaf node splits and write locks.</div>
+</div>
+<div style="display:flex;align-items:center;gap:14px;margin-top:4px">
+<button type="button" style="height:52px;padding:0 24px 0 20px;border-radius:26px;background:#255D4B;color:#FFFFFF;border:none;display:flex;align-items:center;gap:8px;font:600 16px Inter"><ion-icon name="mic" aria-hidden="true" style="font-size:20px"></ion-icon>Start</button>
+<div style="font:500 14px Inter;color:#52606D">Refresh · 10 min</div>
+</div>
+</div>
+<div style="padding:30px 24px 6px;font:500 13px Inter;color:#52606D">Your agents</div>
+<div style="padding:0 24px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #E5E9E6">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><div style="font:400 20px/1.2 Newsreader,serif">Fourier transforms</div><div style="font:400 14px Inter;color:#52606D;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Path · 2 of 6 done · next, complex exponentials</div></div>
+<div aria-hidden="true" style="display:flex;gap:3px"><span style="width:6px;height:6px;border-radius:3px;background:#255D4B"></span><span style="width:6px;height:6px;border-radius:3px;background:#255D4B"></span><span style="width:6px;height:6px;border-radius:3px;border:1.5px solid #52606D;box-sizing:border-box"></span><span style="width:6px;height:6px;border-radius:3px;border:1.5px solid #B6BEC4;box-sizing:border-box"></span><span style="width:6px;height:6px;border-radius:3px;border:1.5px solid #B6BEC4;box-sizing:border-box"></span><span style="width:6px;height:6px;border-radius:3px;border:1.5px solid #B6BEC4;box-sizing:border-box"></span></div>
+</div>
+<div style="display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #E5E9E6">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><div style="font:400 20px/1.2 Newsreader,serif">Kubernetes Architecture</div><div style="font:400 14px Inter;color:#52606D;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Keep cluster setup and troubleshooting fresh.</div></div>
+<div style="font:500 13px Inter;color:#52606D">4d ago</div>
+</div>
+<div style="display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #E5E9E6;border-bottom:1px solid #E5E9E6">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><div style="font:400 20px/1.2 Newsreader,serif">Monetary Policy</div><div style="font:400 14px Inter;color:#52606D;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Prepare to compare central banks and stablecoins.</div></div>
+<div style="font:500 13px Inter;color:#52606D">Nov 2</div>
+</div>
+</div>
+<div style="position:absolute;left:0;right:0;bottom:36px;display:flex;justify-content:center">
+<button type="button" style="height:52px;padding:0 24px 0 18px;border-radius:26px;background:#FFFFFF;border:1px solid #D8DFDB;box-shadow:0 4px 16px rgba(31,41,51,.08);display:flex;align-items:center;gap:8px;font:600 15px Inter;color:#1F2933"><ion-icon name="add" aria-hidden="true" style="font-size:22px"></ion-icon>New agent</button>
+</div>
+<div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:#1F2933"></div>
+</div>
+
+<div style="width:390px;height:844px;border-radius:52px;overflow:hidden;position:relative;background:#F7F6F2;box-shadow:0 0 0 10px #17191b,0 30px 60px rgba(0,0,0,.18);display:flex;flex-direction:column;color:#1F2933;margin:10px">
+<div style="height:54px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px 0 38px;font:600 16px Inter"><span>9:41</span><span style="display:flex;gap:6px;font-size:16px"><ion-icon name="cellular"></ion-icon><ion-icon name="wifi"></ion-icon><ion-icon name="battery-full"></ion-icon></span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0 24px">
+<div style="display:flex;align-items:center;gap:8px"><img src="assets/mark.png" alt="" style="width:26px;height:26px;border-radius:6px"><span style="font:500 20px Newsreader,serif;color:#255D4B">Repartee</span></div>
+<button type="button" aria-label="Settings" style="width:40px;height:40px;border-radius:20px;border:1px solid #D8DFDB;background:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:19px;color:#1F2933;padding:0"><ion-icon name="person-outline" aria-hidden="true"></ion-icon></button>
+</div>
+<div style="padding:28px 24px 0;display:flex;flex-direction:column;gap:4px">
+<div style="font:500 13px Inter;color:#52606D">Thursday, November 26</div>
+<div style="font:400 38px/1.15 Newsreader,serif;letter-spacing:-.02em">Good evening.</div>
+</div>
+<div style="margin:22px 20px 0;padding:22px;background:#FFFFFF;border:1px solid #E5E9E6;border-radius:22px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:center;gap:8px;font:500 13px Inter;color:#255D4B"><span style="width:7px;height:7px;border-radius:4px;background:#255D4B"></span>Fourier transforms · module 3 of 6</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<div style="font:400 30px/1.1 Newsreader,serif;letter-spacing:-.015em">Complex exponentials</div>
+<div style="font:400 16px/1.45 Inter;color:#52606D;text-wrap:pretty">See Euler’s formula as something turning in a circle.</div>
+</div>
+<div style="display:flex;align-items:center;gap:14px;margin-top:4px">
+<button type="button" style="height:52px;padding:0 24px 0 20px;border-radius:26px;background:#255D4B;color:#FFFFFF;border:none;display:flex;align-items:center;gap:8px;font:600 16px Inter"><ion-icon name="mic" aria-hidden="true" style="font-size:20px"></ion-icon>Start</button>
+<div style="font:500 14px Inter;color:#52606D">Build · 15 min</div>
+</div>
+</div>
+<div style="padding:30px 24px 6px;font:500 13px Inter;color:#52606D">Your agents</div>
+<div style="padding:0 24px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #E5E9E6">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><div style="font:400 20px/1.2 Newsreader,serif">Index tradeoffs</div><div style="font:400 14px Inter;color:#52606D;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Explain index tradeoffs to my backend team.</div></div>
+<div style="font:500 13px Inter;color:#52606D">2d ago</div>
+</div>
+<div style="display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #E5E9E6">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><div style="font:400 20px/1.2 Newsreader,serif">Kubernetes Architecture</div><div style="font:400 14px Inter;color:#52606D;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Keep cluster setup and troubleshooting fresh.</div></div>
+<div style="font:500 13px Inter;color:#52606D">6d ago</div>
+</div>
+<div style="display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #E5E9E6;border-bottom:1px solid #E5E9E6">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><div style="font:400 20px/1.2 Newsreader,serif">Monetary Policy</div><div style="font:400 14px Inter;color:#52606D;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Prepare to compare central banks and stablecoins.</div></div>
+<div style="font:500 13px Inter;color:#52606D">Nov 2</div>
+</div>
+</div>
+<div style="position:absolute;left:0;right:0;bottom:36px;display:flex;justify-content:center">
+<button type="button" style="height:52px;padding:0 24px 0 18px;border-radius:26px;background:#FFFFFF;border:1px solid #D8DFDB;box-shadow:0 4px 16px rgba(31,41,51,.08);display:flex;align-items:center;gap:8px;font:600 15px Inter;color:#1F2933"><ion-icon name="add" aria-hidden="true" style="font-size:22px"></ion-icon>New agent</button>
+</div>
+<div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:#1F2933"></div>
+</div>
+
+</div>
+</div>
+
+<div class="dv-opt" id="5c">
+<div class="dv-olabel"><a class="dv-oid" href="#5c">5c</a>Path detail. Next module up top, the rest as one quiet list. Any module can be opened, in any order.</div>
+<div style="width:390px;height:844px;border-radius:52px;overflow:hidden;position:relative;background:#F7F6F2;box-shadow:0 0 0 10px #17191b,0 30px 60px rgba(0,0,0,.18);display:flex;flex-direction:column;color:#1F2933;margin:10px">
+<div style="height:54px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px 0 38px;font:600 16px Inter"><span>9:41</span><span style="display:flex;gap:6px;font-size:16px"><ion-icon name="cellular"></ion-icon><ion-icon name="wifi"></ion-icon><ion-icon name="battery-full"></ion-icon></span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0">
+<button type="button" aria-label="Back" style="width:40px;height:40px;border-radius:20px;border:1px solid #D8DFDB;background:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:20px;color:#1F2933;padding:0"><ion-icon name="chevron-back" aria-hidden="true"></ion-icon></button>
+<button type="button" aria-label="More" style="width:40px;height:40px;border-radius:20px;border:1px solid #D8DFDB;background:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:20px;color:#1F2933;padding:0"><ion-icon name="ellipsis-horizontal" aria-hidden="true"></ion-icon></button>
+</div>
+<div style="padding:22px 24px 0;display:flex;flex-direction:column;gap:8px">
+<div style="font:500 13px Inter;color:#52606D">Mathematics · Path · 2 of 6 done</div>
+<div style="font:400 36px/1.1 Newsreader,serif;letter-spacing:-.02em">Fourier transforms</div>
+<div style="font:400 16px/1.45 Inter;color:#52606D;text-wrap:pretty">Understand what a Fourier transform does, well enough to explain it.</div>
+</div>
+<div style="margin:22px 20px 0;padding:22px;background:#255D4B;border-radius:22px;display:flex;flex-direction:column;gap:14px;color:#FFFFFF">
+<div style="font:500 13px Inter;color:#B5EFD7">Up next · module 3</div>
+<div style="display:flex;flex-direction:column;gap:4px"><div style="font:400 26px/1.2 Newsreader,serif">Complex exponentials</div><div style="font:400 15px/1.4 Inter;color:#D6F5E8">Euler’s formula as a rotation.</div></div>
+<div style="display:flex;align-items:center;gap:10px">
+<button type="button" style="height:48px;padding:0 22px 0 18px;border-radius:24px;background:#FFFFFF;color:#054535;border:none;display:flex;align-items:center;gap:8px;font:600 16px Inter"><ion-icon name="mic" aria-hidden="true" style="font-size:20px"></ion-icon>Start</button>
+<button type="button" style="height:48px;padding:0 14px 0 16px;border-radius:24px;border:1px solid rgba(255,255,255,.35);background:none;display:flex;align-items:center;gap:6px;font:500 14px Inter;color:#FFFFFF">Build · 15 min<ion-icon name="chevron-down" aria-hidden="true" style="font-size:16px"></ion-icon></button>
+</div>
+</div>
+<ol style="list-style:none;margin:20px 24px 0;padding:0;display:flex;flex-direction:column">
+<li style="display:flex;align-items:center;gap:14px;height:52px;border-top:1px solid #E5E9E6"><span aria-hidden="true" style="width:20px;height:20px;border-radius:10px;background:#255D4B;color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:12px"><ion-icon name="checkmark"></ion-icon></span><span style="flex:1;font:400 17px Newsreader,serif">Integration, refreshed</span><span style="font:400 13px Inter;color:#52606D">Skipped</span></li>
+<li style="display:flex;align-items:center;gap:14px;height:52px;border-top:1px solid #E5E9E6"><span aria-hidden="true" style="width:20px;height:20px;border-radius:10px;background:#255D4B;color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:12px"><ion-icon name="checkmark"></ion-icon></span><span style="flex:1;font:400 17px Newsreader,serif">Integrals of sine and cosine</span><span style="font:400 13px Inter;color:#52606D">Done · 3 talks</span></li>
+<li style="display:flex;align-items:center;gap:14px;height:52px;border-top:1px solid #E5E9E6"><span aria-hidden="true" style="width:20px;height:20px;border-radius:10px;border:2px solid #255D4B;box-sizing:border-box"></span><span style="flex:1;font:500 17px Newsreader,serif">Complex exponentials</span><span style="font:600 13px Inter;color:#255D4B">Up next</span></li>
+<li style="display:flex;align-items:center;gap:14px;height:52px;border-top:1px solid #E5E9E6"><span aria-hidden="true" style="width:20px;height:20px;border-radius:10px;border:1.5px solid #B6BEC4;box-sizing:border-box"></span><span style="flex:1;font:400 17px Newsreader,serif;color:#52606D">Fourier series</span></li>
+<li style="display:flex;align-items:center;gap:14px;height:52px;border-top:1px solid #E5E9E6"><span aria-hidden="true" style="width:20px;height:20px;border-radius:10px;border:1.5px solid #B6BEC4;box-sizing:border-box"></span><span style="flex:1;font:400 17px Newsreader,serif;color:#52606D">The Fourier transform</span></li>
+<li style="display:flex;align-items:center;gap:14px;height:52px;border-top:1px solid #E5E9E6;border-bottom:1px solid #E5E9E6"><span aria-hidden="true" style="width:20px;height:20px;border-radius:10px;border:1.5px solid #B6BEC4;box-sizing:border-box"></span><span style="flex:1;font:400 17px Newsreader,serif;color:#52606D">Time and frequency</span></li>
+</ol>
+<button type="button" style="margin:14px auto 0;display:flex;align-items:center;gap:6px;font:600 14px Inter;color:#255D4B;background:none;border:none;padding:8px"><ion-icon name="create-outline" aria-hidden="true" style="font-size:17px"></ion-icon>Change the path</button>
+<div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:#1F2933"></div>
+</div>
+</div>
+
+<div class="dv-opt" id="5d">
+<div class="dv-olabel"><a class="dv-oid" href="#5d">5d</a>A module is a normal agent (<a class="dv-oid" href="#1b">1b</a>) with a way back to its path. The recap suggests moving on; you choose.</div>
+<div style="display:flex;gap:40px;flex-wrap:wrap">
+
+<div style="width:390px;height:844px;border-radius:52px;overflow:hidden;position:relative;background:#F7F6F2;box-shadow:0 0 0 10px #17191b,0 30px 60px rgba(0,0,0,.18);display:flex;flex-direction:column;color:#1F2933;margin:10px">
+<div style="height:54px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px 0 38px;font:600 16px Inter"><span>9:41</span><span style="display:flex;gap:6px;font-size:16px"><ion-icon name="cellular"></ion-icon><ion-icon name="wifi"></ion-icon><ion-icon name="battery-full"></ion-icon></span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0">
+<button type="button" style="height:40px;padding:0 16px 0 10px;border-radius:20px;border:1px solid #D8DFDB;background:#FFFFFF;display:flex;align-items:center;gap:4px;font:500 14px Inter;color:#1F2933"><ion-icon name="chevron-back" aria-hidden="true" style="font-size:18px"></ion-icon>Fourier transforms</button>
+<button type="button" aria-label="More" style="width:40px;height:40px;border-radius:20px;border:1px solid #D8DFDB;background:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:20px;color:#1F2933;padding:0"><ion-icon name="ellipsis-horizontal" aria-hidden="true"></ion-icon></button>
+</div>
+<div style="padding:22px 24px 0;display:flex;flex-direction:column;gap:8px">
+<div style="font:500 13px Inter;color:#52606D">Module 3 of 6</div>
+<div style="font:400 36px/1.1 Newsreader,serif;letter-spacing:-.02em">Complex exponentials</div>
+<div style="font:400 16px/1.45 Inter;color:#52606D;text-wrap:pretty">See Euler’s formula as something turning in a circle.</div>
+</div>
+<div style="margin:22px 20px 0;padding:22px;background:#255D4B;border-radius:22px;display:flex;flex-direction:column;gap:16px;color:#FFFFFF">
+<div style="font:500 13px Inter;color:#B5EFD7">First conversation</div>
+<div style="font:400 24px/1.25 Newsreader,serif;text-wrap:pretty">Why multiplying by i turns a point a quarter circle.</div>
+<div style="display:flex;align-items:center;gap:10px">
+<button type="button" style="height:48px;padding:0 22px 0 18px;border-radius:24px;background:#FFFFFF;color:#054535;border:none;display:flex;align-items:center;gap:8px;font:600 16px Inter"><ion-icon name="mic" aria-hidden="true" style="font-size:20px"></ion-icon>Start</button>
+<button type="button" style="height:48px;padding:0 14px 0 16px;border-radius:24px;border:1px solid rgba(255,255,255,.35);background:none;display:flex;align-items:center;gap:6px;font:500 14px Inter;color:#FFFFFF">Build · 15 min<ion-icon name="chevron-down" aria-hidden="true" style="font-size:16px"></ion-icon></button>
+</div>
+</div>
+<div style="margin:20px 24px 0;display:flex;flex-direction:column;gap:6px">
+<div style="font:500 13px Inter;color:#52606D">Carried over from module 2</div>
+<div style="font:italic 400 18px/1.4 Newsreader,serif;color:#1F2933;text-wrap:pretty">“Sine and cosine are the same wave, a quarter turn apart.”</div>
+</div>
+<div style="margin:22px 20px 0;background:#FFFFFF;border:1px solid #E5E9E6;border-radius:18px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:14px;padding:0 16px;height:54px;border-bottom:1px solid #E5E9E6"><ion-icon name="chatbubbles-outline" aria-hidden="true" style="font-size:20px;color:#255D4B"></ion-icon><span style="flex:1;font:500 15px Inter">Conversations</span><span style="font:400 14px Inter;color:#52606D">None yet</span><ion-icon name="chevron-forward" aria-hidden="true" style="font-size:16px;color:#52606D"></ion-icon></div>
+<div style="display:flex;align-items:center;gap:14px;padding:0 16px;height:54px;border-bottom:1px solid #E5E9E6"><ion-icon name="bookmark-outline" aria-hidden="true" style="font-size:20px;color:#255D4B"></ion-icon><span style="flex:1;font:500 15px Inter">What it remembers</span><span style="font:400 14px Inter;color:#52606D">Shared with path</span><ion-icon name="chevron-forward" aria-hidden="true" style="font-size:16px;color:#52606D"></ion-icon></div>
+<div style="display:flex;align-items:center;gap:14px;padding:0 16px;height:54px"><ion-icon name="document-text-outline" aria-hidden="true" style="font-size:20px;color:#255D4B"></ion-icon><span style="flex:1;font:500 15px Inter">Brief &amp; notes</span><ion-icon name="chevron-forward" aria-hidden="true" style="font-size:16px;color:#52606D"></ion-icon></div>
+</div>
+<div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:#1F2933"></div>
+</div>
+
+<div style="width:390px;height:844px;border-radius:52px;overflow:hidden;position:relative;background:#F7F6F2;box-shadow:0 0 0 10px #17191b,0 30px 60px rgba(0,0,0,.18);display:flex;flex-direction:column;color:#1F2933;margin:10px">
+<div style="height:54px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px 0 38px;font:600 16px Inter"><span>9:41</span><span style="display:flex;gap:6px;font-size:16px"><ion-icon name="cellular"></ion-icon><ion-icon name="wifi"></ion-icon><ion-icon name="battery-full"></ion-icon></span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0">
+<button type="button" aria-label="Close" style="width:40px;height:40px;border-radius:20px;border:1px solid #D8DFDB;background:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:20px;color:#1F2933;padding:0"><ion-icon name="close" aria-hidden="true"></ion-icon></button>
+<div style="font:500 13px Inter;color:#52606D">Recap</div>
+<div style="width:40px"></div>
+</div>
+<div style="padding:26px 24px 0;display:flex;flex-direction:column;gap:8px">
+<div style="font:500 13px Inter;color:#52606D">Integrals of sine and cosine · 12 min</div>
+<div style="font:400 30px/1.2 Newsreader,serif;letter-spacing:-.015em;text-wrap:pretty">You explained why a sine wave adds up to nothing over a full period.</div>
+</div>
+<div style="margin:22px 24px 0;display:flex;flex-direction:column">
+<div style="padding:14px 0;border-top:1px solid #E5E9E6;display:flex;gap:12px"><ion-icon name="checkmark-circle-outline" aria-hidden="true" style="font-size:20px;color:#255D4B;margin-top:1px"></ion-icon><span style="font:400 16px/1.45 Inter;text-wrap:pretty">The area above the axis cancels the area below.</span></div>
+<div style="padding:14px 0;border-top:1px solid #E5E9E6;display:flex;gap:12px"><ion-icon name="checkmark-circle-outline" aria-hidden="true" style="font-size:20px;color:#255D4B;margin-top:1px"></ion-icon><span style="font:400 16px/1.45 Inter;text-wrap:pretty">Multiplying two different frequencies still cancels. That’s what Fourier relies on.</span></div>
+<div style="padding:14px 0;border-top:1px solid #E5E9E6;border-bottom:1px solid #E5E9E6;display:flex;gap:12px"><ion-icon name="ellipse-outline" aria-hidden="true" style="font-size:20px;color:#52606D;margin-top:1px"></ion-icon><span style="font:400 16px/1.45 Inter;color:#52606D;text-wrap:pretty">Still fuzzy: why the same frequency doesn’t cancel.</span></div>
+</div>
+<div style="flex:1"></div>
+<div style="margin:0 20px 40px;padding:20px;background:#FFFFFF;border:1px solid #E5E9E6;border-radius:22px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-direction:column;gap:4px">
+<div style="font:500 13px Inter;color:#52606D">Module 3 of 6</div>
+<div style="font:400 22px/1.25 Newsreader,serif;text-wrap:pretty">Ready for complex exponentials?</div>
+<div style="font:400 14px/1.45 Inter;color:#52606D;text-wrap:pretty">It picks up from here, and remembers the fuzzy part.</div>
+</div>
+<button type="button" style="height:52px;border-radius:26px;background:#255D4B;color:#FFFFFF;border:none;display:flex;align-items:center;justify-content:center;font:600 16px Inter">Move on</button>
+<button type="button" style="height:40px;display:flex;align-items:center;justify-content:center;font:600 15px Inter;color:#255D4B;background:none;border:none">One more talk on this first</button>
+</div>
+<div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:#1F2933"></div>
+</div>
+
+</div>
+</div>
+
+<div class="dv-opt" id="5e">
+<div class="dv-olabel"><a class="dv-oid" href="#5e">5e</a>Change the path by saying what’s different. Same before/after review as <a class="dv-oid" href="#2e">2e</a>: only what changes is shown.</div>
+<div style="width:390px;height:844px;border-radius:52px;overflow:hidden;position:relative;background:#F7F6F2;box-shadow:0 0 0 10px #17191b,0 30px 60px rgba(0,0,0,.18);display:flex;flex-direction:column;color:#1F2933;margin:10px">
+<div style="height:54px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px 0 38px;font:600 16px Inter"><span>9:41</span><span style="display:flex;gap:6px;font-size:16px"><ion-icon name="cellular"></ion-icon><ion-icon name="wifi"></ion-icon><ion-icon name="battery-full"></ion-icon></span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 0">
+<button type="button" aria-label="Close" style="width:40px;height:40px;border-radius:20px;border:1px solid #D8DFDB;background:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:20px;color:#1F2933;padding:0"><ion-icon name="close" aria-hidden="true"></ion-icon></button>
+<div style="font:500 13px Inter;color:#52606D">Change the path</div>
+<div style="width:40px"></div>
+</div>
+<div style="padding:28px 24px 0;display:flex;flex-direction:column;gap:22px">
+<div style="align-self:flex-end;max-width:290px;padding:12px 16px;border-radius:20px 20px 6px 20px;background:#EDEBE5;font:400 15px/1.45 Inter;text-wrap:pretty">I’m fine with complex numbers. What I actually want is to understand audio EQ.</div>
+<div style="font:400 26px/1.22 Newsreader,serif;letter-spacing:-.015em;text-wrap:pretty">Here’s what I’d change.</div>
+</div>
+<div style="margin:18px 24px 0;display:flex;flex-direction:column">
+<div style="padding:14px 0;border-top:1px solid #E5E9E6;display:flex;flex-direction:column;gap:4px">
+<div style="font:500 12px Inter;color:#52606D">Module 3 · optional</div>
+<div style="font:400 18px/1.3 Newsreader,serif;color:#52606D;text-decoration:line-through">Complex exponentials</div>
+<div style="font:400 14px Inter;color:#52606D">Kept in the list, skipped by default</div>
+</div>
+<div style="padding:14px 0;border-top:1px solid #E5E9E6;display:flex;flex-direction:column;gap:4px">
+<div style="font:500 12px Inter;color:#52606D">Module 6 · reworded</div>
+<div style="font:400 15px/1.4 Inter;color:#52606D;text-decoration:line-through">Reading one signal two ways</div>
+<div style="font:400 18px/1.3 Newsreader,serif">Hearing a song as frequencies</div>
+</div>
+<div style="padding:14px 0;border-top:1px solid #E5E9E6;border-bottom:1px solid #E5E9E6;display:flex;flex-direction:column;gap:4px">
+<div style="font:500 12px Inter;color:#255D4B">New · module 7</div>
+<div style="font:400 18px/1.3 Newsreader,serif">What an EQ is actually doing</div>
+<div style="font:400 14px Inter;color:#52606D">Prepare · explain it to a friend who mixes</div>
+</div>
+</div>
+<div style="flex:1"></div>
+<div style="padding:0 20px 40px;display:flex;flex-direction:column;gap:6px">
+<button type="button" style="height:56px;border-radius:28px;background:#255D4B;color:#FFFFFF;border:none;display:flex;align-items:center;justify-content:center;font:600 16px Inter">Apply changes</button>
+<button type="button" style="height:44px;display:flex;align-items:center;justify-content:center;font:600 15px Inter;color:#255D4B;background:none;border:none">Keep talking</button>
+</div>
+<div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:#1F2933"></div>
+</div>
+</div>
+
+</div>
+<p class="dv-next">Try next: "add a path to the prototype" · "dark versions of round 5" · "what happens when a path is finished"</p>
+</section>
 <section class="dv-turn" id="t4">
 <div class="dv-thd"><a class="dv-tid" href="#t4">4</a><span class="dv-tname">Remaining states, so every exported screen has a counterpart</span></div>
 <div class="dv-opts">

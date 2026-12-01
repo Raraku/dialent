@@ -296,3 +296,36 @@ fixtures cover JSON and streaming replies over the former caps for every request
 purpose, valid long draft/edit/recap JSON, and persistence of the larger token
 limit. No real endpoint requests were made. The iPhone was unavailable, so no
 device installation was performed. No simulator or development server was started.
+
+### Paths
+
+[Section 5 of the design canvas](../design/redesign/Repartee%20Redesign.dc.html#t5)
+extends the existing New agent flow. AI-guided creation can suggest a path
+when one goal benefits from several distinct stages. The single-agent choice
+remains beside it. Review allows editing and reordering the modules and
+skipping optional refreshers. A saved review can be resumed from home.
+
+Each module has its own agent, brief, conversations, notes, and memory. A path
+takes one row under **Your agents**, and its next module can take the home hero.
+Modules can be opened in any order. The recap offers **Move on** or **One more
+talk on this first**. Progress changes when the user acts. Skips count toward
+the progress total and stay visible as skipped.
+
+Practice can carry bounded points and open questions from earlier modules'
+recaps. The module screen links to the recap source. Removing a source or
+resetting its memory drops that context from later practice. Raw transcripts,
+saved notes, and preferences keep their existing agent scope. Creation notes
+are saved to the first module. **Change the path** accepts spoken or typed
+input and displays only the modules and fields affected before applying.
+
+SQLite v16 stores path and module progress locally. Creating a path and its
+module agents commits in one transaction. The migration adds the path table
+and preserves the existing library and endpoint metadata.
+
+TypeScript, ESLint, formatting, 238 application tests, and all 17 browser
+flows pass. The Paths checks cover the single-agent option, draft resume,
+reordering and skipping, recap handoff, review of proposed changes, migration
+rollback, and earlier-module memory removal. Twelve phone-size screenshots in
+light and dark are saved under `dist/paths-verification/`. The web and iOS/Hermes
+bundles export. Provider checks used fixtures. No simulator was started, and
+the preview server and its port were cleared.

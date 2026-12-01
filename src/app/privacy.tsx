@@ -67,7 +67,7 @@ export default function PrivacyScreen() {
     [
       'phone-portrait-outline',
       'Stays on this phone',
-      'Agents, drafts, notes, recaps, memory and history. Your provider keys are in Keychain. There is no cloud copy.',
+      'Agents, paths, drafts, notes, recaps, memory and history. Your provider keys are in Keychain. There is no cloud copy.',
     ],
     [
       'paper-plane-outline',
@@ -104,6 +104,10 @@ export default function PrivacyScreen() {
         <AppText kind="caption" muted>
           Notes you ask an agent to remember are kept in What it remembers. You can remove them
           there.
+        </AppText>
+        <AppText kind="caption" muted>
+          A path can send points and open questions from earlier modules’ recaps to your AI provider
+          to help the next conversation pick up where you left off.
         </AppText>
         <AppText kind="caption" muted>
           Optional web tools use practice queries. Firecrawl receives the query, and your AI

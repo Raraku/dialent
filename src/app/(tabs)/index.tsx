@@ -4,6 +4,7 @@ import { AppState, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Agent } from '@/domain/contracts';
 import { nextFocus } from '@/domain/continuity';
+import { nextPathModule, pathProgress, type Path } from '@/domain/paths';
 import { revisitDue } from '@/domain/revisit';
 import { quickGoals, suggestedDraft } from '@/fixtures/goals';
 import { usePreview } from '@/preview/store';
@@ -23,6 +24,7 @@ function since(iso: string | null, now: number) {
 export default function AgentsScreen() {
   const {
     agents,
+    paths,
     drafts,
     sessions,
     reminders,
@@ -44,7 +46,12 @@ export default function AgentsScreen() {
       foreground.remove();
     };
   }, []);
-  const available = agents.filter((agent) => !agent.archived);
+  const moduleIds = new Set(paths.flatMap((path) => path.modules.map(({ agentId }) => agentId)));
+  const available = agents.filter((agent) => !agent.archived && !moduleIds.has(agent.id));
+  const upcoming = paths.flatMap((path) => {
+    const next = nextPathModule(path, agents);
+    return next ? [{ ...next, path }] : [];
+  });
   const due = available.filter((agent) => {
     if (localStorage) {
       const date = revisitDue(agent, revisitSchedules[agent.id]);
@@ -54,11 +61,25 @@ export default function AgentsScreen() {
       ? Date.parse(reminders[agent.id]!) <= now
       : agent.last_discussed_at && now - Date.parse(agent.last_discussed_at) >= 7 * 86_400_000;
   });
-  const hero = due[0] ?? available[0];
+  const duePath = upcoming.find(({ agent }) => {
+    const date = revisitDue(agent, revisitSchedules[agent.id]);
+    return date !== null && date <= now;
+  });
+  const continuingPath = upcoming.find(
+    ({ agent, path }) =>
+      agent.last_discussed_at || path.modules.some(({ status }) => status !== 'pending'),
+  );
+  const heroPath = due[0]
+    ? undefined
+    : (duePath ?? continuingPath ?? (available.length ? undefined : upcoming[0]));
+  const hero = due[0] ?? heroPath?.agent ?? available[0];
+  const shownPaths = paths.filter((path) => path !== heroPath?.path);
   const today = new Date(now);
   const hour = today.getHours();
   const open = (agent: Agent) =>
     router.push({ pathname: '/agents/[agentId]', params: { agentId: agent.id } });
+  const openPath = (path: Path) =>
+    router.push({ pathname: '/paths/[pathId]', params: { pathId: path.id } });
   const setup = (agent: Agent, direct = false) =>
     router.push({
       pathname: '/agents/[agentId]/setup',
@@ -120,14 +141,14 @@ export default function AgentsScreen() {
             >
               <Symbol name="add" color={colors.text} size={19} />
               <AppText style={{ fontFamily: fonts.semibold }}>
-                {hero ? 'New agent' : 'Create your first agent'}
+                {hero || paths.length ? 'New agent' : 'Create your first agent'}
               </AppText>
             </Pressable>
           </View>
         </SafeAreaView>
       }
     >
-      {hero ? (
+      {hero || paths.length ? (
         <>
           <View style={{ gap: 2 }}>
             <AppText kind="caption" muted>
@@ -141,18 +162,29 @@ export default function AgentsScreen() {
               {hour < 12 ? 'Good morning.' : hour < 18 ? 'Good afternoon.' : 'Good evening.'}
             </AppText>
           </View>
-          <NextConversation
-            strong={false}
-            label={due.includes(hero) ? 'Due for a revisit' : 'Pick up where you left off'}
-            name={hero.brief.name}
-            focus={nextFocus(hero, sessions).focus}
-            intention={
-              hero.brief.default_intention[0]!.toUpperCase() + hero.brief.default_intention.slice(1)
-            }
-            onStart={() => setup(hero, true)}
-            onConfigure={() => setup(hero)}
-            onOpen={() => open(hero)}
-          />
+          {hero && (
+            <NextConversation
+              strong={false}
+              label={
+                heroPath
+                  ? `${heroPath.path.name} · module ${heroPath.index + 1} of ${heroPath.path.modules.length}`
+                  : due.includes(hero)
+                    ? 'Due for a revisit'
+                    : 'Pick up where you left off'
+              }
+              name={hero.brief.name}
+              focus={nextFocus(hero, sessions).focus}
+              minutes={heroPath?.module.minutes ?? 10}
+              intention={
+                hero.brief.default_intention[0]!.toUpperCase() +
+                hero.brief.default_intention.slice(1)
+              }
+              onStart={() => setup(hero, true)}
+              onConfigure={() => setup(hero)}
+              onOpen={() => open(hero)}
+              {...(heroPath ? { onOpenLabel: () => openPath(heroPath.path) } : {})}
+            />
+          )}
         </>
       ) : (
         <View style={{ gap: 24, paddingTop: 18 }}>
@@ -174,11 +206,36 @@ export default function AgentsScreen() {
           ))}
         </View>
       )}
-      {(available.length > 1 || drafts.length > 0) && (
+      {(available.some((agent) => agent !== hero) ||
+        shownPaths.length > 0 ||
+        drafts.length > 0) && (
         <View>
           <AppText kind="caption" muted style={{ paddingBottom: 6 }}>
             Your agents
           </AppText>
+          {shownPaths.map((path) => {
+            const next = upcoming.find((entry) => entry.path === path);
+            return (
+              <Pressable
+                key={path.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${path.name} path`}
+                onPress={() => openPath(path)}
+                style={[styles.row, { borderColor: colors.border }]}
+              >
+                <View style={styles.grow}>
+                  <AppText kind="subheading" style={{ fontSize: 21 }}>
+                    {path.name}
+                  </AppText>
+                  <AppText kind="caption" muted>
+                    Path · {pathProgress(path)}
+                    {next ? ` · next, ${next.agent.brief.name}` : ''}
+                  </AppText>
+                </View>
+                <Symbol name="chevron-forward" size={16} color={colors.secondary} />
+              </Pressable>
+            );
+          })}
           {available
             .filter((agent) => agent !== hero)
             .map((agent) => (

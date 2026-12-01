@@ -120,6 +120,7 @@ const memorySourceSchema = z.strictObject({
   recap_version: z.number().int().positive(),
 });
 export type MemorySource = z.infer<typeof memorySourceSchema>;
+export const maxPathMemory = 6;
 
 export const maxMemoryPreferences = 4;
 export const memoryPreferenceTextLimit = 200;
@@ -177,6 +178,7 @@ export const sessionSchema = z.strictObject({
   brief_revision: z.number().int().positive(),
   memory_epoch: z.number().int().nonnegative(),
   memory_sources: z.array(memorySourceSchema).max(3).optional(),
+  path_memory_sources: z.array(memorySourceSchema).max(maxPathMemory).optional(),
   memory_preference_ids: z.array(memoryPreferenceIdSchema).max(maxMemoryPreferences).optional(),
   saved_preferences: z.array(memoryPreferenceSchema).max(maxMemoryPreferences).optional(),
   context_note_ids: z.array(contextNoteIdSchema).max(maxContextNotes).optional(),

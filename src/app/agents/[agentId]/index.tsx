@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Alert, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { agentContextNotes, agentMemory, agentPreferences, nextFocus } from '@/domain/continuity';
+import { earlierPathMemory, pathForAgent, type PathModule } from '@/domain/paths';
 import { finishLocalRemoval } from '@/features/conversations/local-removal';
+import { CarriedMemory, PathBack } from '@/features/paths/path-components';
 import { usePreview } from '@/preview/store';
 import { AppText, Button, Notice, Screen } from '@/ui/primitives';
 import {
@@ -18,16 +20,21 @@ import {
 export default function AgentDetailScreen() {
   const { agentId } = useLocalSearchParams<{ agentId: string }>();
   const store = usePreview();
-  const { agents, sessions, revisitSchedules } = store;
+  const { agents, paths, sessions, revisitSchedules } = store;
   const [menu, setMenu] = useState(false);
   const [error, setError] = useState('');
   const agent = agents.find((item) => item.id === agentId);
   if (!agent)
     return (
-      <Screen>
-        <MissingRecord />
-      </Screen>
+      <>
+        <PageHeader back={() => router.replace('/')} />
+        <Screen>
+          <MissingRecord />
+        </Screen>
+      </>
     );
+  const entry = pathForAgent(paths, agent.id);
+  const carried = entry ? earlierPathMemory(paths, agents, agent.id, sessions)[0] : undefined;
   const previous = sessions.filter((item) => item.agent_id === agent.id);
   const suggestion = nextFocus(agent, sessions);
   const latest = [...previous]
@@ -84,16 +91,25 @@ export default function AgentDetailScreen() {
             }
             finishLocalRemoval(store, result.value);
             setMenu(false);
-            router.dismissTo('/');
+            if (entry && store.getSnapshot().paths.some(({ id }) => id === entry.path.id))
+              router.dismissTo({ pathname: '/paths/[pathId]', params: { pathId: entry.path.id } });
+            else router.dismissTo('/');
           },
         },
       ],
     );
   }
+  const setModuleStatus = (status: PathModule['status']) => {
+    if (!entry) return;
+    const result = store.setPathModuleStatus(entry.path.id, entry.path.revision, agent.id, status);
+    setError(result.ok ? '' : result.error.message);
+    setMenu(false);
+  };
   return (
     <>
       <PageHeader
         back={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        leading={entry ? <PathBack path={entry.path} /> : undefined}
         trailing={
           <CircleButton
             icon="ellipsis-horizontal"
@@ -106,7 +122,9 @@ export default function AgentDetailScreen() {
         <View style={{ gap: 8 }}>
           <AppText kind="caption" muted>
             {agent.archived ? 'Archived · ' : ''}
-            {agent.brief.knowledge_area}
+            {entry
+              ? `Module ${entry.index + 1} of ${entry.path.modules.length}`
+              : agent.brief.knowledge_area}
           </AppText>
           <AppText kind="title">{agent.brief.name}</AppText>
           <AppText muted style={{ fontSize: 16, lineHeight: 24 }}>
@@ -124,6 +142,7 @@ export default function AgentDetailScreen() {
           <NextConversation
             label={previous.length ? 'Next conversation' : 'First conversation'}
             focus={suggestion.focus}
+            minutes={entry?.module.minutes ?? 10}
             intention={
               agent.brief.default_intention[0]!.toUpperCase() +
               agent.brief.default_intention.slice(1)
@@ -132,6 +151,7 @@ export default function AgentDetailScreen() {
             onConfigure={() => setup()}
           />
         )}
+        {carried && <CarriedMemory item={carried} />}
         {quote && latest && (
           <View style={{ gap: 8 }}>
             <AppText kind="caption" muted>
@@ -156,7 +176,13 @@ export default function AgentDetailScreen() {
           <ListRow
             icon="bookmark-outline"
             label="What it remembers"
-            value={memoryCount ? `${memoryCount} notes` : 'Nothing yet'}
+            value={
+              carried
+                ? 'Includes earlier modules'
+                : memoryCount
+                  ? `${memoryCount} notes`
+                  : 'Nothing yet'
+            }
             onPress={() => open('memory')}
           />
           {!agent.archived && (
@@ -185,6 +211,32 @@ export default function AgentDetailScreen() {
         <Group>
           {!agent.archived && (
             <>
+              {entry && (
+                <>
+                  <ListRow
+                    label={
+                      entry.module.status === 'done' ? 'Mark module as open' : 'Mark module done'
+                    }
+                    icon="checkmark-circle-outline"
+                    onPress={() =>
+                      setModuleStatus(entry.module.status === 'done' ? 'pending' : 'done')
+                    }
+                  />
+                  {entry.module.status !== 'done' && (
+                    <ListRow
+                      label={
+                        entry.module.status === 'skipped'
+                          ? 'Restore module to path'
+                          : 'Skip this module'
+                      }
+                      icon="play-skip-forward-outline"
+                      onPress={() =>
+                        setModuleStatus(entry.module.status === 'skipped' ? 'pending' : 'skipped')
+                      }
+                    />
+                  )}
+                </>
+              )}
               <ListRow
                 label={store.agentEdits[agent.id] ? 'Resume brief edit' : 'Edit brief'}
                 icon="pencil-outline"

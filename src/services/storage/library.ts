@@ -15,12 +15,14 @@ import { draftDetailsSchema } from '@/domain/draft-guidance';
 import { draftExpiryCutoff } from '@/domain/draft-expiry';
 import { draftTranscriptSchema } from '@/domain/draft-transcript';
 import { agentEditDraftSchema } from '@/domain/agent-edit';
+import { pathSchema } from '@/domain/paths';
 import { revisitScheduleSchema } from '@/domain/revisit';
 import { inferenceActivityLimit, inferenceActivitySchema } from '@/services/inference/activity';
 import {
   createAppStore,
   emptySnapshot,
   NotesRevisionConflict,
+  PathRevisionConflict,
   type PreviewSnapshot,
   type StorePersistence,
 } from '@/preview/model';
@@ -83,6 +85,9 @@ function readLocalLibrary(db: LocalDatabase) {
   if (!settings) throw new Error('Local settings were missing.');
   const snapshot: PreviewSnapshot = {
     ...emptySnapshot(),
+    paths: db
+      .getAllSync<{ record: string }>('SELECT record FROM paths ORDER BY rowid')
+      .map(({ record }) => pathSchema.parse(JSON.parse(record))),
     sessions: readPracticeSessions(db),
     transcriptDefault: settings.transcript_default === 1,
     onboardingComplete: settings.onboarding_complete === 1,
@@ -150,6 +155,10 @@ function readLocalLibrary(db: LocalDatabase) {
         ]),
     ),
   };
+  const agents = new Set(snapshot.agents.map(({ id }) => id));
+  const modules = snapshot.paths.flatMap((path) => path.modules.map(({ agentId }) => agentId));
+  if (new Set(modules).size !== modules.length || modules.some((id) => !agents.has(id)))
+    throw new Error('Saved paths contain invalid agent references.');
   return { settings, snapshot };
 }
 
@@ -201,6 +210,8 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
       nextId,
       {
         activation,
+        pathActivation,
+        pathRevisions,
         revision,
         turn,
         purgeTranscript,
@@ -215,6 +226,7 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
         previous.agentEdits === next.agentEdits &&
         previous.inferenceActivity === next.inferenceActivity &&
         previous.agents === next.agents &&
+        previous.paths === next.paths &&
         previous.transcriptDefault === next.transcriptDefault &&
         previous.onboardingComplete === next.onboardingComplete &&
         previous.activeSession === next.activeSession &&
@@ -225,6 +237,14 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
         return;
       db.withTransactionSync(() => {
         const prune = new Set<AgentId>();
+        if (
+          pathActivation &&
+          db.getFirstSync<{ revision: number }>(
+            'SELECT revision FROM drafts WHERE id = ?',
+            pathActivation.id,
+          )?.revision !== pathActivation.revision
+        )
+          throw new PathRevisionConflict();
         db.runSync(
           'UPDATE settings SET transcript_default = ?, next_id = ?, reset_pending = ?, onboarding_complete = ? WHERE id = 1',
           Number(next.transcriptDefault),
@@ -308,7 +328,10 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
           );
           if (!before || before.revision !== agent.revision) {
             const compiledPrompt = compileAgentPrompt(agent.brief);
-            const metadata = revision?.agentId === agent.id ? revision : undefined;
+            const metadata =
+              revision?.agentId === agent.id
+                ? revision
+                : pathRevisions?.find(({ agentId }) => agentId === agent.id);
             db.runSync(
               `
               INSERT INTO brief_revisions (
@@ -335,6 +358,36 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
               agent.notes_revision,
               agent.notes,
             );
+        }
+        if (previous.paths !== next.paths) {
+          for (const before of previous.paths) {
+            const path = next.paths.find(({ id }) => id === before.id);
+            if (path === before) continue;
+            if (
+              db.getFirstSync<{ revision: number }>(
+                'SELECT revision FROM paths WHERE id = ?',
+                before.id,
+              )?.revision !== before.revision
+            )
+              throw new PathRevisionConflict();
+            if (path)
+              db.runSync(
+                'UPDATE paths SET revision = ?, record = ? WHERE id = ?',
+                path.revision,
+                JSON.stringify(path),
+                path.id,
+              );
+            else db.runSync('DELETE FROM paths WHERE id = ?', before.id);
+          }
+          for (const path of next.paths) {
+            if (previous.paths.some(({ id }) => id === path.id)) continue;
+            db.runSync(
+              'INSERT INTO paths (id, revision, record) VALUES (?, ?, ?)',
+              path.id,
+              path.revision,
+              JSON.stringify(path),
+            );
+          }
         }
         if (previous.agentEdits !== next.agentEdits) {
           for (const { id } of next.agents) {

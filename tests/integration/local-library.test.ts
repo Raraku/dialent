@@ -10,6 +10,8 @@ import { compileAgentPrompt } from '@/domain/agent-prompt';
 import { agentContextNotes, agentMemory, agentPreferences, nextFocus } from '@/domain/continuity';
 import type { Agent, Intention, Result, SessionId } from '@/domain/contracts';
 import { revisitDue } from '@/domain/revisit';
+import { nextPathModule, pathProgress, pathVersion } from '@/domain/paths';
+import { fourierPath } from '@/fixtures/paths';
 import type { LocalDatabase } from '@/services/storage/database';
 import {
   createConnectionMetadata,
@@ -65,6 +67,161 @@ const dropRevisionMetadata = `
 `;
 
 describe('SQLite library', () => {
+  it('upgrades v15 with endpoint metadata intact and publishes a path atomically', () => {
+    const { db, adapter } = sqlite();
+    const value = <T>(result: Result<T>) => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.value;
+    };
+    try {
+      let store = openLocalLibrary(adapter);
+      const previous = value(
+        store.saveGoal('Discuss local geology.', 'Keep this note.', undefined, details),
+      );
+      const standalone = value(store.publishDraft(previous.id, previous.revision));
+      const endpoints = createConnectionMetadata(adapter);
+      endpoints.write({
+        settings: {
+          baseUrl: 'https://fixture.invalid/v1',
+          modelId: 'fixture',
+          streaming: true,
+          legacyTokenLimit: false,
+        },
+        tested: true,
+        textSharingAllowed: true,
+        revision: 1,
+        credentialRef: 'a',
+      });
+      const endpointBefore = endpoints.read();
+      db.exec('DROP TABLE paths; PRAGMA user_version = 15;');
+      store = openLocalLibrary(adapter);
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
+      expect(store.getSnapshot().agents).toEqual([standalone]);
+      expect(endpoints.read()).toEqual(endpointBefore);
+
+      const plan = {
+        ...fourierPath,
+        modules: [{ ...fourierPath.modules[0]!, skipped: true }, ...fourierPath.modules.slice(1)],
+      };
+      const draft = value(
+        store.saveGoal(plan.objective, 'Goal notes', undefined, { ...details, pathReview: plan }),
+      );
+      db.exec(
+        "CREATE TRIGGER reject_path BEFORE INSERT ON paths BEGIN SELECT RAISE(ABORT, 'test rollback'); END;",
+      );
+      expect(store.publishPath(draft.id, draft.revision)).toMatchObject({ ok: false });
+      db.exec('DROP TRIGGER reject_path;');
+      store = openLocalLibrary(adapter);
+      expect(store.getSnapshot().agents).toEqual([standalone]);
+      expect(store.getSnapshot().drafts).toEqual([draft]);
+
+      const path = value(store.publishPath(draft.id, draft.revision));
+      store = openLocalLibrary(adapter);
+      expect(value(store.publishPath(draft.id, draft.revision))).toEqual(path);
+      const agents = store.getSnapshot().agents;
+      expect(agents).toHaveLength(7);
+      expect(agents[1]).toMatchObject({ notes: 'Goal notes' });
+      expect(agents[2]).toMatchObject({ notes: '' });
+      expect(pathProgress(path)).toBe('1 of 6 done');
+      expect(nextPathModule(path, agents)?.agent.brief.name).toBe('Integrals of sine and cosine');
+
+      const next = value(store.setPathModuleStatus(path.id, path.revision, agents[2]!.id, 'done'));
+      expect(store.applyPathChanges(pathVersion(path, agents), [])).toMatchObject({
+        ok: false,
+        error: { code: 'revision_conflict' },
+      });
+      const reworded = value(
+        store.applyPathChanges(pathVersion(next, agents), [
+          { kind: 'reword', agentId: agents[6]!.id, objective: 'Hear a song as frequencies' },
+          { kind: 'add', module: { ...fourierPath.modules[5]!, name: 'Audio EQ' } },
+        ]),
+      );
+      store = openLocalLibrary(adapter);
+      expect(store.getSnapshot().paths).toEqual([reworded]);
+      expect(store.getSnapshot().agents[6]).toMatchObject({
+        id: agents[6]!.id,
+        revision: 2,
+        brief: { primary_objective: 'Hear a song as frequencies' },
+      });
+      value(store.deleteAgent(agents[1]!.id));
+      store = openLocalLibrary(adapter);
+      expect(store.getSnapshot().paths[0]?.modules).toHaveLength(6);
+      expect(store.getSnapshot().agents[0]).toEqual(standalone);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('carries only earlier module recap points and stops practice when their source is removed', () => {
+    const { db, adapter } = sqlite();
+    const value = <T>(result: Result<T>) => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.value;
+    };
+    try {
+      const store = openLocalLibrary(adapter);
+      const plan = { ...fourierPath, modules: fourierPath.modules.slice(0, 3) };
+      const draft = value(
+        store.saveGoal(plan.objective, '', undefined, { ...details, pathReview: plan }),
+      );
+      value(store.publishPath(draft.id, draft.revision));
+      const [first, second, third] = store.getSnapshot().agents;
+      const begin = (agent: Agent) =>
+        value(
+          store.beginSession({
+            agent,
+            connection,
+            intention: 'build',
+            focus: agent.brief.first_conversation.focus,
+            minutes: 5,
+            situation: '',
+            saveTranscript: false,
+          }),
+        );
+      function record(agent: Agent, concept: string) {
+        const id = begin(agent);
+        value(
+          store.recordPracticeTurn(id, {
+            sequence: 1,
+            role: 'user',
+            text: 'Raw practice text',
+            delivery: 'final',
+          }),
+        );
+        value(store.rememberContext(id, 1, 'A private note for this module'));
+        value(store.endSession(id));
+        value(store.updateRecap(id, 1, 'pending'));
+        value(
+          store.updateRecap(id, 1, 'ready', {
+            covered: [concept],
+            takeaways: [],
+            revisit_questions: ['What still cancels?'],
+            next_conversation: 'Work through another example.',
+            coverage: 'complete',
+            evidence_mode: 'validated_ephemeral',
+          }),
+        );
+        return id;
+      }
+      record(third!, 'A later module’s point');
+      const earlier = record(first!, 'Signed areas can cancel');
+      const current = begin(second!);
+      const session = store.getSnapshot().activeSession!;
+      expect(session.path_memory_sources).toEqual([{ session_id: earlier, recap_version: 1 }]);
+      const prompt = value(practiceInstructions(session, value(store.practiceContext(current))));
+      expect(prompt.reference).toContain('Signed areas can cancel');
+      expect(prompt.reference).toContain('What still cancels?');
+      expect(prompt.reference).not.toContain('A later module’s point');
+      expect(prompt.reference).not.toContain('A private note');
+      expect(prompt.reference).not.toContain('Raw practice text');
+      expect(value(store.deleteSession(earlier)).stopped).toBe(current);
+      const fresh = begin(second!);
+      expect(value(store.practiceContext(fresh)).path?.memory).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
   it('upgrades version 13 transcripts without losing turns and retains longer spoken replies', () => {
     const { db, adapter } = sqlite();
     try {
@@ -118,7 +275,7 @@ describe('SQLite library', () => {
         PRAGMA user_version = 13;
       `);
       store = openLocalLibrary(adapter);
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 15 });
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
       expect(value(store.retainedPracticeTurns(previous))).toEqual([previousTurn]);
       expect(store.getSnapshot().agents).toEqual(agentsBeforeMigration);
       const session = begin();
@@ -186,7 +343,7 @@ describe('SQLite library', () => {
       metadata.write(record);
       db.exec('ALTER TABLE settings DROP COLUMN onboarding_complete; PRAGMA user_version = 12;');
       let reopened = openLocalLibrary(adapter);
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 15 });
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
       expect(reopened.getSnapshot().agents).toEqual([agent]);
       expect(reopened.getSnapshot().transcriptDefault).toBe(true);
       expect(createConnectionMetadata(adapter).read()).toEqual(record);
@@ -337,7 +494,7 @@ describe('SQLite library', () => {
 
       update.run(JSON.stringify(review.details), review.id);
       const restored = openLocalLibrary(adapter);
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 15 });
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
       expect(restored.getSnapshot().agents).toEqual([agent]);
       expect(restored.getSnapshot().drafts).toEqual([review]);
       expect(restored.getSnapshot().sessions[0]?.status).toBe('interrupted');
@@ -2161,7 +2318,7 @@ describe('SQLite library', () => {
 
       const second = sqlite(path);
       const resumed = openLocalLibrary(second.adapter);
-      expect(second.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 15 });
+      expect(second.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
       expect(resumed.getSnapshot().drafts).toEqual([draft.value]);
       expect(resumed.saveGoal('Stale edit.', '', draft.value.id, details, 2).ok).toBe(false);
       const agent = resumed.publishDraft(draft.value.id, draft.value.revision);

@@ -74,6 +74,8 @@ export default function RootLayout() {
           <Stack.Screen name="voice-lab" options={{ title: 'Voice lab' }} />
         </Stack.Protected>
         <Stack.Screen name="agents/[agentId]/index" options={{ headerShown: false }} />
+        <Stack.Screen name="paths/[pathId]/index" options={{ headerShown: false }} />
+        <Stack.Screen name="paths/[pathId]/change" options={{ headerShown: false }} />
         <Stack.Screen
           name="agents/[agentId]/setup"
           options={{

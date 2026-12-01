@@ -12,6 +12,7 @@ export type DraftGuideProps = {
   pending: boolean;
   error: string;
   answer: string;
+  answerPrompt?: string | undefined;
   onAnswer: (value: string) => void;
   includeNotes: boolean;
   hasNotes: boolean;
@@ -31,6 +32,7 @@ export function DraftGuidePanel({
   pending,
   error,
   answer,
+  answerPrompt = 'Type your answer…',
   onAnswer,
   includeNotes,
   hasNotes,
@@ -138,7 +140,7 @@ export function DraftGuidePanel({
           >
             <TextInput
               accessibilityLabel="Your answer"
-              placeholder="Type your answer…"
+              placeholder={answerPrompt}
               placeholderTextColor={colors.secondary}
               value={answer}
               onChangeText={onAnswer}

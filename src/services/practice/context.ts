@@ -9,6 +9,7 @@ import {
   type Session,
 } from '@/domain/contracts';
 import type { RecapMemory } from '@/domain/continuity';
+import type { PathMemory } from '@/domain/paths';
 import type { ModelRequest } from '@/services/ports';
 import { attachmentProblem, type ContextAttachment } from './attachments';
 
@@ -23,6 +24,15 @@ export type PracticeContext = {
   memory?: RecapMemory[];
   preferences?: MemoryPreference[];
   contextNotes?: ContextNote[];
+  path?:
+    | {
+        name: string;
+        objective: string;
+        moduleNumber: number;
+        totalModules: number;
+        memory: PathMemory[];
+      }
+    | undefined;
 };
 type PracticeSetup = Pick<Session, 'intention' | 'focus' | 'scenario' | 'target_minutes'>;
 export type PracticePrompt = { text: string; reference: string };
@@ -30,6 +40,7 @@ type PracticeInstructions = PracticePrompt & {
   memorySources: MemorySource[];
   preferenceIds: MemoryPreferenceId[];
   contextNoteIds: ContextNoteId[];
+  pathMemorySources?: MemorySource[];
 };
 
 const modes = {
@@ -50,6 +61,7 @@ export function practiceInstructions(
     memory = [],
     preferences = [],
     contextNotes = [],
+    path,
   }: PracticeContext,
 ): Result<PracticeInstructions> {
   const problem = attachmentProblem(attachments);
@@ -68,6 +80,11 @@ export function practiceInstructions(
     'Use the brief’s suggested opening as inspiration. If it does not fit today’s focus, open with a different relevant question.',
     'Assistant turns in the conversation contain only text delivered to the user. An interrupted turn may end mid-thought.',
     'Apply a saved preference only when compatible with the brief, today’s request, and the app rules. Use only relevant points from recap summaries. Partial coverage leaves gaps. A recap is evidence of discussion, never of understanding or mastery.',
+    ...(path
+      ? [
+          'This is one module of a path. Use relevant earlier module summaries as discussion context. Stay with this module’s brief. Suggest moving on when appropriate. The user decides when to move on.',
+        ]
+      : []),
   ].join('\n\n');
   const data = {
     intention: setup.intention,
@@ -80,10 +97,9 @@ export function practiceInstructions(
       : {}),
   };
   const serialize = (context: object) => `Practice context (JSON):\n${JSON.stringify(context)}`;
-  let reference = serialize(data);
   const maxInstructions = maxInputCharacters - maxPracticeUtterance - 250;
   const fits = (candidate: string) => text.length + candidate.length <= maxInstructions;
-  if (notes.length > practiceNotesLimit || !fits(reference))
+  if (notes.length > practiceNotesLimit || !fits(serialize(data)))
     return {
       ok: false,
       error: {
@@ -96,7 +112,6 @@ export function practiceInstructions(
   let preferenceIds: MemoryPreferenceId[] = [];
   const saved = { ...data, preferences: preferences.map((item) => item.text) };
   if (preferences.length && fits(serialize(saved))) {
-    reference = serialize(saved);
     preferenceIds = preferences.map((item) => item.id);
   }
   const memoryData = preferenceIds.length ? saved : data;
@@ -115,7 +130,6 @@ export function practiceInstructions(
     const candidate = serialize(withNotes([...selectedNotes, note]));
     if (!fits(candidate)) continue;
     selectedNotes.push(note);
-    reference = candidate;
   }
   const contextNoteIds = selectedNotes.map((note) => note.id);
   const continuity = memory.map(({ coverage, concepts, questions }) => ({
@@ -123,23 +137,39 @@ export function practiceInstructions(
     concepts,
     questions,
   }));
-  const context = serialize({
-    ...withNotes(selectedNotes),
-    recap_summaries: continuity,
-  });
-  if (!memory.length || !fits(context))
-    return {
-      ok: true,
-      value: { text, reference, memorySources: [], preferenceIds, contextNoteIds },
+  let context: object = withNotes(selectedNotes);
+  const withMemory = { ...context, recap_summaries: continuity };
+  const useMemory = memory.length > 0 && fits(serialize(withMemory));
+  if (useMemory) context = withMemory;
+  const pathMemorySources: MemorySource[] = [];
+  if (path) {
+    const pathInfo = {
+      name: path.name,
+      objective: path.objective,
+      module_number: path.moduleNumber,
+      total_modules: path.totalModules,
     };
+    const withPath = { ...context, path: pathInfo };
+    if (fits(serialize(withPath))) context = withPath;
+    const summaries: object[] = [];
+    for (const { source, name, moduleNumber, coverage, concepts, questions } of path.memory) {
+      const summary = { name, module_number: moduleNumber, coverage, concepts, questions };
+      const candidate = { ...context, earlier_modules: [...summaries, summary] };
+      if (!fits(serialize(candidate))) continue;
+      summaries.push(summary);
+      pathMemorySources.push(source);
+    }
+    if (summaries.length) context = { ...context, earlier_modules: summaries };
+  }
   return {
     ok: true,
     value: {
       text,
-      reference: context,
-      memorySources: memory.map((item) => item.source),
+      reference: serialize(context),
+      memorySources: useMemory ? memory.map((item) => item.source) : [],
       preferenceIds,
       contextNoteIds,
+      ...(pathMemorySources.length ? { pathMemorySources } : {}),
     },
   };
 }
