@@ -322,3 +322,102 @@ test('core pages fit small and large phones in light and dark', async ({ page })
     }
   }
 });
+
+test('a path is optional, editable, and progresses by an explicit recap choice', async ({
+  page,
+}) => {
+  await page.goto('/create');
+  await page.getByRole('button', { name: 'Type instead', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Your goal', exact: true })
+    .fill('I want to properly understand Fourier transforms.');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Keep it as one agent' })).toBeVisible();
+  await page.getByRole('button', { name: 'Make it a path' }).click();
+  await expect(page.getByRole('heading', { name: 'Fourier transforms' })).toBeVisible();
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await page.getByRole('button', { name: 'Reorder', exact: true }).click();
+  await page.getByRole('button', { name: 'Move Fourier series down' }).click();
+  await page.getByRole('button', { name: 'Done reordering' }).click();
+  await page.getByRole('button', { name: 'Edit Time and frequency' }).click();
+  await page
+    .getByRole('textbox', { name: 'Purpose', exact: true })
+    .fill('Read a song in time and frequency.');
+  await page.getByRole('button', { name: 'Save module' }).click();
+  await expect(page.getByText('Read a song in time and frequency.')).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page
+    .getByRole('button', {
+      name: 'Resume draft: I want to properly understand Fourier transforms.',
+    })
+    .click();
+  await expect(page.getByText('Read a song in time and frequency.')).toBeVisible();
+  await page.getByRole('button', { name: 'Create path' }).click();
+  await expect(page.getByText('Mathematics · Path · 1 of 6 done')).toBeVisible();
+  await page.getByRole('button', { name: 'Open Integration, refreshed, Skipped' }).click();
+  await expect(page.getByRole('heading', { name: 'Integration, refreshed' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to Fourier transforms path' }).click();
+  await page.getByRole('button', { name: 'Start conversation' }).click();
+  await expect(page.getByText('Sample reply · microphone off')).toBeVisible();
+  await page.getByRole('button', { name: 'End conversation', exact: true }).click();
+  await page.getByRole('button', { name: 'End conversation', exact: true }).last().click();
+  await expect(
+    page.getByRole('heading', { name: 'Ready for Complex exponentials?' }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'One more talk on this first' })).toBeVisible();
+  await page.getByRole('button', { name: 'Move on' }).click();
+  await expect(page.getByRole('heading', { name: 'Complex exponentials' })).toBeVisible();
+  await expect(page.getByText('Module 3 of 6')).toBeVisible();
+  await page.getByRole('button', { name: 'Back to Fourier transforms path' }).click();
+  await expect(page.getByText('Mathematics · Path · 2 of 6 done')).toBeVisible();
+  await page.getByRole('button', { name: 'Go back', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open Fourier transforms path' })).toHaveCount(1);
+});
+
+test('a path change previews only affected modules at a narrow dark viewport', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/create');
+  await page.getByRole('button', { name: 'Type instead', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Your goal', exact: true })
+    .fill('Help me learn Fourier transforms.');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Make it a path' }).click();
+  await page.getByRole('button', { name: 'Create path' }).click();
+  await page.getByRole('button', { name: 'Change the path', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'What’s different?' })
+    .fill('I’m fine with complex numbers. I want to understand audio EQ.');
+  await page.getByRole('button', { name: 'Review changes' }).click();
+  await expect(page.getByText('Module 3 · optional')).toBeVisible();
+  await expect(page.getByText('Module 6 · reworded')).toBeVisible();
+  await expect(page.getByText('New · module 7')).toBeVisible();
+  await expect(page.getByText('Fourier series', { exact: true })).not.toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Open Complex exponentials, Skipped' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Open What an EQ is actually doing' }).click();
+  await expect(page.getByRole('heading', { name: 'What an EQ is actually doing' })).toBeVisible();
+  await page.getByRole('button', { name: 'Configure conversation' }).click();
+  await expect(page.getByRole('radio', { name: 'Prepare', exact: true })).toBeChecked();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'The situation', exact: true })).toHaveValue(
+    'Explain it to a friend who mixes.',
+  );
+});
+
+test('the single-agent choice still creates one regular agent', async ({ page }) => {
+  await page.goto('/create');
+  await page.getByRole('button', { name: 'Type instead', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Your goal', exact: true })
+    .fill('Help me learn Fourier transforms.');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep it as one agent', exact: true }).click();
+  await page.getByRole('button', { name: 'Create agent', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Fourier transforms', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Back to .* path/ })).toHaveCount(0);
+});

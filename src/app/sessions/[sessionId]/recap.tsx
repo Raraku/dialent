@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { memoryPreferenceTextLimit, type Session } from '@/domain/contracts';
 import { canRememberPreference } from '@/domain/continuity';
+import { earlierPathMemory, nextPathModule, pathForAgent } from '@/domain/paths';
 import { usePreview } from '@/preview/store';
 import { recapJobs } from '@/features/conversations/recap-runtime';
 import { finishLocalRemoval } from '@/features/conversations/local-removal';
@@ -70,6 +71,35 @@ function SavedRecap({ session }: { session: Session }) {
       ? `${session.active_seconds}s`
       : `${Math.floor(session.active_seconds / 60)} min`;
   const canStart = !agent.archived && session.memory_epoch === agent.memory_epoch;
+  const module = pathForAgent(store.paths, agent.id);
+  const nextModule = module ? nextPathModule(module.path, store.agents, agent.id) : undefined;
+  const canMoveOn =
+    module && canStart && module.module.status !== 'done' && (recap || !session.connection);
+  const willCarry =
+    nextModule &&
+    recap &&
+    earlierPathMemory(store.paths, store.agents, nextModule.agent.id, store.sessions).some(
+      ({ source }) => source.session_id === session.id,
+    );
+  const finishesPath = module?.path.modules.every(
+    ({ agentId, status }) => agentId === agent.id || status !== 'pending',
+  );
+  function moveOn() {
+    if (!module) return;
+    const result = store.setPathModuleStatus(
+      module.path.id,
+      module.path.revision,
+      agent.id,
+      'done',
+    );
+    if (!result.ok) {
+      setError(result.error.message);
+      return;
+    }
+    if (nextModule)
+      router.dismissTo({ pathname: '/agents/[agentId]', params: { agentId: nextModule.agent.id } });
+    else router.dismissTo({ pathname: '/paths/[pathId]', params: { pathId: module.path.id } });
+  }
   function remove(transcriptOnly: boolean) {
     Alert.alert(
       transcriptOnly ? 'Delete this transcript?' : 'Delete this conversation?',
@@ -358,24 +388,56 @@ function SavedRecap({ session }: { session: Session }) {
                     'A way to phrase it',
                     <AppText>{recap.expression_suggestion.text}</AppText>,
                   )}
-                {section(
-                  'Next time',
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={!canStart}
-                    onPress={start}
-                    style={{ gap: 10 }}
-                  >
-                    <AppText kind="subheading">{recap.next_conversation}</AppText>
-                    {canStart && (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <AppText style={{ color: colors.accent }}>Start next conversation</AppText>
-                        <Symbol name="arrow-forward" size={18} />
-                      </View>
-                    )}
-                  </Pressable>,
-                )}
+                {!canMoveOn &&
+                  section(
+                    'Next time',
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={!canStart}
+                      onPress={start}
+                      style={{ gap: 10 }}
+                    >
+                      <AppText kind="subheading">{recap.next_conversation}</AppText>
+                      {canStart && (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <AppText style={{ color: colors.accent }}>
+                            Start next conversation
+                          </AppText>
+                          <Symbol name="arrow-forward" size={18} />
+                        </View>
+                      )}
+                    </Pressable>,
+                  )}
               </>
+            )}
+            {canMoveOn && (
+              <View
+                style={{
+                  gap: 12,
+                  borderRadius: 22,
+                  padding: 18,
+                  backgroundColor: colors.softAccent,
+                }}
+              >
+                <AppText kind="caption" style={{ color: colors.accent }}>
+                  {nextModule
+                    ? `Module ${nextModule.index + 1} of ${module.path.modules.length}`
+                    : `Module ${module.index + 1} of ${module.path.modules.length}`}
+                </AppText>
+                <AppText kind="heading">
+                  {nextModule
+                    ? `Ready for ${nextModule.agent.brief.name}?`
+                    : finishesPath
+                      ? 'Ready to finish this path?'
+                      : 'Ready to mark this module done?'}
+                </AppText>
+                {willCarry && <AppText muted>It can pick up from points in this recap.</AppText>}
+                <Button
+                  label={nextModule ? 'Move on' : finishesPath ? 'Finish path' : 'Mark module done'}
+                  onPress={moveOn}
+                />
+                <TextLink label="One more talk on this first" onPress={start} />
+              </View>
             )}
             <View style={{ flexGrow: 1, minHeight: 16 }} />
             <Button label="Back to agent" onPress={back} />

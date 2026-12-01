@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IntentionSelector, SessionLengthPicker } from '@/features/agents/components';
 import { intentionSchema, type Intention, type PracticeConnection } from '@/domain/contracts';
 import { nextFocus } from '@/domain/continuity';
+import { pathForAgent } from '@/domain/paths';
 import { usePreview } from '@/preview/store';
 import { usePracticeSetup } from '@/features/conversations/use-practice-setup';
 import { voiceBridge } from '@/services/voice/native';
@@ -47,6 +48,7 @@ export default function SetupScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const agent = store.agents.find((item) => item.id === agentId);
+  const moduleMinutes = agent ? pathForAgent(store.paths, agent.id)?.module.minutes : undefined;
   const requested = intentionSchema.safeParse(mode);
   const recap = store.sessions.find(
     (item) =>
@@ -58,7 +60,7 @@ export default function SetupScreen() {
     requested.success ? requested.data : (agent?.brief.default_intention ?? 'build'),
   );
   const [minutes, setMinutes] = useState<5 | 10 | 15>(
-    duration === '5' ? 5 : duration === '15' ? 15 : 10,
+    duration === '5' ? 5 : duration === '15' ? 15 : duration === '10' ? 10 : (moduleMinutes ?? 10),
   );
   const suggested = agent
     ? (recap?.recap?.next_conversation ?? nextFocus(agent, store.sessions).focus)

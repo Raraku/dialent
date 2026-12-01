@@ -273,6 +273,7 @@ export function NextConversation({
   onConfigure,
   strong = true,
   onOpen,
+  onOpenLabel,
   name,
 }: {
   focus: string;
@@ -283,9 +284,16 @@ export function NextConversation({
   onConfigure: () => void;
   strong?: boolean;
   onOpen?: () => void;
+  onOpenLabel?: () => void;
   name?: string;
 }) {
   const { colors } = useTheme();
+  const caption = (
+    <AppText kind="caption" style={{ color: strong ? colors.heroLabel : colors.accent }}>
+      {!strong && label === 'Due for a revisit' ? '●  ' : ''}
+      {label}
+    </AppText>
+  );
   return (
     <View
       style={[
@@ -293,16 +301,31 @@ export function NextConversation({
         {
           backgroundColor: strong ? colors.hero : colors.surface,
           borderColor: strong ? colors.hero : colors.border,
+          ...(strong && name ? { gap: 8 } : {}),
         },
       ]}
     >
-      <AppText kind="caption" style={{ color: strong ? colors.heroLabel : colors.accent }}>
-        {!strong && label === 'Due for a revisit' ? '●  ' : ''}
-        {label}
-      </AppText>
+      {onOpenLabel ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onOpenLabel}
+          style={{ alignSelf: 'flex-start', minHeight: 34, justifyContent: 'center' }}
+        >
+          {caption}
+        </Pressable>
+      ) : (
+        caption
+      )}
       {name && (
         <Pressable accessibilityRole="button" onPress={onOpen} accessibilityLabel={`Open ${name}`}>
-          <AppText kind="heading" style={{ color: colors.text, fontSize: 30, lineHeight: 36 }}>
+          <AppText
+            kind="heading"
+            style={{
+              color: strong ? colors.heroText : colors.text,
+              fontSize: strong ? 26 : 30,
+              lineHeight: strong ? 31 : 36,
+            }}
+          >
             {name}
           </AppText>
         </Pressable>
@@ -310,14 +333,16 @@ export function NextConversation({
       <AppText
         style={{
           color: strong ? colors.heroText : colors.secondary,
-          fontFamily: strong ? fonts.serifRegular : fonts.sans,
-          fontSize: strong ? 25 : 16,
-          lineHeight: strong ? 31 : 24,
+          fontFamily: strong && !name ? fonts.serifRegular : fonts.sans,
+          fontSize: strong ? (name ? 15 : 25) : 16,
+          lineHeight: strong ? (name ? 21 : 31) : 24,
         }}
       >
         {focus}
       </AppText>
-      <View style={[styles.inline, { gap: 10, marginTop: 8, flexWrap: 'wrap' }]}>
+      <View
+        style={[styles.inline, { gap: 10, marginTop: strong && name ? 6 : 8, flexWrap: 'wrap' }]}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Start conversation"

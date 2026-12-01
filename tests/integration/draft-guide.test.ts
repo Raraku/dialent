@@ -6,10 +6,13 @@ import {
   type DraftDetails,
 } from '@/domain/draft-guidance';
 import { reviewedDraftBrief } from '@/domain/reviewed-draft';
+import { pathVersion } from '@/domain/paths';
+import { fourierPath } from '@/fixtures/paths';
 import { createAppStore, emptySnapshot } from '@/preview/model';
 import { draftTokenLimit, generateDraft } from '@/services/drafting/draft-guide';
 import { createOpenAICompatibleProvider } from '@/services/inference/openai-compatible';
 import { draftSourceIsCurrent, type DraftRequestSource } from '@/services/drafting/source';
+import { generatePathRevision } from '@/services/drafting/path-revision';
 
 const details: DraftDetails = { area: '', intention: 'build', approach: '' };
 const context = { openingGoal: 'Prepare to explain the rock cycle.', details, revision: 1 };
@@ -81,6 +84,74 @@ function fixture(reply: unknown, finish = 'stop') {
 }
 
 describe('goal discovery', () => {
+  it('validates path changes against the reviewed modules and leaves applying them to the user', async () => {
+    const store = createAppStore(emptySnapshot());
+    const draft = store.saveGoal(fourierPath.objective, '', undefined, {
+      ...details,
+      pathReview: fourierPath,
+    });
+    if (!draft.ok) throw new Error(draft.error.message);
+    const published = store.publishPath(draft.value.id, draft.value.revision);
+    if (!published.ok) throw new Error(published.error.message);
+    const { value: path } = published;
+    const { agents } = store.getSnapshot();
+    const module = path.modules[2]!;
+    const proposed = { kind: 'status', agentId: module.agentId, status: 'skipped' };
+    const generate = (changes: unknown[]) =>
+      generatePathRevision(
+        fixture({ changes }).provider,
+        path,
+        agents,
+        'I’m already comfortable with complex numbers.',
+        new AbortController().signal,
+      );
+    expect(await generate([{ ...proposed, agentId: 'agent-outside-this-path' }])).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_response' },
+    });
+    expect(await generate([{ ...proposed, status: 'done' }])).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_response' },
+    });
+    const result = await generate([proposed]);
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.value).toEqual([proposed]);
+    expect(store.getSnapshot().paths).toEqual([path]);
+    expect(store.applyPathChanges(pathVersion(path, agents), result.value)).toMatchObject({
+      ok: true,
+      value: { revision: 2 },
+    });
+    expect(store.getSnapshot().paths[0]?.modules[2]?.status).toBe('skipped');
+  });
+
+  it('offers a structured path for a coherent goal and keeps the single-agent candidate usable', async () => {
+    const openingGoal = fourierPath.objective;
+    const reply = {
+      ...proposal,
+      candidate: { ...candidate, knowledge_area: fourierPath.area, primary_objective: openingGoal },
+      path_proposal: fourierPath,
+    };
+    const generate = (value: unknown) =>
+      generateDraft(
+        fixture(value).provider,
+        { ...context, openingGoal },
+        new AbortController().signal,
+      );
+    const offered = await generate(reply);
+    expect(offered).toMatchObject({
+      ok: true,
+      value: { guidance: { path_proposal: fourierPath } },
+    });
+    if (!offered.ok) throw new Error(offered.error.message);
+    expect(reviewedDraftBrief(openingGoal, offered.value)).toBeTruthy();
+    expect(
+      await generate({ ...reply, next_question: 'Which part do you want to understand?' }),
+    ).toMatchObject({ ok: true, value: { guidance: { path_proposal: null } } });
+    expect(
+      await generate({ ...reply, path_proposal: { ...fourierPath, modules: [] } }),
+    ).toMatchObject({ ok: true, value: { guidance: { path_proposal: null } } });
+  });
+
   it('accepts valid draft JSON beyond the former response character cap', async () => {
     // JSON formatting counts toward response length but does not change the draft.
     const reply = JSON.stringify(proposal, null, 2).replaceAll('\n', `\n${' '.repeat(500)}`);

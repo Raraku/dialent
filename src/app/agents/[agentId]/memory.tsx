@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { agentContextNotes, agentMemory, agentPreferences } from '@/domain/continuity';
+import { earlierPathMemory, pathForAgent } from '@/domain/paths';
 import { releasePracticeRuntime } from '@/features/conversations/practice-runtime';
+import { CarriedMemory } from '@/features/paths/path-components';
 import { usePreview } from '@/preview/store';
 import { AppText, Notice, Screen } from '@/ui/primitives';
 import { CircleButton, MissingRecord, TextLink } from '@/ui/repartee';
@@ -20,6 +22,8 @@ export default function AgentMemoryScreen() {
       </Screen>
     );
   const recaps = agentMemory(agent, store.sessions);
+  const module = pathForAgent(store.paths, agent.id);
+  const carried = earlierPathMemory(store.paths, store.agents, agent.id, store.sessions);
   const preferences = agentPreferences(agent, store.sessions);
   const items = [
     ...agentContextNotes(agent, store.sessions).map((item) => ({
@@ -63,7 +67,8 @@ export default function AgentMemoryScreen() {
     Alert.alert(
       'Remove this memory?',
       'Future conversations will stop using it. The conversation stays in history.' +
-        (active?.agent_id === agent?.id
+        (active?.agent_id === agent?.id ||
+        active?.path_memory_sources?.some(({ session_id }) => session_id === item.source)
           ? ' The current conversation will end if it uses this memory.'
           : ''),
       [
@@ -85,7 +90,9 @@ export default function AgentMemoryScreen() {
     const count = store.sessions.filter((item) => item.agent_id === agent.id).length;
     Alert.alert(
       'Reset memory?',
-      `Future conversations start fresh. Your ${count} past conversations and their recaps stay visible in history. An active conversation with this agent will end.`,
+      module
+        ? `This module’s own memory will be reset. Your ${count} past conversations stay visible in history. Earlier modules can still contribute their recaps. An active conversation using the reset memory will end.`
+        : `Future conversations start fresh. Your ${count} past conversations and their recaps stay visible in history. An active conversation with this agent will end.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -108,7 +115,14 @@ export default function AgentMemoryScreen() {
         </AppText>
         <AppText kind="title">What it remembers</AppText>
       </View>
-      <AppText muted>Used to pick up where you left off. Only this agent sees it.</AppText>
+      <AppText muted>
+        {module
+          ? 'Saved notes and preferences belong to this module. Later modules can use points from its recaps.'
+          : 'Used to pick up where you left off. Only this agent sees it.'}
+      </AppText>
+      {carried.map((item) => (
+        <CarriedMemory key={item.source.session_id} item={item} expanded />
+      ))}
       {!agent.archived && (
         <AppText kind="caption" muted>
           Say “Remember that…” to save a note, or “Save those search results” to keep source

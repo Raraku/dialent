@@ -55,10 +55,24 @@ import { fixtureAgents, fixtureDrafts, fixtureSessions } from '@/fixtures/data';
 import {
   acceptedFieldOrigins,
   draftDetailsSchema,
+  leafPaths,
   type DraftDetails,
 } from '@/domain/draft-guidance';
 import { reviewedDraftBrief } from '@/domain/reviewed-draft';
 import { draftExpiryCutoff } from '@/domain/draft-expiry';
+import {
+  earlierPathMemory,
+  matchesPathVersion,
+  moduleBrief,
+  pathChanges,
+  pathForAgent,
+  pathSchema,
+  rewordModule,
+  type Path,
+  type PathChange,
+  type PathModule,
+  type PathVersion,
+} from '@/domain/paths';
 import {
   draftMessageSchema,
   maxDraftTranscriptMessages,
@@ -91,6 +105,7 @@ export type PreviewDraft = DraftSummary & {
 };
 export type PreviewSnapshot = {
   agents: Agent[];
+  paths: Path[];
   sessions: Session[];
   drafts: PreviewDraft[];
   agentEdits: Partial<Record<AgentId, AgentEditDraft>>;
@@ -107,6 +122,7 @@ export type PreviewSnapshot = {
 export type BriefEditMode = 'update' | 'new_agent' | 'repurpose';
 export const emptySnapshot = (): PreviewSnapshot => ({
   agents: [],
+  paths: [],
   sessions: [],
   drafts: [],
   agentEdits: {},
@@ -154,7 +170,9 @@ type Activation = {
 type RevisionWrite = { agentId: AgentId; fieldOrigins: FieldOrigins; draftingModel: string | null };
 type PracticeWrite = {
   activation?: Activation;
+  pathActivation?: Pick<DraftSummary, 'id' | 'revision'>;
   revision?: RevisionWrite;
+  pathRevisions?: RevisionWrite[];
   turn?: { id: SessionId; turn: PracticeTurn };
   purgeTranscript?: SessionId;
   purgeTranscripts?: SessionId[];
@@ -165,6 +183,7 @@ type PracticeWrite = {
 type Removal = { stopped: SessionId | null; clearedSources: SessionId[] };
 
 export class NotesRevisionConflict extends Error {}
+export class PathRevisionConflict extends Error {}
 
 const notesChanged = {
   ok: false,
@@ -180,6 +199,10 @@ const storageError = {
 const unavailableBrief = {
   ok: false,
   error: { code: 'source_lost', message: 'This agent’s saved instructions could not be verified.' },
+} as const;
+const pathChanged = {
+  ok: false,
+  error: { code: 'revision_conflict', message: 'This path changed. Review its current modules.' },
 } as const;
 
 export function createPreviewStore() {
@@ -208,6 +231,30 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
   let activeAttachments: readonly ContextAttachment[] = [];
   let closingBoundary: { id: SessionId; at: number; activeSeconds: number } | undefined;
   const listeners = new Set<() => void>();
+  function newAgent(brief: AgentBrief, notes = '') {
+    return agentSchema.parse({
+      id: `agent-preview-${++nextId}`,
+      revision: 1,
+      brief,
+      notes,
+      notes_revision: 1,
+      archived: false,
+      memory_epoch: 0,
+      last_discussed_at: null,
+    });
+  }
+
+  function pathPractice(agentId: AgentId, sources?: Session['path_memory_sources']) {
+    const entry = pathForAgent(state.paths, agentId);
+    if (!entry) return undefined;
+    return {
+      name: entry.path.name,
+      objective: entry.path.objective,
+      moduleNumber: entry.index + 1,
+      totalModules: entry.path.modules.length,
+      memory: earlierPathMemory(state.paths, state.agents, agentId, state.sessions, sources),
+    };
+  }
   const commit = <T>(
     next: PreviewSnapshot,
     value: T,
@@ -230,7 +277,9 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
     try {
       persistence?.save(state, committed, nextId, changes);
     } catch (error) {
-      return error instanceof NotesRevisionConflict ? notesChanged : storageError;
+      if (error instanceof NotesRevisionConflict) return notesChanged;
+      if (error instanceof PathRevisionConflict) return pathChanged;
+      return storageError;
     }
     state = committed;
     if (!busy()) activeAttachments = [];
@@ -314,8 +363,22 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
     return commit(closedPracticeState(current, status, partial), undefined);
   }
 
-  function closeAffectedPractice(agentId: AgentId) {
-    const active = busy(agentId) ? state.activeSession : null;
+  function carriesPathMemory(agentId: AgentId, sessionId?: SessionId) {
+    return Boolean(
+      busy() &&
+      state.activeSession?.path_memory_sources?.some((source) =>
+        sessionId
+          ? source.session_id === sessionId
+          : state.sessions.some(
+              ({ id, agent_id }) => id === source.session_id && agent_id === agentId,
+            ),
+      ),
+    );
+  }
+
+  function closeAffectedPractice(agentId: AgentId, sessionId?: SessionId) {
+    const active =
+      busy(agentId) || carriesPathMemory(agentId, sessionId) ? state.activeSession : null;
     return {
       active,
       next: active ? closedPracticeState(active, 'interrupted') : state,
@@ -653,6 +716,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
           ) {
             if (session.memory_sources?.length)
               context.memory = agentMemory(agent, state.sessions, session.memory_sources);
+            context.path = pathPractice(agent.id, session.path_memory_sources ?? []);
             if (session.memory_preference_ids?.length)
               context.preferences = agentPreferences(
                 agent,
@@ -737,7 +801,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
       } catch {
         return storageError;
       }
-      const { next, active } = closeAffectedPractice(session.agent_id);
+      const { next, active } = closeAffectedPractice(session.agent_id, session.id);
       const updated: Session = {
         ...session,
         save_transcript: false,
@@ -766,7 +830,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
           ok: false,
           error: { code: 'not_found', message: 'This session is no longer available.' },
         };
-      const { next, active } = closeAffectedPractice(session.agent_id);
+      const { next, active } = closeAffectedPractice(session.agent_id, session.id);
       const sessions = next.sessions.filter((item) => item.id !== id);
       const lastRevisit = next.sessions.find(
         (item) =>
@@ -822,18 +886,30 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
           error: { code: 'not_found', message: 'This agent is no longer available.' },
         };
       const agents = state.agents.filter((agent) => agent.id !== id);
-      const sessions = state.sessions.filter((session) => session.agent_id !== id);
-      const stopped = state.activeSession?.agent_id === id ? state.activeSession.id : null;
+      const entry = pathForAgent(state.paths, id);
+      const paths = entry
+        ? state.paths.flatMap((path) => {
+            if (path !== entry.path) return [path];
+            const modules = path.modules.filter(({ agentId }) => agentId !== id);
+            return modules.length ? [{ ...path, modules, revision: path.revision + 1 }] : [];
+          })
+        : state.paths;
+      const { next, active } = closeAffectedPractice(id);
+      const sessions = next.sessions.filter((session) => session.agent_id !== id);
+      const stopped = active?.id ?? null;
       const revisitSchedules = { ...state.revisitSchedules };
       delete revisitSchedules[id];
       return commit(
         {
-          ...state,
+          ...next,
           agents,
+          paths,
           sessions,
           revisitSchedules,
           agentEdits: withoutEdit(id),
-          ...(stopped ? { activeSession: null, activeSince: null } : {}),
+          ...(next.activeSession?.agent_id === id
+            ? { activeSession: null, activeSince: null }
+            : {}),
         },
         {
           stopped,
@@ -956,16 +1032,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
             message: 'Add a knowledge area and a purpose before creating the agent.',
           },
         };
-      const agent = agentSchema.parse({
-        id: `agent-preview-${++nextId}`,
-        revision: 1,
-        brief,
-        notes: draft.notes,
-        notes_revision: 1,
-        archived: false,
-        memory_epoch: 0,
-        last_discussed_at: null,
-      });
+      const agent = newAgent(brief, draft.notes);
       return commit(
         {
           ...state,
@@ -986,6 +1053,176 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
             draftingModel: draft.details.guidance ? (draft.details.draftingModel ?? null) : null,
           },
         },
+      );
+    },
+    publishPath(draftId: string, expectedRevision: number): Result<Path> {
+      const id = `path-${draftId}`;
+      const existing = state.paths.find((path) => path.id === id);
+      if (existing?.draftRevision === expectedRevision) return { ok: true, value: existing };
+      const draft = state.drafts.find((item) => item.id === draftId);
+      if (!draft || draft.revision !== expectedRevision) return pathChanged;
+      const plan = draft.details?.pathReview;
+      if (!plan)
+        return {
+          ok: false,
+          error: { code: 'invalid_input', message: 'Review the modules before creating the path.' },
+        };
+      const agents = plan.modules.map((module, index) =>
+        newAgent(moduleBrief(module, plan.area), index === 0 ? draft.notes : ''),
+      );
+      const path = pathSchema.parse({
+        id,
+        revision: 1,
+        draftRevision: expectedRevision,
+        name: plan.name,
+        area: plan.area,
+        objective: plan.objective,
+        modules: agents.map((agent, index) => ({
+          agentId: agent.id,
+          status: plan.modules[index]!.skipped ? 'skipped' : 'pending',
+          minutes: plan.modules[index]!.minutes,
+        })),
+      });
+      return commit(
+        {
+          ...state,
+          paths: [...state.paths, path],
+          agents: [...state.agents, ...agents],
+          drafts: state.drafts.filter((item) => item.id !== draftId),
+          briefRevisions: {
+            ...state.briefRevisions,
+            ...Object.fromEntries(agents.map((agent) => [`${agent.id}:1`, agent.brief])),
+          },
+        },
+        path,
+        {
+          pathActivation: { id: draft.id, revision: expectedRevision },
+          pathRevisions: agents.map((agent) => ({
+            agentId: agent.id,
+            fieldOrigins: Object.fromEntries(
+              leafPaths(agent.brief).map((key) => [key, 'accepted']),
+            ),
+            draftingModel: draft.details?.draftingModel ?? null,
+          })),
+        },
+      );
+    },
+    setPathModuleStatus(
+      id: string,
+      expectedRevision: number,
+      agentId: AgentId,
+      status: PathModule['status'],
+    ): Result<Path> {
+      const path = state.paths.find((item) => item.id === id);
+      if (!path || path.revision !== expectedRevision) return pathChanged;
+      const module = path.modules.find((item) => item.agentId === agentId);
+      if (!module || !state.agents.some((agent) => agent.id === agentId && !agent.archived))
+        return pathChanged;
+      if (module.status === status) return { ok: true, value: path };
+      const updated: Path = {
+        ...path,
+        revision: path.revision + 1,
+        modules: path.modules.map((item) => (item === module ? { ...item, status } : item)),
+      };
+      return commit(
+        { ...state, paths: state.paths.map((item) => (item === path ? updated : item)) },
+        updated,
+      );
+    },
+    applyPathChanges(
+      version: PathVersion,
+      proposal: readonly PathChange[],
+      draftingModel?: string,
+    ): Result<Path> {
+      const path = state.paths.find((item) => item.id === version.id);
+      if (!path || !matchesPathVersion(path, state.agents, version)) return pathChanged;
+      if (busy())
+        return {
+          ok: false,
+          error: {
+            code: 'interaction_busy',
+            message: 'End the current conversation before applying path changes.',
+          },
+        };
+      const changes = pathChanges(proposal, path, state.agents);
+      if (!changes?.length)
+        return {
+          ok: false,
+          error: { code: 'invalid_input', message: 'There are no valid path changes to apply.' },
+        };
+      const modules = [...path.modules];
+      const replacements = new Map<AgentId, Agent>();
+      const pathRevisions: RevisionWrite[] = [];
+      for (const change of changes) {
+        if (change.kind === 'add') {
+          const agent = newAgent(moduleBrief(change.module, path.area));
+          replacements.set(agent.id, agent);
+          modules.push({
+            agentId: agent.id,
+            status: 'pending',
+            minutes: change.module.minutes,
+          });
+          pathRevisions.push({
+            agentId: agent.id,
+            fieldOrigins: Object.fromEntries(
+              leafPaths(agent.brief).map((key) => [key, 'suggested']),
+            ),
+            draftingModel: draftingModel ?? null,
+          });
+        } else if (change.kind === 'status') {
+          const index = modules.findIndex((module) => module.agentId === change.agentId);
+          modules[index] = { ...modules[index]!, status: change.status };
+        } else {
+          const agent = state.agents.find((item) => item.id === change.agentId)!;
+          if (state.agentEdits[agent.id])
+            return {
+              ok: false,
+              error: {
+                code: 'revision_conflict',
+                message: `Finish the saved brief edit for ${agent.brief.name} first.`,
+              },
+            };
+          const brief = rewordModule(agent.brief, change);
+          let base: BriefConfiguration | null = null;
+          try {
+            base = persistence?.briefConfiguration(agent.id, agent.revision) ?? null;
+            if (persistence && !base) return unavailableBrief;
+          } catch {
+            return storageError;
+          }
+          replacements.set(agent.id, { ...agent, brief, revision: agent.revision + 1 });
+          pathRevisions.push({
+            agentId: agent.id,
+            fieldOrigins: revisedFieldOrigins(
+              agent.brief,
+              brief,
+              base?.fieldOrigins ?? null,
+              changedFieldOrigins(agent.brief, brief, undefined, 'suggested'),
+            ),
+            draftingModel: draftingModel ?? null,
+          });
+        }
+      }
+      const agents = state.agents.map((agent) => replacements.get(agent.id) ?? agent);
+      const existing = new Set(state.agents.map(({ id }) => id));
+      const updated = { ...path, modules, revision: path.revision + 1 };
+      return commit(
+        {
+          ...state,
+          agents: [...agents, ...[...replacements.values()].filter(({ id }) => !existing.has(id))],
+          paths: state.paths.map((item) => (item === path ? updated : item)),
+          briefRevisions: {
+            ...state.briefRevisions,
+            ...Object.fromEntries(
+              [...replacements.values()].map((agent) => [
+                `${agent.id}:${agent.revision}`,
+                agent.brief,
+              ]),
+            ),
+          },
+        },
+        updated,
+        { pathRevisions },
       );
     },
     discardDraft(draftId: string, expectedRevision: number): Result<void> {
@@ -1344,8 +1581,9 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
           error: { code: 'not_found', message: 'This memory item is no longer available.' },
         };
       const active =
-        busy(id) &&
-        state.activeSession?.memory_sources?.some((item) => item.session_id === sessionId)
+        (busy(id) &&
+          state.activeSession?.memory_sources?.some((item) => item.session_id === sessionId)) ||
+        carriesPathMemory(id, sessionId)
           ? state.activeSession
           : null;
       const next = active ? closedPracticeState(active, 'interrupted') : state;
@@ -1367,8 +1605,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
             message: 'This agent’s memory changed. Review it again.',
           },
         };
-      const active = busy(id) ? state.activeSession : null;
-      const next = active ? closedPracticeState(active, 'interrupted') : state;
+      const { active, next } = closeAffectedPractice(id);
       return commit(
         {
           ...clearSavedMemory(next, id),
@@ -1507,10 +1744,13 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
             memory: agentMemory(current, state.sessions),
             preferences: agentPreferences(current, state.sessions),
             contextNotes: agentContextNotes(current, state.sessions),
+            path: pathPractice(current.id),
           });
           if (!instructions.ok) return instructions;
           if (instructions.value.memorySources.length)
             session.data.memory_sources = instructions.value.memorySources;
+          if (instructions.value.pathMemorySources?.length)
+            session.data.path_memory_sources = instructions.value.pathMemorySources;
           if (instructions.value.preferenceIds.length)
             session.data.memory_preference_ids = instructions.value.preferenceIds;
           if (instructions.value.contextNoteIds.length)

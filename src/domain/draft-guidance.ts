@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { agentBriefSchema, intentionSchema, modelIdSchema, type AgentBrief } from './contracts';
+import { pathPlanSchema } from './paths';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const candidateSchema = agentBriefSchema.extend({
@@ -47,10 +48,12 @@ const guidanceSchema = z.strictObject({
       }),
     )
     .max(3),
+  path_proposal: pathPlanSchema.nullable().optional(),
 });
 
 const generationSchema = guidanceSchema.extend({
   origins: z.array(originSchema.extend({ source_ids: z.array(text(40)).max(8) })).max(64),
+  path_proposal: z.unknown().optional(),
 });
 export type GoalOption = z.infer<typeof guidanceSchema>['goal_options'][number];
 export type DraftGuidance = z.infer<typeof guidanceSchema>;
@@ -73,6 +76,8 @@ export const draftDetailsSchema = z.strictObject({
   selectedGoal: guidanceSchema.shape.goal_options.element.optional(),
   questions: z.number().int().min(0).max(100).optional(),
   draftingModel: modelIdSchema.optional(),
+  pathReview: pathPlanSchema.optional(),
+  keepOneAgent: z.literal(true).optional(),
 });
 export type DraftDetails = z.infer<typeof draftDetailsSchema>;
 
@@ -145,7 +150,8 @@ export function validateGuidance(
 ): DraftGuidance | null {
   const parsed = generationSchema.safeParse(value);
   if (!parsed.success) return null;
-  const { candidate, origins, unresolved, goal_options } = parsed.data;
+  const { candidate, origins, unresolved, goal_options, next_question, path_proposal, ...rest } =
+    parsed.data;
   const leaves = new Set(leafPaths(candidate));
   const knownPaths = new Set([...leafPaths(candidate, '', true), ...reviewFields]);
   const seen = new Set<string>();
@@ -189,9 +195,25 @@ export function validateGuidance(
     new Set(goal_options.map((item) => JSON.stringify(item))).size !== goal_options.length
   )
     return null;
+  const path = pathPlanSchema.safeParse(path_proposal);
+  const offer =
+    path.success &&
+    !goal_options.length &&
+    !next_question &&
+    !unresolved.some(({ blocking }) => blocking) &&
+    candidate.knowledge_area &&
+    candidate.primary_objective &&
+    path.data.modules.every(({ skipped }) => skipped === undefined)
+      ? path.data
+      : null;
   return {
-    ...parsed.data,
+    ...rest,
+    candidate,
+    unresolved,
+    goal_options,
+    next_question,
     origins: origins.map(({ path, origin }) => ({ path, origin })),
+    ...(path_proposal !== undefined ? { path_proposal: offer } : {}),
   };
 }
 

@@ -10,6 +10,7 @@ import {
   type GoalOption,
 } from '@/domain/draft-guidance';
 import type { DraftMessage } from '@/domain/draft-transcript';
+import type { PathPlan } from '@/domain/paths';
 import { reviewedDraftBrief } from '@/domain/reviewed-draft';
 import { IntentionSelector } from '@/features/agents/components';
 import { BriefReview } from '@/features/agents/brief-review';
@@ -17,7 +18,9 @@ import { DraftGuidePanel } from '@/features/agents/draft-guide-panel';
 import { DraftDictationControls } from '@/features/agents/draft-dictation-controls';
 import { practiceIsOpen, useDraftDictation } from '@/features/agents/use-draft-dictation';
 import { useDraftGuide } from '@/features/agents/use-draft-guide';
+import { PathOffer, PathReview } from '@/features/paths/path-review';
 import { approachByIntention, quickGoals, suggestedDraft } from '@/fixtures/goals';
+import { fourierPath } from '@/fixtures/paths';
 import type { PreviewDraft } from '@/preview/model';
 import { usePreview } from '@/preview/store';
 import { draftSpeechTextLimit, type DraftSpeechField } from '@/services/voice/draft-dictation';
@@ -32,8 +35,15 @@ export default function CreateScreen() {
     example,
     goal: suppliedGoal,
   } = useLocalSearchParams<{ draftId?: string; example?: string; goal?: string }>();
-  const { drafts, saveGoal, publishDraft, localStorage, getSnapshot, transcriptDefault } =
-    usePreview();
+  const {
+    drafts,
+    saveGoal,
+    publishDraft,
+    publishPath,
+    localStorage,
+    getSnapshot,
+    transcriptDefault,
+  } = usePreview();
   const { colors } = useTheme();
   const initial = drafts.find((draft) => draft.id === draftId);
   const initialGoal =
@@ -66,10 +76,14 @@ export default function CreateScreen() {
     PreviewDraft,
     'id' | 'revision' | 'opening_goal' | 'notes' | 'details'
   > | null>(null);
+  const [pathReviewOpen, setPathReviewOpen] = useState(Boolean(initial?.details?.pathReview));
+  const [refiningPath, setRefiningPath] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
   const [showFields, setShowFields] = useState(false);
   const [voiceMode, setVoiceMode] = useState(!initialGoal);
-  const [started, setStarted] = useState(Boolean(initial?.details?.guidance));
+  const [started, setStarted] = useState(
+    Boolean(initial?.details?.guidance || initial?.details?.pathReview),
+  );
   const [splitGoals, setSplitGoals] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -104,7 +118,12 @@ export default function CreateScreen() {
       setDetails((current) => {
         const edited = current.edits ?? [];
         const seed = suggestedDraft(value);
-        if (!current.guidance && !current.selectedGoal) {
+        if (
+          !current.guidance &&
+          !current.selectedGoal &&
+          !current.pathReview &&
+          !current.keepOneAgent
+        ) {
           const previousSeed = suggestedDraft(goal);
           return {
             ...current,
@@ -135,7 +154,7 @@ export default function CreateScreen() {
   }
 
   function speak(target: DraftSpeechField) {
-    if (guide.isRunning() || practiceIsOpen(getSnapshot()) || review) return;
+    if (guide.isRunning() || practiceIsOpen(getSnapshot()) || review || pathReviewOpen) return;
     setCaptureStarted(true);
     void dictation.start(target, target === 'goal' ? editGoal : editAnswer);
   }
@@ -244,6 +263,10 @@ export default function CreateScreen() {
         if (question) setThread((current) => [...current, { kind: 'question', text: question }]);
         setSavedDraftRevision(result.value.revision);
         setAnswer('');
+        if (refiningPath && generated.pathReview) {
+          setRefiningPath(false);
+          setPathReviewOpen(true);
+        }
       },
     );
   }
@@ -253,10 +276,10 @@ export default function CreateScreen() {
     setSaved(false);
     setError('');
   };
-  const startReview = () => {
+  const startReview = (nextDetails = details) => {
     if (dictation.isBusy() || guide.isRunning()) return;
-    if (!reviewedDraftBrief(goal, details)) {
-      const blocking = blockingField(details);
+    if (!reviewedDraftBrief(goal, nextDetails)) {
+      const blocking = blockingField(nextDetails);
       setError(
         blocking === 'goal_selection'
           ? 'Choose one goal to work on before review.'
@@ -269,10 +292,11 @@ export default function CreateScreen() {
       setShowFields(true);
       return;
     }
-    const snapshot = save();
+    const snapshot = save(nextDetails);
     if (snapshot) {
       const { id, revision, opening_goal, notes: savedNotes, details: savedDetails } = snapshot;
       setSaved(false);
+      setDetails(nextDetails);
       setReview({
         id,
         revision,
@@ -283,6 +307,14 @@ export default function CreateScreen() {
     }
   };
 
+  const savePathReview = (plan: PathPlan) => {
+    const next = { ...details, pathReview: plan };
+    if (!save(next)) return false;
+    setDetails(next);
+    setPathReviewOpen(true);
+    setRefiningPath(false);
+    return true;
+  };
   const goHome = () => {
     guide.cancel();
     void dictation.cancel();
@@ -297,6 +329,39 @@ export default function CreateScreen() {
         <PageHeader title="New agent" back={goHome} />
         <Screen>
           <MissingRecord />
+        </Screen>
+      </>
+    );
+  if (pathReviewOpen && details.pathReview)
+    return (
+      <>
+        <PageHeader
+          title="Review path"
+          back={() => setPathReviewOpen(false)}
+          trailing={<TextLink label="Save" onPress={goHome} />}
+        />
+        <Screen key="path-review" contentStyle={{ gap: 20 }}>
+          <PathReview
+            plan={details.pathReview}
+            notes={Boolean(notes.trim())}
+            error={error}
+            onChange={savePathReview}
+            preview={!localStorage}
+            onRefine={() => {
+              setPathReviewOpen(false);
+              setRefiningPath(localStorage);
+            }}
+            onCreate={() => {
+              if (!savedDraftId || savedDraftRevision === undefined) return;
+              const result = publishPath(savedDraftId, savedDraftRevision);
+              if (result.ok)
+                router.replace({
+                  pathname: '/paths/[pathId]',
+                  params: { pathId: result.value.id },
+                });
+              else setError(result.error.message);
+            }}
+          />
         </Screen>
       </>
     );
@@ -334,6 +399,15 @@ export default function CreateScreen() {
     );
   const candidate = reviewedDraftBrief(goal, details);
   const question = draftQuestion(details.guidance);
+  const pathOffer =
+    !details.keepOneAgent && !guide.pending && !refiningPath
+      ? (details.pathReview ??
+        details.guidance?.path_proposal ??
+        (!localStorage &&
+        /\b(?:understand|learn|explain|study)\b.*\bfourier transforms?\b/i.test(goal)
+          ? fourierPath
+          : undefined))
+      : undefined;
   const controls = (target: DraftSpeechField, prominent = false) => (
     <DraftDictationControls
       dictation={dictation}
@@ -353,6 +427,13 @@ export default function CreateScreen() {
       pending={guide.pending}
       error={guide.error}
       answer={answer}
+      answerPrompt={
+        pathOffer
+          ? 'Or say it differently…'
+          : refiningPath
+            ? 'Describe what you’d change…'
+            : undefined
+      }
       onAnswer={editAnswer}
       includeNotes={includeNotes}
       hasNotes={Boolean(notes.trim())}
@@ -406,40 +487,52 @@ export default function CreateScreen() {
   const footer = started ? (
     <SafeAreaView edges={['bottom']} style={{ backgroundColor: colors.canvas }}>
       <View style={{ paddingHorizontal: 20, paddingBottom: 12, gap: 10 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Edit draft details"
-          onPress={() => setShowFields((value) => !value)}
-          style={{
-            borderRadius: 18,
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            padding: 16,
-            gap: 3,
-          }}
-        >
-          <AppText kind="caption" muted>
-            Your agent so far
-          </AppText>
-          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-            <View style={{ flex: 1 }}>
-              <AppText kind="subheading">
-                {candidate?.name || details.guidance?.candidate.name || area || 'Taking shape'}
-              </AppText>
-              <AppText kind="caption" muted>
-                {area || 'Subject taking shape'} ·{' '}
-                {candidate ? 'ready to review' : 'purpose taking shape'}
-              </AppText>
+        {!pathOffer && !refiningPath && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Edit draft details"
+            onPress={() => setShowFields((value) => !value)}
+            style={{
+              borderRadius: 18,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.surface,
+              padding: 16,
+              gap: 3,
+            }}
+          >
+            <AppText kind="caption" muted>
+              Your agent so far
+            </AppText>
+            <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+              <View style={{ flex: 1 }}>
+                <AppText kind="subheading">
+                  {candidate?.name || details.guidance?.candidate.name || area || 'Taking shape'}
+                </AppText>
+                <AppText kind="caption" muted>
+                  {area || 'Subject taking shape'} ·{' '}
+                  {candidate ? 'ready to review' : 'purpose taking shape'}
+                </AppText>
+              </View>
+              <Symbol name={showFields ? 'chevron-down' : 'chevron-up'} size={18} />
             </View>
-            <Symbol name={showFields ? 'chevron-down' : 'chevron-up'} size={18} />
-          </View>
-        </Pressable>
-        {candidate && (
+          </Pressable>
+        )}
+        {refiningPath && details.pathReview && (
+          <Button
+            label="Review path"
+            onPress={() => {
+              setRefiningPath(false);
+              setPathReviewOpen(true);
+            }}
+            disabled={captureBusy || guide.pending}
+          />
+        )}
+        {candidate && !pathOffer && !refiningPath && (
           <Button
             label="Review agent"
             disabled={captureBusy || guide.pending}
-            onPress={startReview}
+            onPress={() => startReview()}
           />
         )}
         {localStorage && guidePanel('composer')}
@@ -591,7 +684,32 @@ export default function CreateScreen() {
                   ))}
               </View>
             )}
-            {localStorage ? (
+            {pathOffer ? (
+              <>
+                <PathOffer
+                  plan={pathOffer}
+                  disabled={captureBusy || guide.pending}
+                  onAccept={() => savePathReview(pathOffer)}
+                  onDecline={() => {
+                    const next: DraftDetails = {
+                      ...details,
+                      area: details.area || pathOffer.name,
+                      keepOneAgent: true,
+                    };
+                    delete next.pathReview;
+                    startReview(next);
+                  }}
+                />
+                {localStorage && !guide.endpoint && guidePanel('question')}
+              </>
+            ) : refiningPath && details.pathReview && !guide.pending ? (
+              <>
+                <AppText kind="heading">
+                  What would you change about {details.pathReview.name}?
+                </AppText>
+                {(guide.error || !guide.endpoint) && guidePanel('question')}
+              </>
+            ) : localStorage ? (
               guidePanel('question')
             ) : (
               <>
@@ -602,7 +720,7 @@ export default function CreateScreen() {
                 </AppText>
               </>
             )}
-            {(showFields || !localStorage) && manualFields}
+            {(showFields || (!localStorage && !pathOffer)) && manualFields}
             <TextLink
               label={showFields ? 'Hide brief details' : 'Edit brief details'}
               onPress={() => setShowFields((value) => !value)}
