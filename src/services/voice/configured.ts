@@ -24,6 +24,22 @@ type CloudBridge = VoiceBridge & {
     credential: string,
     voice: string,
   ): Promise<void>;
+  startOpenRouterCapture(
+    id: string,
+    automatic: boolean,
+    conversation: string | null,
+    apiKey: string,
+    model: string,
+  ): Promise<void>;
+  playOpenRouterSpeech(
+    id: string,
+    text: string,
+    conversation: string | null,
+    apiKey: string,
+    model: string,
+    voice: string,
+    format: string,
+  ): Promise<void>;
 };
 
 function configure(voice: VoiceBridge): VoiceBridge {
@@ -40,6 +56,15 @@ function configure(voice: VoiceBridge): VoiceBridge {
 
   async function credential(settings: ServicePreferences, feature: 'recognition' | 'synthesis') {
     if (!cloudAvailable) throw oldBuild();
+    if (settings[feature] === 'openrouter') {
+      const method =
+        feature === 'recognition' ? cloud.startOpenRouterCapture : cloud.playOpenRouterSpeech;
+      if (typeof method !== 'function') throw oldBuild();
+      if (!settings.openRouterSpeechKey) {
+        throw new Error('Add your OpenRouter key in the speech provider settings.');
+      }
+      return settings.openRouterSpeechKey;
+    }
     if (settings[feature] === 'managed') {
       const session = await readSession();
       if (!managedBaseURL || !session)
@@ -107,15 +132,24 @@ function configure(voice: VoiceBridge): VoiceBridge {
         return;
       }
       const token = await credential(settings, 'recognition');
-      if (isCurrent())
-        await cloud.startCloudCapture!(
+      if (!isCurrent()) return;
+      if (source === 'openrouter') {
+        return cloud.startOpenRouterCapture!(
           id,
           automatic,
           conversation ?? null,
-          source,
-          managedBaseURL ?? '',
           token,
+          settings.openRouterSTT,
         );
+      }
+      return cloud.startCloudCapture!(
+        id,
+        automatic,
+        conversation ?? null,
+        source,
+        managedBaseURL ?? '',
+        token,
+      );
     });
   }
 
@@ -158,16 +192,27 @@ function configure(voice: VoiceBridge): VoiceBridge {
         const source = settings.synthesis;
         if (source === 'apple') return voice.play(id, text, conversation);
         const token = await credential(settings, 'synthesis');
-        if (isCurrent())
-          await cloud.playCloudSpeech!(
+        if (!isCurrent()) return;
+        if (source === 'openrouter') {
+          return cloud.playOpenRouterSpeech!(
             id,
             text,
             conversation ?? null,
-            source,
-            managedBaseURL ?? '',
             token,
-            settings.elevenLabsVoice,
+            settings.openRouterTTS,
+            settings.openRouterVoice,
+            settings.openRouterFormat,
           );
+        }
+        return cloud.playCloudSpeech!(
+          id,
+          text,
+          conversation ?? null,
+          source,
+          managedBaseURL ?? '',
+          token,
+          settings.elevenLabsVoice,
+        );
       }),
     stop(id) {
       pending.delete(id);

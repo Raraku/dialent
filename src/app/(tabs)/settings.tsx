@@ -3,12 +3,22 @@ import { Alert, AppState, Linking, Platform, Switch } from 'react-native';
 import { useCallback, useState } from 'react';
 import { usePreview } from '@/preview/store';
 import { getEndpointIdentity } from '@/services/inference/configured-provider';
-import { readServices } from '@/services/managed/preferences';
+import { readServices, type ServicePreferences } from '@/services/managed/preferences';
 import { recognitionPermissions } from '@/services/voice/readiness';
 import { configuredVoice } from '@/services/voice/configured';
 import { AppText, Notice, Screen } from '@/ui/primitives';
 import { Group, ListRow } from '@/ui/repartee';
 import { useTheme } from '@/ui/theme';
+
+function speechLabel(provider: ServicePreferences['recognition'], personal: string) {
+  return {
+    apple: 'Apple · on-device',
+    managed: 'Dialent credits',
+    personal,
+    openrouter: 'OpenRouter',
+  }[provider];
+}
+
 export default function SettingsScreen() {
   const store = usePreview();
   const { colors } = useTheme();
@@ -32,18 +42,8 @@ export default function SettingsScreen() {
         setModel(connection?.ok && connection.value ? connection.value.modelId : 'Not connected');
         if (sources)
           setSpeech({
-            recognition:
-              sources.recognition === 'apple'
-                ? 'Apple · on-device'
-                : sources.recognition === 'managed'
-                  ? 'Dialent · Soniox'
-                  : 'Soniox',
-            voice:
-              sources.synthesis === 'apple'
-                ? 'Apple · on-device'
-                : sources.synthesis === 'managed'
-                  ? 'Dialent · ElevenLabs'
-                  : 'ElevenLabs',
+            recognition: speechLabel(sources.recognition, 'Soniox'),
+            voice: speechLabel(sources.synthesis, 'ElevenLabs'),
           });
         setPermissions(
           voice && recognitionPermissions(voice).every((permission) => permission === 'granted')

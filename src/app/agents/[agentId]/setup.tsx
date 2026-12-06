@@ -302,7 +302,7 @@ export default function SetupScreen() {
                 <>
                   <AppText kind="caption" muted>
                     {readiness.voice?.recognitionSource === 'cloud'
-                      ? 'Your speaking turns go to Soniox for transcription. Your finished words and agent context go to your AI provider.'
+                      ? 'Your speaking turns go to your selected recognition provider for transcription. Your finished words and agent context go to your AI provider.'
                       : 'Apple transcribes speech on this phone. Your finished words and agent context go to your AI provider.'}
                   </AppText>
                   <Button

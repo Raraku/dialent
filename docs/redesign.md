@@ -432,3 +432,15 @@ rollback, and earlier-module memory removal. Twelve phone-size screenshots in
 light and dark are saved under `dist/paths-verification/`. The web and iOS/Hermes
 bundles export. Provider checks used fixtures. No simulator was started, and
 the preview server and its port were cleared.
+
+### Cloud speech providers
+
+Recognition and Voice settings each offer personal OpenRouter model selection
+with one shared key in the device keychain. The voice screen also offers the
+selected model’s voices. Soniox recognition and ElevenLabs voice remain
+available with personal keys. Dialent credits use OpenRouter for recognition
+and voice, with configurable hosted models.
+
+On the merge candidate, 261 application tests, 21 browser tests, Go race
+checks, and the iOS and web exports passed. Live hosted and physical iPhone
+audio checks remain pending.

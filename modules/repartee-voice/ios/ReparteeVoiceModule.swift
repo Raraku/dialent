@@ -55,6 +55,16 @@ public final class ReparteeVoiceModule: Module {
       try self.experiment().playCloud(id, text: text, conversationId: conversation, provider: provider)
     }.runOnQueue(.main)
 
+    AsyncFunction("startOpenRouterCapture") { (id: String, automatic: Bool, conversation: String?, key: String, model: String, promise: Promise) in
+      let provider = OpenRouterSpeech(key: key, model: model)
+      self.experiment().startCapture(id, automaticTurn: automatic, conversationId: conversation, cloud: provider, promise: promise)
+    }.runOnQueue(.main)
+
+    AsyncFunction("playOpenRouterSpeech") { (id: String, text: String, conversation: String?, key: String, model: String, voice: String, format: String) in
+      let provider = OpenRouterSpeech(key: key, model: model, voice: voice, format: format)
+      try self.experiment().playCloud(id, text: text, conversationId: conversation, provider: provider)
+    }.runOnQueue(.main)
+
     AsyncFunction("startCapture") { (operationId: String, promise: Promise) in
       self.experiment().startCapture(operationId, promise: promise)
     }.runOnQueue(.main)
@@ -637,7 +647,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
         if conversationId == nil {
           try self.activateSession(.playback, mode: .spokenAudio, options: [.duckOthers])
         }
-        let player = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.mp3.rawValue)
+        let player = try AVAudioPlayer(data: data)
         let delegate = CloudPlaybackDelegate { [weak self] player, success in
           self?.finishCloudPlayback(player, success: success)
         }

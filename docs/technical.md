@@ -24,14 +24,14 @@ flowchart LR
     Model -->|Generated text| App
     App --> TTS[Native speech synthesis]
     App -->|Opt-in managed requests| Managed[Go credit service]
-    Managed --> Hosted[OpenRouter, Soniox, ElevenLabs]
+    Managed --> Hosted[OpenRouter]
     Billing[RevenueCat] -->|Purchase webhooks| Managed
     App --> DB[(On-device SQLite)]
     App --> Keys[SecureStore credentials]
     App --> Reminders[Local notifications]
 ```
 
-The phone owns the library and application state. The optional Go service authenticates Apple accounts, records RevenueCat purchases, and charges credits for managed OpenRouter, Soniox, and ElevenLabs requests. Local Apple speech and personally configured providers work without a Dialent account. See the [backend setup](../backend/README.md).
+The phone owns the library and application state. The optional Go service authenticates Apple accounts, records RevenueCat purchases, and charges credits for managed chat, recognition, and voice requests sent to OpenRouter. Local Apple speech and personally configured providers work without a Dialent account. See the [backend setup](../backend/README.md).
 
 ## Local data and credentials
 

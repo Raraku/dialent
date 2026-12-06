@@ -88,15 +88,11 @@ func loadConfig() (config, error) {
 			}
 			c.catalog.Models = append(c.catalog.Models, model{item.id, item.label, rate})
 		}
-	}
-	if os.Getenv("SONIOX_API_KEY") != "" {
-		c.catalog.STTCredits, err = creditRate("STT_CREDITS", "2", 1, 10000)
+		c.catalog.STTCredits, err = creditRate("STT_CREDITS", "2", 0, 10000)
 		if err != nil {
 			return c, err
 		}
-	}
-	if os.Getenv("ELEVENLABS_API_KEY") != "" {
-		c.catalog.TTSCredits, err = creditRate("TTS_CREDITS", "2", 1, 10000)
+		c.catalog.TTSCredits, err = creditRate("TTS_CREDITS", "2", 0, 10000)
 		if err != nil {
 			return c, err
 		}
@@ -155,11 +151,19 @@ func run() error {
 	}
 	apple := &appleVerifier{audience: environment("APPLE_CLIENT_ID", "com.eriastudios.dialent"),
 		client: &http.Client{Timeout: 5 * time.Second, CheckRedirect: client.CheckRedirect}}
+	ttsModel := environment("OPENROUTER_TTS_MODEL", "hexgrad/kokoro-82m")
+	ttsVoice := strings.TrimSpace(os.Getenv("OPENROUTER_TTS_VOICE"))
+	if ttsVoice == "" && ttsModel == "hexgrad/kokoro-82m" {
+		ttsVoice = "af_alloy"
+	}
+	provider := openRouter{
+		client: client, key: os.Getenv("OPENROUTER_API_KEY"),
+		sttModel: environment("OPENROUTER_STT_MODEL", "openai/whisper-large-v3-turbo"),
+		ttsModel: ttsModel, ttsVoice: ttsVoice,
+	}
 	app := &server{
 		config: cfg, ledger: ledger, verifyApple: apple.verify, now: time.Now, workers: make(chan struct{}, 24),
-		llm: openRouter{client, os.Getenv("OPENROUTER_API_KEY")},
-		stt: soniox{client, os.Getenv("SONIOX_API_KEY")},
-		tts: elevenLabs{client, os.Getenv("ELEVENLABS_API_KEY"), environment("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb")},
+		llm: provider, stt: provider, tts: provider,
 	}
 	srv := &http.Server{
 		Addr: environment("LISTEN_ADDR", "127.0.0.1:8080"), Handler: app.routes(),

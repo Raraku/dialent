@@ -19,6 +19,7 @@ import {
 import { AppText, Button, Field, Notice, Screen } from '@/ui/primitives';
 import { Group, ListRow, PageHeader } from '@/ui/repartee';
 import { AppleSpeechSettings } from './speech-settings-screen';
+import { OpenRouterSpeechSettings } from './openrouter-speech-settings';
 
 const speech = {
   recognition: {
@@ -27,6 +28,7 @@ const speech = {
     path: '/settings/recognition',
     vendor: 'Soniox',
     data: 'Soniox receives audio from your speaking turns for transcription.',
+    managedData: 'Dialent sends audio from your speaking turns to OpenRouter for transcription.',
   },
   voice: {
     title: 'Voice',
@@ -34,6 +36,7 @@ const speech = {
     path: '/settings/voice',
     vendor: 'ElevenLabs',
     data: 'ElevenLabs receives your partner’s reply text to generate audio.',
+    managedData: 'Dialent sends your partner’s reply text to OpenRouter to generate audio.',
   },
 } as const;
 
@@ -43,7 +46,7 @@ type ManagedAvailability = { rate: number; unit: string; signedIn: boolean };
 
 export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provider?: Provider }) {
   const { localStorage, getSnapshot } = usePreview();
-  const { title, setting, path, vendor, data } = speech[tab];
+  const { title, setting, path, vendor, managedData } = speech[tab];
   const cloud = Platform.OS === 'ios' && localStorage;
   const [preferences, setPreferences] = useState<ServicePreferences | null>(null);
   const [managed, setManaged] = useState<ManagedAvailability | null>(null);
@@ -131,8 +134,12 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
   }
 
   const showManaged = cloud && Boolean(managedBaseURL || active === 'managed');
-  const providerName =
-    provider === 'apple' ? 'Apple' : provider === 'managed' ? `Dialent · ${vendor}` : vendor;
+  const providerNames = {
+    apple: 'Apple',
+    managed: 'Dialent',
+    personal: vendor,
+    openrouter: 'OpenRouter',
+  };
 
   if (!provider)
     return (
@@ -149,18 +156,25 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
             />
             {showManaged && (
               <ListRow
-                label={`Dialent · ${vendor}`}
+                label="Dialent"
                 value={active === 'managed' ? 'In use' : 'Credits'}
                 onPress={() => open('managed')}
               />
             )}
             {cloud && (
-              <ListRow
-                label={`My ${vendor} key`}
-                value={active === 'personal' ? 'In use' : 'API key'}
-                onPress={() => open('personal')}
-                last
-              />
+              <>
+                <ListRow
+                  label="OpenRouter"
+                  value={active === 'openrouter' ? 'In use' : 'API key'}
+                  onPress={() => open('openrouter')}
+                />
+                <ListRow
+                  label={`My ${vendor} key`}
+                  value={active === 'personal' ? 'In use' : 'API key'}
+                  onPress={() => open('personal')}
+                  last
+                />
+              </>
             )}
           </Group>
           {error && <Notice title="Provider settings">{error}</Notice>}
@@ -173,7 +187,7 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
       <PageHeader title={`${title} provider`} back={() => router.dismissTo(path)} />
       <Screen>
         <AppText kind="title">
-          {providerName} {title.toLowerCase()}
+          {providerNames[provider]} {title.toLowerCase()}
         </AppText>
         {active === provider && <AppText muted>Currently in use</AppText>}
         {inPractice && provider !== 'apple' && (
@@ -199,7 +213,7 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
           </Notice>
         ) : provider === 'managed' ? (
           <>
-            <AppText muted>{data} Dialent uses credits from your balance.</AppText>
+            <AppText muted>{managedData} Dialent uses credits from your balance.</AppText>
             {managed?.rate ? (
               <>
                 <AppText muted>
@@ -208,7 +222,7 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
                 {managed.signedIn ? (
                   active !== 'managed' && (
                     <Button
-                      label={`Use Dialent · ${vendor}`}
+                      label="Use Dialent credits"
                       busy={busy}
                       disabled={!preferences || busy || inPractice}
                       onPress={() => void save({ [setting]: 'managed' })}
@@ -231,6 +245,14 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
               </AppText>
             )}
           </>
+        ) : preferences && provider === 'openrouter' ? (
+          <OpenRouterSpeechSettings
+            recognition={tab === 'recognition'}
+            active={active === 'openrouter'}
+            preferences={preferences}
+            disabled={busy || inPractice}
+            save={save}
+          />
         ) : preferences ? (
           <PersonalSpeechSettings
             tab={tab}

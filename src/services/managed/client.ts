@@ -137,7 +137,7 @@ export async function signOut() {
 }
 
 export async function clearSession() {
-  await writePrivate(sessionKey, null);
+  if (deviceServicesAvailable) await writePrivate(sessionKey, null);
   session = null;
 }
 

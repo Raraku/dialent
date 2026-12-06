@@ -51,6 +51,50 @@ struct ElevenLabsSpeech: ReplySynthesis {
   }
 }
 
+struct OpenRouterSpeech: TurnTranscription, ReplySynthesis {
+  let key: String
+  let model: String
+  var voice = ""
+  var format = "mp3"
+
+  func transcribe(_ wav: Data) async throws -> String {
+    struct Request: Encodable {
+      let model: String
+      let input_audio: [String: String]
+    }
+    let request = Request(model: model, input_audio: ["data": wav.base64EncodedString(), "format": "wav"])
+    let result = try await send("transcriptions", body: JSONEncoder().encode(request), accepts: "application/json")
+    return try JSONDecoder().decode(Transcript.self, from: result).text
+  }
+
+  func synthesize(_ text: String) async throws -> Data {
+    let mediaType: String
+    let pcmSampleRate: Int?
+    switch format {
+    case "mp3": (mediaType, pcmSampleRate) = ("audio/mpeg", nil)
+    case "wav": (mediaType, pcmSampleRate) = ("audio/wav", nil)
+    case "pcm" where model.hasPrefix("heygen/"): (mediaType, pcmSampleRate) = ("audio/pcm", 44100)
+    case "pcm" where model.hasPrefix("google/"): (mediaType, pcmSampleRate) = ("audio/pcm", 24000)
+    default: throw CloudSpeechError("Choose an OpenRouter model with a supported playback format.")
+    }
+    var request = ["model": model, "input": text, "response_format": format]
+    if !voice.isEmpty { request["voice"] = voice }
+    let data = try await send("speech", body: json(request), accepts: mediaType)
+    guard let pcmSampleRate else { return data }
+    // Raw mono 16-bit PCM needs a container for AVAudioPlayer.
+    guard data.count.isMultiple(of: 2) else {
+      throw CloudSpeechError("OpenRouter returned incomplete audio. Try again.")
+    }
+    return waveHeader(bytes: data.count, sampleRate: pcmSampleRate) + data
+  }
+
+  private func send(_ path: String, body: Data, accepts: String) async throws -> Data {
+    let url = URL(string: "https://openrouter.ai/api/v1/audio/" + path)!
+    return try await SpeechHTTP.send(url, method: "POST", header: "Authorization", secret: "Bearer \(key)",
+      body: body, type: "application/json", responseType: accepts)
+  }
+}
+
 struct SonioxSpeech: TurnTranscription {
   let key: String
 
@@ -121,7 +165,7 @@ private final class SpeechHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sen
   }
 
   static func send(_ url: URL, method: String, header: String, secret: String,
-                   body: Data?, type: String?, managed: Bool = false) async throws -> Data {
+                   body: Data?, type: String?, managed: Bool = false, responseType: String? = nil) async throws -> Data {
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
                              timeoutInterval: method == "DELETE" ? 5 : 55)
     request.httpMethod = method
@@ -135,14 +179,24 @@ private final class SpeechHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sen
       switch (response as? HTTPURLResponse)?.statusCode {
       case 402 where managed:
         throw CloudSpeechError("You’re out of credits. Open Credits & providers in Settings to refill.")
+      case 402 where url.host == "openrouter.ai":
+        throw CloudSpeechError("Your OpenRouter account has insufficient credits for this request.")
       case 401 where managed:
         throw CloudSpeechError("Sign in to Dialent again under Credits & providers.")
       case 401, 403:
         throw CloudSpeechError("The speech provider rejected access. Check your provider key.")
+      case 400 where url.host == "openrouter.ai", 404 where url.host == "openrouter.ai":
+        throw CloudSpeechError("OpenRouter rejected this speech request. Check the model and voice in Settings.")
       case 429:
         throw CloudSpeechError("The speech provider is busy. Try again in a moment.")
       default:
         throw CloudSpeechError("The speech service is unavailable. Try again.")
+      }
+    }
+    if let responseType {
+      let actualType = response.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first.map(String.init)
+      guard !data.isEmpty, actualType == responseType else {
+        throw CloudSpeechError("OpenRouter returned an unexpected speech response. Try again.")
       }
     }
     return data
@@ -179,24 +233,29 @@ final class SpeechTurnRecording: @unchecked Sendable {
 
   func wave() -> Data {
     let bytes = samples.count * MemoryLayout<Int16>.stride
-    var wav = Data(capacity: 44 + bytes)
-    func number<T: FixedWidthInteger>(_ value: T) {
-      var little = value.littleEndian
-      withUnsafeBytes(of: &little) { wav.append(contentsOf: $0) }
-    }
-    wav.append(Data("RIFF".utf8))
-    number(UInt32(bytes + 36))
-    wav.append(Data("WAVEfmt ".utf8))
-    number(UInt32(16))
-    number(UInt16(1))
-    number(UInt16(1))
-    number(UInt32(sampleRate))
-    number(UInt32(sampleRate * 2))
-    number(UInt16(2))
-    number(UInt16(16))
-    wav.append(Data("data".utf8))
-    number(UInt32(bytes))
+    var wav = waveHeader(bytes: bytes, sampleRate: sampleRate)
     samples.withUnsafeBytes { wav.append(contentsOf: $0) }
     return wav
   }
+}
+
+private func waveHeader(bytes: Int, sampleRate: Int) -> Data {
+  var wav = Data(capacity: 44 + bytes)
+  func number<T: FixedWidthInteger>(_ value: T) {
+    var little = value.littleEndian
+    withUnsafeBytes(of: &little) { wav.append(contentsOf: $0) }
+  }
+  wav.append(Data("RIFF".utf8))
+  number(UInt32(bytes + 36))
+  wav.append(Data("WAVEfmt ".utf8))
+  number(UInt32(16))
+  number(UInt16(1))
+  number(UInt16(1))
+  number(UInt32(sampleRate))
+  number(UInt32(sampleRate * 2))
+  number(UInt16(2))
+  number(UInt16(16))
+  wav.append(Data("data".utf8))
+  number(UInt32(bytes))
+  return wav
 }

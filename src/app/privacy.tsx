@@ -77,7 +77,7 @@ export default function PrivacyScreen() {
     [
       'mic-off-outline',
       'Speech audio',
-      'Apple recognition processes speech on this phone. If you choose Soniox, your speaking turns go to Soniox for transcription. The microphone can stay active during a conversation when your iPhone is locked. Use Mute, Pause, or End to turn it off.',
+      'Apple recognition processes speech on this phone. If you choose cloud recognition, your speaking turns go to OpenRouter or Soniox. The microphone can stay active when your iPhone is locked. Use Mute, Pause, or End to turn it off.',
     ],
   ] as const;
   return (
@@ -117,9 +117,9 @@ export default function PrivacyScreen() {
           selected excerpts and links stay in the agent’s memory even when transcripts are off.
         </AppText>
         <AppText kind="caption" muted>
-          Dialent models send text through the Dialent service to OpenRouter. ElevenLabs receives
-          reply text when selected for voice. Dialent keeps account, purchase and credit records.
-          Apple and RevenueCat process App Store purchases.
+          Cloud voice sends your partner’s reply text to OpenRouter or ElevenLabs. Dialent credits
+          use OpenRouter for AI chat, recognition, and voice. Dialent keeps account, purchase, and
+          credit records. Apple and RevenueCat process App Store purchases.
         </AppText>
         <TextLink label="Manage AI connection" onPress={() => router.push('/connection')} />
         <TextLink label="Delete data…" danger onPress={() => setDeleting(true)} />

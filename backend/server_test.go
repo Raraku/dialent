@@ -302,3 +302,72 @@ func pcmWave(rate, seconds int) []byte {
 	out.Write(data)
 	return out.Bytes()
 }
+
+func TestManagedOpenRouterSpeech(t *testing.T) {
+	s, _ := newTestServer(t)
+	wav := pcmWave(16000, 1)
+	validAudio := true
+	provider := openRouter{
+		key: "test-key", sttModel: "example/recognition", ttsModel: "example/voice-model", ttsVoice: "sample-voice",
+		client: &http.Client{Transport: speechRoundTripper(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Host != "openrouter.ai" || req.Method != http.MethodPost || req.Header.Get("Authorization") != "Bearer test-key" {
+				t.Fatalf("unexpected upstream request: %s %s", req.Method, req.URL)
+			}
+			var input struct {
+				Model, Input, Voice string
+				Format              string `json:"response_format"`
+				Audio               struct {
+					Data   []byte
+					Format string
+				} `json:"input_audio"`
+			}
+			if err := json.NewDecoder(req.Body).Decode(&input); err != nil {
+				t.Fatal(err)
+			}
+			contentType, body := "application/json", `{"text":"Hello","usage":{"cost":0.01}}`
+			switch req.URL.Path {
+			case "/api/v1/audio/transcriptions":
+				if input.Model != "example/recognition" || input.Audio.Format != "wav" || !bytes.Equal(input.Audio.Data, wav) {
+					t.Fatalf("unexpected transcription payload: %+v", input)
+				}
+			case "/api/v1/audio/speech":
+				if input.Model != "example/voice-model" || input.Voice != "sample-voice" || input.Format != "mp3" || input.Input != "Hello" {
+					t.Fatalf("unexpected synthesis payload: %+v", input)
+				}
+				if validAudio {
+					contentType, body = "audio/mpeg", "mp3 bytes"
+				}
+			default:
+				t.Fatalf("unexpected upstream endpoint: %s", req.URL)
+			}
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})},
+	}
+	s.stt, s.tts = provider, provider
+	handler := s.routes()
+	account, _ := testSignIn(t, handler)
+
+	transcript := request(handler, "POST", "/v1/speech/transcriptions", account.Token, randomUUID(), wav)
+	if transcript.Code != 200 || !strings.Contains(transcript.Body.String(), `"text":"Hello"`) {
+		t.Fatalf("transcription response: %d %s", transcript.Code, transcript.Body)
+	}
+	input := []byte(`{"text":"Hello"}`)
+	audio := request(handler, "POST", "/v1/speech/synthesis", account.Token, randomUUID(), input)
+	if audio.Code != 200 || audio.Header().Get("Content-Type") != "audio/mpeg" || audio.Body.String() != "mp3 bytes" {
+		t.Fatalf("synthesis response: %d %s", audio.Code, audio.Body)
+	}
+	expectBalance(t, handler, account, 6)
+
+	validAudio = false
+	invalid := request(handler, "POST", "/v1/speech/synthesis", account.Token, randomUUID(), input)
+	if invalid.Code != http.StatusBadGateway {
+		t.Fatalf("unexpected status for nonaudio reply: %d %s", invalid.Code, invalid.Body)
+	}
+	expectBalance(t, handler, account, 6)
+}
+
+type speechRoundTripper func(*http.Request) (*http.Response, error)
+
+func (send speechRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return send(request)
+}
