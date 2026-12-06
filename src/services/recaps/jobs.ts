@@ -43,6 +43,7 @@ const cancelled = {
 export function createRecapJobs({ store, isForeground, resolveProvider }: Options) {
   const ephemeral = new Map<SessionId, Source>();
   let active: Job | null = null;
+  let lastFailure: { id: SessionId; message: string } | undefined;
 
   const sessionFor = (id: SessionId) => store.getSnapshot().sessions.find((item) => item.id === id);
   const revisionOf = (session: Session) => session.source_revision ?? 0;
@@ -51,6 +52,7 @@ export function createRecapJobs({ store, isForeground, resolveProvider }: Option
     const source = ephemeral.get(id);
     if (source) clearTimeout(source.timer);
     ephemeral.delete(id);
+    if (lastFailure?.id === id) lastFailure = undefined;
   }
 
   function sourceAvailable(session: Session) {
@@ -65,18 +67,21 @@ export function createRecapJobs({ store, isForeground, resolveProvider }: Option
     job.release();
   }
 
+  function markFailed(job: Job, session: Session, message: string) {
+    if (sourceAvailable(session)) {
+      lastFailure = { id: job.id, message };
+      return store.updateRecap(job.id, job.revision, 'failed_retryable');
+    }
+    return store.updateRecap(job.id, job.revision, 'unavailable_source_lost');
+  }
+
   function cancel(id?: SessionId) {
     const job = active;
     if (!job || (id && id !== job.id)) return;
     job.controller.abort();
     clearJob(job);
     const session = sessionFor(job.id);
-    if (session)
-      store.updateRecap(
-        job.id,
-        job.revision,
-        sourceAvailable(session) ? 'failed_retryable' : 'unavailable_source_lost',
-      );
+    if (session) markFailed(job, session, cancelled.error.message);
   }
 
   function discardSource(id: SessionId) {
@@ -152,6 +157,7 @@ export function createRecapJobs({ store, isForeground, resolveProvider }: Option
     const controller = new AbortController();
     const job: Job = { id, revision: sourceRevision, controller, release, detach: () => {} };
     active = job;
+    if (lastFailure?.id === id) lastFailure = undefined;
     const pending = store.updateRecap(id, sourceRevision, 'pending');
     if (!pending.ok) {
       clearJob(job);
@@ -171,13 +177,9 @@ export function createRecapJobs({ store, isForeground, resolveProvider }: Option
         cancel(id);
       }
     });
-    const fail = <T extends Result<never>>(failure: T) => {
+    const fail = (failure: Extract<Result<void>, { ok: false }>) => {
       if (active !== job) return cancelled;
-      const stored = store.updateRecap(
-        id,
-        sourceRevision,
-        sourceAvailable(session) ? 'failed_retryable' : 'unavailable_source_lost',
-      );
+      const stored = markFailed(job, session, failure.error.message);
       return stored.ok ? failure : stored;
     };
     try {
@@ -200,8 +202,8 @@ export function createRecapJobs({ store, isForeground, resolveProvider }: Option
       if (!result.ok) return fail(result);
       if (!sourceAvailable(session)) return fail(sourceLost);
       const stored = store.updateRecap(id, sourceRevision, 'ready', result.value);
-      if (stored.ok) drop(id);
-      else store.updateRecap(id, sourceRevision, 'failed_retryable');
+      if (!stored.ok) return fail(stored);
+      drop(id);
       return stored;
     } catch {
       return fail({
@@ -215,6 +217,9 @@ export function createRecapJobs({ store, isForeground, resolveProvider }: Option
 
   return {
     run,
+    failureMessage(id: SessionId) {
+      return lastFailure?.id === id ? lastFailure.message : undefined;
+    },
     offerSource,
     cancel,
     discardSource,
@@ -226,6 +231,7 @@ export function createRecapJobs({ store, isForeground, resolveProvider }: Option
     purge() {
       for (const id of ephemeral.keys()) drop(id);
       cancel();
+      lastFailure = undefined;
     },
     state(session: Session) {
       const status = recapStatus(session);

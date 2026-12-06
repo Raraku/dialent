@@ -78,22 +78,21 @@ const userRating =
 const numericRating =
   /(?:^|[.!?]\s+)(?:(?:readiness|mastery|proficiency)\s+)?(?:score|grade|rating)\s*[:=]\s*\d/i;
 
-function copiedText(value: string, turns: readonly PracticeTurn[], minimum = 5) {
+function containsTranscriptPhrase(value: string, turns: readonly PracticeTurn[]) {
   const candidate = words(value);
   if (!candidate.length) return false;
   const padded = ` ${candidate.join(' ')} `;
   for (const item of turns) {
     const original = words(item.text);
-    if (original.length < 3) continue;
-    const size = Math.min(original.length, minimum);
-    for (let i = 0; i <= original.length - size; i++)
-      if (padded.includes(` ${original.slice(i, i + size).join(' ')} `)) return true;
+    for (let i = 0; i <= original.length - 3; i++)
+      if (padded.includes(` ${original.slice(i, i + 3).join(' ')} `)) return true;
   }
   return false;
 }
 
 export function recapWithoutTranscript(recap: Recap, turns: readonly PracticeTurn[]): Recap {
-  const keep = (value: string) => !quoteMarkup.test(value) && !copiedText(value, turns, 3);
+  const keep = (value: string) =>
+    !quoteMarkup.test(value) && !containsTranscriptPhrase(value, turns);
   const covered = recap.covered.filter(keep);
   const takeaways = recap.takeaways.filter(keep);
   const roles = recap.takeaway_roles?.filter((_, index) => keep(recap.takeaways[index] ?? ''));
@@ -121,15 +120,24 @@ export function recapWithoutTranscript(recap: Recap, turns: readonly PracticeTur
   };
 }
 
+function invalidRecap(message: string) {
+  return { ok: false, error: { code: 'invalid_response', message } } as const;
+}
+
 export function validateRecapReply(
   value: unknown,
   session: Session,
   source: RecapSource,
-): Recap | null {
+): Result<Recap> {
   const parsed = output.safeParse(value);
-  if (!parsed.success) return null;
-  const { covered, takeaways, revisit_questions, next_conversation, expression_suggestion } =
-    parsed.data;
+  if (!parsed.success) return invalidRecap('The model returned a recap in the wrong format.');
+  const {
+    covered,
+    takeaways,
+    revisit_questions,
+    next_conversation,
+    expression_suggestion: suggestion,
+  } = parsed.data;
   const sources = new Map(source.turns.map((item) => [item.sequence, item]));
   const validRefs = (sequences: number[], role?: PracticeTurn['role']) =>
     new Set(sequences).size === sequences.length &&
@@ -137,29 +145,29 @@ export function validateRecapReply(
   if (
     covered.some((item) => !validRefs(item.turns)) ||
     takeaways.some((item) => !validRefs(item.turns, item.role)) ||
-    (expression_suggestion && !validRefs([expression_suggestion.turn], 'user'))
+    (suggestion && !validRefs([suggestion.turn], 'user'))
   )
-    return null;
+    return invalidRecap(
+      'The recap cited turn numbers or speakers that did not match the conversation.',
+    );
   const allText = [
     ...covered.map((item) => item.text),
     ...takeaways.map((item) => item.text),
     ...revisit_questions,
     next_conversation,
-    ...(expression_suggestion ? [expression_suggestion.text] : []),
   ];
-  if (
-    allText.some(
-      (line) =>
-        quoteMarkup.test(line) ||
-        userJudgment.test(line) ||
-        userRating.test(line) ||
-        numericRating.test(line) ||
-        (!session.save_transcript && copiedText(line, source.turns)),
-    )
-  )
-    return null;
+  const textIssue = (line: string) => {
+    if (quoteMarkup.test(line)) return 'The model included a direct quote in the recap.';
+    if (userJudgment.test(line) || userRating.test(line) || numericRating.test(line))
+      return 'The model graded or judged the speaker in the recap.';
+  };
+  for (const line of allText) {
+    const issue = textIssue(line);
+    if (issue) return invalidRecap(issue);
+  }
+  const expression = suggestion && !textIssue(suggestion.text) ? suggestion : null;
 
-  return recapSchema.parse({
+  const recap = recapSchema.parse({
     covered: covered.map((item) => item.text),
     takeaways: takeaways.map((item) => item.text),
     takeaway_roles: takeaways.map((item) => item.role),
@@ -174,20 +182,21 @@ export function validateRecapReply(
             ...new Set([
               ...covered.flatMap((item) => item.turns),
               ...takeaways.flatMap((item) => item.turns),
-              ...(expression_suggestion ? [expression_suggestion.turn] : []),
+              ...(expression ? [expression.turn] : []),
             ]),
           ].sort((a, b) => a - b),
         }
       : {}),
-    ...(expression_suggestion
+    ...(expression
       ? {
           expression_suggestion: {
-            text: expression_suggestion.text,
-            ...(session.save_transcript ? { turn_sequence: expression_suggestion.turn } : {}),
+            text: expression.text,
+            ...(session.save_transcript ? { turn_sequence: expression.turn } : {}),
           },
         }
       : {}),
   });
+  return { ok: true, value: recap };
 }
 
 export async function generateRecap(
@@ -202,6 +211,8 @@ export async function generateRecap(
     partial: source.partial,
     turns: source.turns,
   });
+  const malformed = invalidRecap('The model did not return valid recap JSON.');
+  let failure: Extract<Result<Recap>, { ok: false }> = malformed;
   for (let attempt = 0; attempt < 2 && !signal.aborted; attempt++) {
     const response = await generateText(
       provider,
@@ -212,7 +223,7 @@ export async function generateRecap(
         instructions:
           instructions +
           (attempt
-            ? '\nThe last reply was unusable. Return the exact JSON shape with valid citations and paraphrases.'
+            ? `\n${failure.error.message} Return the exact JSON shape with valid citations and paraphrases.`
             : ''),
         messages: [{ role: 'user', content }],
       },
@@ -221,19 +232,14 @@ export async function generateRecap(
     if (!response.ok) return response;
     try {
       const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(response.value);
-      const recap = validateRecapReply(JSON.parse(fenced?.[1] ?? response.value), session, source);
-      if (recap) return { ok: true, value: recap };
+      const result = validateRecapReply(JSON.parse(fenced?.[1] ?? response.value), session, source);
+      if (result.ok) return result;
+      failure = result;
     } catch {
-      // The next attempt sends the same bounded source and never echoes the rejected output.
+      failure = malformed;
     }
   }
   return signal.aborted
     ? { ok: false, error: { code: 'cancelled', message: 'Recap request cancelled.' } }
-    : {
-        ok: false,
-        error: {
-          code: 'invalid_response',
-          message: 'The endpoint did not return a recap that matched the available turns.',
-        },
-      };
+    : failure;
 }

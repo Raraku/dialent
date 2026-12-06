@@ -96,7 +96,7 @@ With saving on, retain finalized turns and allow an explicit retry after restart
 
 A transcript-off recap uses `validated_ephemeral`, contains no exact quoted exchanges or turn navigation, and does not imply the raw source still exists. A paraphrased expression suggestion can survive when it was validated before source disposal. Never infer understanding just because an explanation was spoken.
 
-The practice runtime drains final recognition for up to 750 ms on End and freezes the turn sequence before closing the session. Recap generation uses a bounded source window and marks coverage partial when turns fall outside it or delivery was interrupted. The current [validator](../src/services/recaps/generate.ts) checks cited turn IDs and speaker roles, rejects quoted markup, and checks for copied phrases when saving is off.
+The practice runtime drains final recognition for up to 750 ms on End and freezes the turn sequence before closing the session. Recap generation uses a bounded source window and marks coverage partial when turns fall outside it or delivery was interrupted. The [validator](../src/services/recaps/generate.ts) checks cited turn IDs and speaker roles and rejects quoted markup and common scoring language. It can save a valid recap while omitting an invalid optional expression suggestion.
 
 ## Memory, deletion, and reset
 

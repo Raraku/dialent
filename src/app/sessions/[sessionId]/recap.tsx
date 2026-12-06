@@ -41,6 +41,7 @@ function SavedRecap({ session }: { session: Session }) {
   const { colors } = useTheme();
   const jobs = recapJobs(store);
   const status = jobs.state(session);
+  const recapFailure = jobs.failureMessage(session.id);
   const recap = session.recap;
   const brief = store.briefForSession(session);
   const [tab, setTab] = useState<'recap' | 'transcript'>('recap');
@@ -301,7 +302,10 @@ function SavedRecap({ session }: { session: Session }) {
             )}
             {status === 'failed_retryable' && (
               <Stack>
-                <AppText kind="heading">Your recap is waiting.</AppText>
+                <AppText kind="heading">
+                  {recapFailure ? 'The recap couldn’t be saved.' : 'Your recap is waiting.'}
+                </AppText>
+                {recapFailure && <AppText accessibilityLiveRegion="polite">{recapFailure}</AppText>}
                 <AppText muted>
                   {session.save_transcript
                     ? 'Your saved transcript can be used to try again.'
@@ -313,7 +317,11 @@ function SavedRecap({ session }: { session: Session }) {
                   onPress={async () => {
                     const result = await jobs.run(session.id);
                     setError(
-                      result.ok || result.error.code === 'cancelled' ? '' : result.error.message,
+                      result.ok ||
+                        jobs.failureMessage(session.id) ||
+                        result.error.code === 'cancelled'
+                        ? ''
+                        : result.error.message,
                     );
                   }}
                 />

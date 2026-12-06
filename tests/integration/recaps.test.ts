@@ -67,11 +67,12 @@ function library(saveTranscript = false) {
 }
 
 function providerFixture(...values: unknown[]) {
-  let requestCount = 0;
+  const instructions: string[] = [];
   const provider: TextGenerationPort = {
     async *stream(request) {
       const frame = { request_id: request.request_id, generation: request.generation };
-      const reply = values[requestCount++];
+      const reply = values[instructions.length];
+      instructions.push(request.instructions);
       yield {
         ...frame,
         sequence: 0,
@@ -83,7 +84,7 @@ function providerFixture(...values: unknown[]) {
       yield { ...frame, sequence: 1, payload: { type: 'response.completed' } };
     },
   };
-  return { provider, count: () => requestCount };
+  return { provider, instructions, count: () => instructions.length };
 }
 
 describe('practice recaps', () => {
@@ -139,9 +140,11 @@ describe('practice recaps', () => {
     },
   );
 
-  it('saves paraphrased takeaways from volatile turns without retaining text or evidence links', async () => {
+  it('saves transcript-off recaps whose wording overlaps with the source', async () => {
     const { store, id, session, agent } = library();
-    const fixture = providerFixture(response);
+    const coverage =
+      'We discussed how cooling lava can produce solid basalt from volcanic material.';
+    const fixture = providerFixture({ ...response, covered: [{ text: coverage, turns: [1] }] });
     const jobs = createRecapJobs({
       store,
       isForeground: () => true,
@@ -153,6 +156,7 @@ describe('practice recaps', () => {
     expect(await jobs.run(id)).toEqual({ ok: true, value: undefined });
     expect(fixture.count()).toBe(1);
     expect(session().recap).toMatchObject({
+      covered: [coverage],
       coverage: 'complete',
       evidence_mode: 'validated_ephemeral',
       takeaway_roles: ['assistant', 'user'],
@@ -172,7 +176,7 @@ describe('practice recaps', () => {
     const incomplete: Session = { ...session(), source_partial: true };
     const source = selectRecapSource(incomplete, turns)!;
     const invalid = { ...response, takeaways: [{ ...response.takeaways[0]!, turns: [2] }] };
-    expect(validateRecapReply(invalid, incomplete, source)).toBeNull();
+    expect(validateRecapReply(invalid, incomplete, source).ok).toBe(false);
     expect(
       validateRecapReply(
         {
@@ -181,9 +185,9 @@ describe('practice recaps', () => {
         },
         incomplete,
         source,
-      ),
-    ).toBeNull();
-    expect(validateRecapReply({ ...response, score: 100 }, incomplete, source)).toBeNull();
+      ).ok,
+    ).toBe(false);
+    expect(validateRecapReply({ ...response, score: 100 }, incomplete, source).ok).toBe(false);
     expect(
       validateRecapReply(
         {
@@ -192,8 +196,8 @@ describe('practice recaps', () => {
         },
         incomplete,
         source,
-      ),
-    ).toBeNull();
+      ).ok,
+    ).toBe(false);
     const fixture = providerFixture(invalid, response);
     const result = await generateRecap(
       fixture.provider,
@@ -214,20 +218,73 @@ describe('practice recaps', () => {
     expect(fixture.count()).toBe(2);
   });
 
+  it.each([false, true])(
+    'saves a valid recap when its optional phrasing tip contains a quote (transcript saving: %s)',
+    async (saveTranscript) => {
+      const { session } = library(saveTranscript);
+      const fixture = providerFixture({
+        ...response,
+        expression_suggestion: {
+          text: "State your pick directly, without repeating the phrase 'I think' before it.",
+          turn: 2,
+        },
+      });
+      const result = await generateRecap(
+        fixture.provider,
+        session(),
+        selectRecapSource(session(), turns)!,
+        new AbortController().signal,
+      );
+
+      expect(result).toMatchObject({
+        ok: true,
+        value: { next_conversation: response.next_conversation },
+      });
+      expect(result).not.toHaveProperty('value.expression_suggestion');
+      expect(fixture.count()).toBe(1);
+    },
+  );
+
   it('rejects user evaluations and direct quotes with transcript saving off', () => {
     const { session } = library();
     const source = selectRecapSource(session(), turns)!;
     for (const text of [
       `“${turns[1]!.text}”`,
-      turns[1]!.text,
       'You clearly mastered rock formation.',
       'Your score: 90/100.',
       'Readiness rating: 90%.',
     ]) {
       expect(
-        validateRecapReply({ ...response, covered: [{ text, turns: [2] }] }, session(), source),
-      ).toBeNull();
+        validateRecapReply({ ...response, covered: [{ text, turns: [2] }] }, session(), source).ok,
+      ).toBe(false);
     }
+  });
+
+  it('explains a rejected automatic recap and gives the model the reason on repair', async () => {
+    const { store, id, session } = library();
+    const invalid = { ...response, covered: [{ text: `“${turns[1]!.text}”`, turns: [2] }] };
+    const fixture = providerFixture(invalid, invalid, response);
+    const jobs = createRecapJobs({
+      store,
+      isForeground: () => true,
+      resolveProvider: async () => ({ ok: true, value: fixture.provider }),
+    });
+    jobs.offerSource(id, turns);
+
+    const failure = await jobs.run(id);
+    if (failure.ok) throw new Error('The recap should have rejected the quote.');
+    expect(failure.error).toEqual({
+      code: 'invalid_response',
+      message: 'The model included a direct quote in the recap.',
+    });
+    expect(fixture.instructions[1]).toContain(failure.error.message);
+    expect(fixture.instructions[1]).not.toContain(turns[1]!.text);
+    expect(session().recap_status).toBe('failed_retryable');
+    expect(jobs.failureMessage(id)).toBe(failure.error.message);
+
+    expect(await jobs.run(id)).toEqual({ ok: true, value: undefined });
+    expect(jobs.failureMessage(id)).toBeUndefined();
+    expect(session().recap_status).toBe('ready');
   });
 
   it('cancels in-flight work and expires ephemeral source at the wall-clock deadline', async () => {
