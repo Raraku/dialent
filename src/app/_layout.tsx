@@ -43,7 +43,10 @@ export default function RootLayout() {
           animation: reduceMotion === false ? 'default' : 'none',
           header: ({ route, back }) => {
             const isSettingsDetail =
-              route.name === 'privacy' || route.name === 'connection' || route.name === 'licenses';
+              route.name === 'privacy' ||
+              route.name === 'connection' ||
+              route.name === 'licenses' ||
+              route.name === 'settings/services';
             return (
               <PageHeader
                 title={
@@ -65,6 +68,8 @@ export default function RootLayout() {
         <Stack.Screen name="create" options={{ headerShown: false }} />
         <Stack.Screen name="connection" options={{ title: 'AI connection' }} />
         <Stack.Screen name="settings/recognition" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/[speech]/[provider]" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/services" options={{ title: 'Credits & providers' }} />
         <Stack.Screen name="settings/voice" options={{ headerShown: false }} />
         <Stack.Screen name="diagnostics" options={{ title: 'AI usage and diagnostics' }} />
         <Stack.Screen name="privacy" options={{ title: 'Privacy and data' }} />

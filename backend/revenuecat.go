@@ -1,0 +1,121 @@
+package main
+
+import (
+	"context"
+	"net/http"
+)
+
+type product struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Credits int    `json:"credits"`
+}
+
+type purchaseEvent struct {
+	ID          string `json:"id"`
+	Type        string `json:"type"`
+	App         string `json:"app_id"`
+	Account     string `json:"app_user_id"`
+	Store       string `json:"store"`
+	Environment string `json:"environment"`
+	Product     string `json:"product_id"`
+	Transaction string `json:"transaction_id"`
+	At          int64  `json:"event_timestamp_ms"`
+	Reason      string `json:"cancel_reason"`
+	FamilyShare bool   `json:"is_family_share"`
+}
+
+func (s *server) revenueCat(w http.ResponseWriter, r *http.Request) {
+	if s.config.webhookSecret == "" || !matches(r.Header.Get("Authorization"), "Bearer "+s.config.webhookSecret) {
+		fail(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	var body struct {
+		Event purchaseEvent `json:"event"`
+	}
+	if !readJSON(w, r, 256<<10, &body) {
+		return
+	}
+	event := body.Event
+	item, known := s.config.products[event.Product]
+	if !known || event.App != s.config.revenueCatApp || event.Store != "APP_STORE" ||
+		event.Environment != s.config.environment || event.FamilyShare || !event.handled(item) {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if event.ID == "" || event.Transaction == "" || event.Account == "" || event.At <= 0 {
+		fail(w, http.StatusBadRequest, "invalid_purchase_event")
+		return
+	}
+	if err := s.ledger.applyPurchase(r.Context(), event, item); err != nil {
+		s.internal(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func (e purchaseEvent) grant(p product) bool {
+	if p.Kind == "subscription" {
+		return e.Type == "INITIAL_PURCHASE" || e.Type == "RENEWAL"
+	}
+	return e.Type == "NON_RENEWING_PURCHASE"
+}
+
+func (e purchaseEvent) handled(p product) bool {
+	return e.grant(p) || e.Type == "REFUND_REVERSED" ||
+		(e.Type == "CANCELLATION" && e.Reason == "CUSTOMER_SUPPORT")
+}
+
+func (l *ledger) applyPurchase(ctx context.Context, e purchaseEvent, p product) error {
+	tx, err := l.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	insert, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO revenuecat_events VALUES (?)", e.ID)
+	if err != nil {
+		return err
+	}
+	if changed, err := insert.RowsAffected(); err != nil || changed == 0 {
+		return err
+	}
+	var exists bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?)", e.Account).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		// The iOS app creates the account before configuring RevenueCat.
+		return tx.Commit()
+	}
+	id := e.Store + ":" + e.Environment + ":" + e.Transaction
+	if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO purchases(id,account,product) VALUES (?,?,?)", id, e.Account, p.ID); err != nil {
+		return err
+	}
+	var owner, productID string
+	if err := tx.QueryRowContext(ctx, "SELECT account,product FROM purchases WHERE id=?", id).Scan(&owner, &productID); err != nil {
+		return err
+	}
+	if owner != e.Account || productID != p.ID {
+		return tx.Commit()
+	}
+	if e.Type == "CANCELLATION" || e.Type == "REFUND_REVERSED" {
+		_, err = tx.ExecContext(ctx, "UPDATE purchases SET reversal_time=?,revoked=? WHERE id=? AND reversal_time<?", e.At, e.Type == "CANCELLATION", id, e.At)
+		if err != nil {
+			return err
+		}
+	}
+	if e.grant(p) {
+		_, err = tx.ExecContext(ctx, `
+INSERT OR IGNORE INTO grants(id,account,kind,remaining,revoked)
+SELECT id,account,?,?,revoked FROM purchases WHERE id=?`, p.Kind, p.Credits, id)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `
+UPDATE grants SET revoked=(SELECT revoked FROM purchases WHERE id=?) WHERE id=?`, id, id)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}

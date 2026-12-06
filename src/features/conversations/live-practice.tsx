@@ -7,7 +7,7 @@ import { getEndpointIdentity } from '@/services/inference/configured-provider';
 import { practiceUserTurnLimit } from '@/services/practice/controller';
 import { practiceLimitReached } from '@/services/practice/limits';
 import type { VoiceBridge } from '@/services/voice/contracts';
-import { voiceBridge } from '@/services/voice/native';
+import { configuredVoice } from '@/services/voice/configured';
 import { voiceReadiness } from '@/services/voice/readiness';
 import { Action } from '@/ui/editorial';
 import { PageHeader, MissingRecord, Symbol } from '@/ui/repartee';
@@ -31,7 +31,7 @@ export function LivePractice({ sessionId }: { sessionId: string }) {
   const { activeSession, sessions } = usePreview();
   const session = activeSession?.id === sessionId ? activeSession : null;
   const saved = sessions.find((item) => item.id === sessionId);
-  const voice = voiceBridge;
+  const voice = configuredVoice;
   if (session && (session.status === 'active' || session.status === 'paused') && voice)
     return <PracticeGate key={session.id} session={session} voice={voice} />;
 

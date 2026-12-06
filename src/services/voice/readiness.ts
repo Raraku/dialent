@@ -1,7 +1,20 @@
 import type { VoiceCapabilities } from './contracts';
 
+export function recognitionPermissions(capabilities: VoiceCapabilities) {
+  return capabilities.recognitionSource === 'cloud'
+    ? [capabilities.microphonePermission]
+    : [capabilities.microphonePermission, capabilities.speechPermission];
+}
+
 export function recognitionReadiness(capabilities: VoiceCapabilities | null): string | null {
   if (!capabilities) return 'Voice is unavailable in this build.';
+  if (capabilities.recognitionIssue) return capabilities.recognitionIssue;
+  if (capabilities.recognitionSource === 'cloud') {
+    if (capabilities.microphonePermission === 'granted') return null;
+    return capabilities.microphonePermission === 'undetermined'
+      ? 'Allow microphone access to start.'
+      : 'Microphone access is disabled.';
+  }
   if (capabilities.recognitionNeedsDownload)
     return 'Download the Apple model in Recognition settings before starting.';
   if (!capabilities.localRecognition)
@@ -25,6 +38,7 @@ export function recognitionReadiness(capabilities: VoiceCapabilities | null): st
 export function voiceReadiness(capabilities: VoiceCapabilities | null): string | null {
   return (
     recognitionReadiness(capabilities) ??
+    capabilities?.playbackIssue ??
     (capabilities?.playbackAvailable
       ? null
       : 'An installed playback voice is required for practice.')

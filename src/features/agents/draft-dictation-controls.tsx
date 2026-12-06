@@ -2,7 +2,7 @@ import { Linking, Pressable, View } from 'react-native';
 import { Symbol } from '@/ui/repartee';
 import { useTheme } from '@/ui/theme';
 import type { DraftSpeechField } from '@/services/voice/draft-dictation';
-import { recognitionReadiness } from '@/services/voice/readiness';
+import { recognitionPermissions, recognitionReadiness } from '@/services/voice/readiness';
 import { Action, Pill, TextAction, editorialStyles as layout } from '@/ui/editorial';
 import { AppText, Notice, Stack } from '@/ui/primitives';
 import type { useDraftDictation } from './use-draft-dictation';
@@ -30,11 +30,9 @@ export function DraftDictationControls({
   const { state } = dictation;
   const active = state.target === target;
   const issue = state.capabilities === undefined ? null : recognitionReadiness(state.capabilities);
-  const permissions = state.capabilities
-    ? [state.capabilities.microphonePermission, state.capabilities.speechPermission]
-    : [];
+  const permissions = state.capabilities ? recognitionPermissions(state.capabilities) : [];
   const canAsk =
-    state.capabilities?.localRecognition &&
+    (state.capabilities?.localRecognition || state.capabilities?.recognitionSource === 'cloud') &&
     permissions.includes('undetermined') &&
     !permissions.some((status) => status === 'denied' || status === 'restricted');
   const denied = permissions.some((status) => status === 'denied' || status === 'restricted');
@@ -130,7 +128,7 @@ export function DraftDictationControls({
             </AppText>
           ) : state.capabilities === undefined ? (
             <AppText kind="caption" muted>
-              Checking local speech availability…
+              Checking speech availability…
             </AppText>
           ) : issue ? (
             <>
@@ -153,13 +151,16 @@ export function DraftDictationControls({
                   onPress={() => void Linking.openSettings().catch(() => undefined)}
                 />
               )}
-              {state.capabilities?.localRecognition && !denied && !canAsk && (
-                <TextAction
-                  label="Check voice again"
-                  muted
-                  onPress={() => void dictation.refresh()}
-                />
-              )}
+              {(state.capabilities?.localRecognition ||
+                state.capabilities?.recognitionSource === 'cloud') &&
+                !denied &&
+                !canAsk && (
+                  <TextAction
+                    label="Check voice again"
+                    muted
+                    onPress={() => void dictation.refresh()}
+                  />
+                )}
             </>
           ) : (
             <Action

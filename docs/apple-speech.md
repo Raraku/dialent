@@ -1,9 +1,9 @@
 # Apple speech settings
 
-Settings has separate **Recognition** and **Voice** entries, with tabs between the
-two pages. Choices save automatically in device preferences and survive a cold
-launch. Resetting all Repartee data clears these preferences. Changing them does
-not reset agents, saved connections, notes, or recaps.
+Open **Settings → Recognition → Apple** or **Settings → Voice → Apple** to
+configure on-device speech. Apple language, model, and voice choices save
+automatically in device preferences and survive a cold launch. Resetting all
+Dialent data clears these preferences.
 
 ## Recognition
 

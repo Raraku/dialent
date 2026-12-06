@@ -26,23 +26,25 @@ test('home uses one hero, quiet rows and avatar settings without tabs', async ({
   await expect(page.getByRole('button', { name: /Archived agents/ })).toBeVisible();
 });
 
-test('settings opens separate recognition and voice tabs', async ({ page }) => {
+test('settings opens each speech provider chooser before Apple controls', async ({ page }) => {
   await page.goto('/settings');
   await page.getByRole('button', { name: /Recognition.*Apple/ }).click();
-  await expect(page.getByRole('tab', { name: 'Recognition', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  await expect(page.getByRole('heading', { name: 'How you’re heard', exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Voice', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Voice', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
   await expect(
-    page.getByRole('heading', { name: 'How your partner sounds', exact: true }),
+    page.getByRole('heading', { name: 'Recognition provider', exact: true }),
   ).toBeVisible();
+  await expect(page.getByText(/Open the latest Dialent iPhone build/)).toHaveCount(0);
+  await page.getByRole('button', { name: /Apple.*On-device/ }).click();
+  await expect(page.getByRole('heading', { name: 'Apple recognition', exact: true })).toBeVisible();
   await expect(page.getByText(/Open the latest Dialent iPhone build/)).toBeVisible();
+  await page.getByRole('button', { name: 'Go back', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Recognition provider', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Go back', exact: true }).click();
+  await page.getByRole('button', { name: /Voice.*Apple/ }).click();
+  await expect(page.getByRole('heading', { name: 'Voice provider', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Apple.*On-device/ }).click();
+  await expect(page.getByRole('heading', { name: 'Apple voice', exact: true })).toBeVisible();
 });
 
 test('typed creation saves and resumes a private goal and notes', async ({ page }) => {

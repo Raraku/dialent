@@ -27,6 +27,34 @@ public final class ReparteeVoiceModule: Module {
       self.experiment().requestPermissions(promise)
     }.runOnQueue(.main)
 
+    AsyncFunction("requestMicrophone") { (promise: Promise) in
+      self.experiment().requestPermissions(promise, requireSpeech: false)
+    }.runOnQueue(.main)
+
+    AsyncFunction("startCloudConversationAudio") { (id: String, muted: Bool, duration: Double) in
+      try self.experiment().startConversationAudio(id, muted: muted, duration: duration, requireSpeech: false)
+    }.runOnQueue(.main)
+
+    AsyncFunction("startCloudCapture") { (id: String, automatic: Bool, conversation: String?, source: String, baseURL: String, credential: String, promise: Promise) in
+      do {
+        let provider: any TurnTranscription
+        if source == "managed" { provider = try self.managedSpeech(baseURL, token: credential) }
+        else if source == "personal" { provider = SonioxSpeech(key: credential) }
+        else { throw CloudSpeechError("Choose a recognition provider in Settings.") }
+        self.experiment().startCapture(id, automaticTurn: automatic, conversationId: conversation, cloud: provider, promise: promise)
+      } catch {
+        promise.reject("VOICE_UNAVAILABLE", error.localizedDescription)
+      }
+    }.runOnQueue(.main)
+
+    AsyncFunction("playCloudSpeech") { (id: String, text: String, conversation: String?, source: String, baseURL: String, credential: String, voice: String) in
+      let provider: any ReplySynthesis
+      if source == "managed" { provider = try self.managedSpeech(baseURL, token: credential) }
+      else if source == "personal" { provider = ElevenLabsSpeech(key: credential, voice: voice) }
+      else { throw CloudSpeechError("Choose a voice provider in Settings.") }
+      try self.experiment().playCloud(id, text: text, conversationId: conversation, provider: provider)
+    }.runOnQueue(.main)
+
     AsyncFunction("startCapture") { (operationId: String, promise: Promise) in
       self.experiment().startCapture(operationId, promise: promise)
     }.runOnQueue(.main)
@@ -105,7 +133,16 @@ public final class ReparteeVoiceModule: Module {
     }
   }
 
-  // All state is accessed on the main queue. The audio tap only appends PCM to Apple Speech.
+  private func managedSpeech(_ baseURL: String, token: String) throws -> ManagedSpeech {
+    guard let url = URL(string: baseURL), url.scheme == "https", url.host != nil,
+          url.user == nil, url.password == nil, url.path.isEmpty,
+          url.query == nil, url.fragment == nil, !token.isEmpty else {
+      throw CloudSpeechError("Sign in under Credits & providers in Settings.")
+    }
+    return ManagedSpeech(baseURL: url, token: token)
+  }
+
+  // Voice state is serialized on the main queue. The tap delivers PCM to the chosen capture.
   private func experiment() -> VoiceExperiment {
     if let audio { return audio }
     let audio = VoiceExperiment { [weak self] event in
@@ -149,6 +186,12 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   private var turnDetection: SpeechTurnDetection?
   private var captureReady = false
   private var advanced: LocalSpeechCapture?
+  private var cloudRecording: SpeechTurnRecording?
+  private var cloudRecognition: (any TurnTranscription)?
+  private var cloudTask: Task<Void, Never>?
+  private var cloudPlayer: AVAudioPlayer?
+  private var cloudPlaybackDelegate: CloudPlaybackDelegate?
+  private var cloudProgress: Timer?
   private var installing: Task<Void, Never>?
   private var downloadProgress: Progress?
   private var phonon: Any?
@@ -178,6 +221,9 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     input?.stop()
     task?.cancel()
     advanced?.cancel()
+    cloudTask?.cancel()
+    cloudPlayer?.stop()
+    cloudProgress?.invalidate()
     installing?.cancel()
     phononPreparation?.cancel()
     comparisonPlayback?.stop()
@@ -289,7 +335,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     downloadProgress?.cancel()
   }
 
-  func requestPermissions(_ promise: Promise) {
+  func requestPermissions(_ promise: Promise, requireSpeech: Bool = true) {
     guard UIApplication.shared.applicationState == .active, conversationId == nil,
           operation == nil, installing == nil, !requestingPermissions else {
       promise.reject("VOICE_BUSY", "Stop the current test and keep the app open before changing permissions.")
@@ -307,7 +353,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     }
     let requestSpeech = { (granted: Bool) in
       DispatchQueue.main.async {
-        guard granted, self.speechPermission == "undetermined" else { finish(); return }
+        guard requireSpeech, granted, self.speechPermission == "undetermined" else { finish(); return }
         SFSpeechRecognizer.requestAuthorization { _ in DispatchQueue.main.async(execute: finish) }
       }
     }
@@ -347,9 +393,9 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     }
   }
 
-  func startConversationAudio(_ id: String, muted: Bool, duration: Double) throws {
+  func startConversationAudio(_ id: String, muted: Bool, duration: Double, requireSpeech: Bool = true) throws {
     try requireIdle()
-    guard microphonePermission == "granted", speechPermission == "granted",
+    guard microphonePermission == "granted", !requireSpeech || speechPermission == "granted",
           duration.isFinite, duration > 0 else {
       throw failure("A conversation requires microphone access and time remaining.")
     }
@@ -390,16 +436,16 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     }
   }
 
-  func startCapture(_ id: String, automaticTurn: Bool = false, conversationId: String? = nil, promise: Promise) {
+  func startCapture(_ id: String, automaticTurn: Bool = false, conversationId: String? = nil, cloud: (any TurnTranscription)? = nil, promise: Promise) {
     do {
       try requireIdle(conversation: conversationId)
-      guard microphonePermission == "granted", speechPermission == "granted" else {
+      guard microphonePermission == "granted", cloud != nil || speechPermission == "granted" else {
         throw failure("Allow microphone and speech recognition access first.")
       }
     } catch { promise.reject("VOICE_UNAVAILABLE", (error as? Exception)?.reason ?? error.localizedDescription); return }
     let op = Operation(id)
     operation = op
-    turnDetection = automaticTurn ? SpeechTurnDetection() : nil
+    turnDetection = automaticTurn ? SpeechTurnDetection(audioOnly: cloud != nil) : nil
     let receiveAdvanced: (String, Bool, String?) -> Void = { [weak self, weak op] text, final, error in
       guard let self, let op, self.operation === op else { return }
       if let error { self.complete(op, kind: "error", detail: error) }
@@ -412,14 +458,28 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     Task { @MainActor [self, op] in
       do {
         let preferences = SpeechPreferences.saved
-        let support = await AppleRecognitionSupport.read(preferences)
+        let support = cloud == nil ? await AppleRecognitionSupport.read(preferences) : nil
         guard operation === op, canUseAudio(conversationId) else { throw CancellationError() }
         if conversationId == nil { try activateSession(.record, mode: .measurement) }
         let input: SpeechAudioInput
         if let existing = self.input { input = existing }
         else if conversationId == nil { input = try startInput() }
         else { throw failure("The conversation microphone is muted.") }
-        if #available(iOS 26.0, *), support.effectiveEngine == "advanced", let locale = support.advancedLocale {
+        if let cloud {
+          let recording = try SpeechTurnRecording(format: input.format)
+          cloudRecording = recording
+          cloudRecognition = cloud
+          input.receive { [weak self, weak op] buffer, _ in
+            recording.append(buffer)
+            if automaticTurn, let level = SpeechAudioLevel.decibels(buffer) {
+              let time = ProcessInfo.processInfo.systemUptime
+              DispatchQueue.main.async { [weak self, weak op] in
+                guard let self, let op else { return }
+                self.receiveLevel(level, at: time, op: op)
+              }
+            }
+          }
+        } else if #available(iOS 26.0, *), support?.effectiveEngine == "advanced", let locale = support?.advancedLocale {
           try await AssetInventory.reserve(locale: locale)
           guard operation === op else { throw CancellationError() }
           let activity: ((Double, TimeInterval) -> Void)? = automaticTurn ? { [weak self, weak op] level, time in
@@ -431,7 +491,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
           let receiver = try await capture.start(sourceFormat: input.format)
           guard operation === op else { throw CancellationError() }
           input.receive(receiver)
-        } else if support.effectiveEngine == "standard" {
+        } else if support?.effectiveEngine == "standard" {
           try startStandardCapture(op, input: input)
         } else {
           throw failure(preferences.engine == "advanced" ? "Download the Apple model in Recognition settings before using Advanced recognition." : "On-device recognition is unavailable for the selected language. Choose another language in Recognition settings.")
@@ -440,7 +500,8 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
         captureReady = true
         event(op, "capture.started")
         after(45, op: op) { experiment in
-          if conversationId != nil, experiment.turnDetection?.hasWords == false {
+          if conversationId != nil, let detection = experiment.turnDetection,
+             !(detection.audioOnly ? detection.heardSpeech : detection.hasWords) {
             experiment.clear()
             experiment.event(op, "capture.silence")
           } else {
@@ -508,10 +569,24 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   }
 
   func finishCapture(_ id: String) {
-    guard let op = operation, op.id == id, !draining, request != nil || advanced != nil else { return }
+    guard let op = operation, op.id == id, !draining,
+          request != nil || advanced != nil || cloudRecording != nil else { return }
+    let speech = turnDetection?.heardSpeech
     draining = true
     turnDetection = nil
     event(op, "capture.draining")
+    if let provider = cloudRecognition, let recording = cloudRecording {
+      releaseInput()
+      cloudRecording = nil
+      cloudRecognition = nil
+      if speech == false || recording.isEmpty {
+        clear()
+        event(op, "capture.silence")
+        return
+      }
+      finishCloudCapture(op, recording: recording, provider: provider)
+      return
+    }
     if advanced == nil, standardTurn.canFinishCommitted {
       let text = standardTurn.text
       clear()
@@ -523,6 +598,75 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     else { request?.endAudio() }
     after(3, op: op) { experiment in
       experiment.complete(op, kind: "error", detail: "No final speech result arrived. Try another short turn.")
+    }
+  }
+
+  private func finishCloudCapture(_ op: Operation, recording: SpeechTurnRecording, provider: any TurnTranscription) {
+    after(60, op: op) { experiment in
+      experiment.complete(op, kind: "error", detail: "Recognition timed out. Try another short turn.")
+    }
+    cloudTask = Task { @MainActor [weak self, weak op] in
+      do {
+        let text = try await provider.transcribe(recording.wave())
+        guard let self, let op, self.operation === op else { return }
+        let transcript = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(4000))
+        self.clear()
+        if transcript.isEmpty { self.event(op, "capture.silence") }
+        else { self.event(op, "capture.final", fields: ["text": transcript]) }
+      } catch {
+        guard let self, let op, self.operation === op else { return }
+        self.complete(op, kind: "error", detail: (error as? CloudSpeechError)?.message ?? "Cloud recognition failed. Try another short turn.")
+      }
+    }
+  }
+
+  func playCloud(_ id: String, text: String, conversationId: String?, provider: any ReplySynthesis) throws {
+    try requireIdle(conversation: conversationId)
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      throw failure("A nonempty reply is needed for playback.")
+    }
+    let op = Operation(id)
+    operation = op
+    after(65, op: op) { experiment in
+      experiment.complete(op, kind: "error", detail: "The voice service timed out. Try again.")
+    }
+    cloudTask = Task { @MainActor [weak self, weak op] in
+      do {
+        let data = try await provider.synthesize(text)
+        guard let self, let op, self.operation === op else { return }
+        if conversationId == nil {
+          try self.activateSession(.playback, mode: .spokenAudio, options: [.duckOthers])
+        }
+        let player = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.mp3.rawValue)
+        let delegate = CloudPlaybackDelegate { [weak self] player, success in
+          self?.finishCloudPlayback(player, success: success)
+        }
+        player.delegate = delegate
+        self.cloudPlaybackDelegate = delegate
+        self.cloudPlayer = player
+        guard player.play() else { throw CloudSpeechError("Cloud audio could not be played.") }
+        self.deadline?.cancel()
+        self.event(op, "playback.started")
+        self.cloudProgress = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self, weak player] _ in
+          guard let self, let op = self.operation, let player, self.cloudPlayer === player,
+                player.duration > 0 else { return }
+          let fraction = min(1, max(0, player.currentTime / player.duration))
+          self.event(op, "playback.progress", fields: ["offset": Int(Double(text.utf16.count) * fraction)])
+        }
+      } catch {
+        guard let self, let op, self.operation === op else { return }
+        self.complete(op, kind: "error", detail: (error as? CloudSpeechError)?.message ?? "Cloud playback failed. Try again.")
+      }
+    }
+  }
+
+  private func finishCloudPlayback(_ player: AVAudioPlayer, success: Bool) {
+    guard cloudPlayer === player, let op = operation else { return }
+    if success {
+      clear()
+      event(op, "playback.finished")
+    } else {
+      complete(op, kind: "error", detail: "Cloud playback stopped before the reply finished.")
     }
   }
 
@@ -788,6 +932,15 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     recognizer = nil
     advanced?.cancel()
     advanced = nil
+    cloudRecording = nil
+    cloudRecognition = nil
+    cloudTask?.cancel()
+    cloudTask = nil
+    cloudProgress?.invalidate()
+    cloudProgress = nil
+    cloudPlayer?.stop()
+    cloudPlayer = nil
+    cloudPlaybackDelegate = nil
     draining = false
     lastPartial = ""
     phononPreparation?.cancel()
@@ -906,5 +1059,21 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
       guard let self, self.utterance === utterance, let op = self.operation else { return }
       action(self, op)
     }
+  }
+}
+
+private final class CloudPlaybackDelegate: NSObject, AVAudioPlayerDelegate {
+  private let completion: (AVAudioPlayer, Bool) -> Void
+
+  init(_ completion: @escaping (AVAudioPlayer, Bool) -> Void) {
+    self.completion = completion
+  }
+
+  func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully success: Bool) {
+    completion(player, success)
+  }
+
+  func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+    completion(player, false)
   }
 }

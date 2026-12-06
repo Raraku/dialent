@@ -23,12 +23,15 @@ flowchart LR
     App -->|Required text context| Model[User-selected inference endpoint]
     Model -->|Generated text| App
     App --> TTS[Native speech synthesis]
+    App -->|Opt-in managed requests| Managed[Go credit service]
+    Managed --> Hosted[OpenRouter, Soniox, ElevenLabs]
+    Billing[RevenueCat] -->|Purchase webhooks| Managed
     App --> DB[(On-device SQLite)]
     App --> Keys[SecureStore credentials]
     App --> Reminders[Local notifications]
 ```
 
-There is no Repartee backend, account service, hosted database, inference relay, or server worker. The phone owns application state; the provider performs inference. This removes operator infrastructure costs, but model usage can still incur charges to the user. Cloud sync, remote recovery, hosted analytics, and bundled inference credits are deferred.
+The phone owns the library and application state. The optional Go service authenticates Apple accounts, records RevenueCat purchases, and charges credits for managed OpenRouter, Soniox, and ElevenLabs requests. Local Apple speech and personally configured providers work without a Dialent account. See the [backend setup](../backend/README.md).
 
 ## Local data and credentials
 
@@ -42,7 +45,7 @@ Local does not mean encrypted by SQLite itself. Use the platform sandbox/data-pr
 
 ## Inference adapter contract
 
-Use one configuration for setup, conversation, recaps, and memory. A running interaction snapshots its configuration revision and model. Apply endpoint/model edits only after the current setup/practice interaction and generation requests have ended or been explicitly cancelled. Preserve its saved draft/records and stop audio before applying the change. Retrying old work after an endpoint change requires showing the new destination before sending its context. There is no provider registry, connection picker, account authorization, or automatic fallback.
+Use one configuration for setup, conversation, recaps, and memory. A running interaction snapshots its configuration revision and model. Apply endpoint/model edits only after the current setup/practice interaction and generation requests have ended or been explicitly cancelled. Preserve its saved draft/records and stop audio before applying the change. Retrying old work after an endpoint change requires showing the new destination before sending its context. Credits & providers selects the managed model or the saved personal endpoint. The managed endpoint requires a Dialent session. Provider selection is explicit.
 
 Saving or testing an endpoint keeps its configuration available locally. Drafts, practice, and recaps require separate permission for the exact saved URL. The configured provider checks permission when resolved and again before dispatch. The synthetic connection probe can run with permission off. Revoking permission cancels foreground work and keeps the endpoint and key saved.
 

@@ -1,3 +1,5 @@
+import { managedBaseURL, newManagedRequestId, readSession } from '@/services/managed/client';
+import { activeServices, readServices } from '@/services/managed/preferences';
 import type { Result } from '@/domain/contracts';
 import { createFirecrawlSearch } from '@/services/search/firecrawl';
 import { savedFirecrawl } from '@/services/search/firecrawl-keychain';
@@ -23,7 +25,87 @@ const sharingRequired = {
   error: { code: 'text_sharing_required', message: modelErrorMessage('text_sharing_required') },
 } as const satisfies Result<never>;
 
+const managedDestination = managedBaseURL ? managedBaseURL + '/v1/chat/completions' : null;
+const managedError = (code: 'managed_account_required' | 'storage_unavailable') =>
+  ({
+    ok: false,
+    error: {
+      code,
+      message:
+        code === 'storage_unavailable'
+          ? 'Could not read provider settings. Unlock this iPhone and try again.'
+          : modelErrorMessage(code),
+    },
+  }) as const;
+
+async function managedIdentity(): Promise<Result<EndpointIdentity | null>> {
+  try {
+    const { model } = await readServices();
+    if (!model) return { ok: true, value: null };
+    if (!managedDestination)
+      return {
+        ok: false,
+        error: {
+          code: 'endpoint_unavailable',
+          message:
+            'Dialent models are unavailable in this build. Choose your AI connection in Settings.',
+        },
+      };
+    if (!(await readSession())) return managedError('managed_account_required');
+    return { ok: true, value: { destination: managedDestination, modelId: model } };
+  } catch {
+    return managedError('storage_unavailable');
+  }
+}
+
+async function managedProvider(
+  selected: EndpointIdentity,
+  expected: EndpointIdentity,
+  fetch: FetchTransport,
+  limits: ProviderLimits = {},
+) {
+  if (selected.destination !== expected.destination || selected.modelId !== expected.modelId)
+    return changedConnection;
+  const session = await readSession();
+  if (!session || !managedBaseURL) return managedError('managed_account_required');
+  return createOpenAICompatibleProvider(
+    {
+      baseUrl: managedBaseURL + '/v1',
+      modelId: expected.modelId,
+      apiKey: session.token,
+      streaming: true,
+      legacyTokenLimit: true,
+    },
+    async (url, init) => {
+      if (
+        activeServices()?.model !== expected.modelId ||
+        (await readSession())?.token !== session.token
+      )
+        throw new ProviderFailure('cancelled');
+      const headers = new Headers(init.headers);
+      headers.set('X-Request-ID', newManagedRequestId());
+      const response = await fetch(url, { ...init, headers });
+      if (!response.redirected && (!response.url || response.url === url)) {
+        if (response.status === 401) throw new ProviderFailure('managed_account_required');
+        if (response.status === 402) throw new ProviderFailure('insufficient_credits');
+      }
+      return response;
+    },
+    limits,
+  );
+}
+
+const changedConnection = {
+  ok: false,
+  error: {
+    code: 'credential_unavailable',
+    message: 'The connection changed. Review the new endpoint before sending another request.',
+  },
+} as const;
+
 export async function getEndpointIdentity(): Promise<Result<EndpointIdentity | null>> {
+  const managed = await managedIdentity();
+  if (!managed.ok || managed.value) return managed;
   const saved = await savedConnection.load();
   if (!saved.ok) return saved;
   if (!saved.value) return { ok: true, value: null };
@@ -39,6 +121,9 @@ export async function getConfiguredProvider(
   fetch: FetchTransport,
   { allowWebTools = false, ...limits }: ProviderLimits & { allowWebTools?: boolean } = {},
 ) {
+  const managed = await managedIdentity();
+  if (!managed.ok) return managed;
+  if (managed.value) return managedProvider(managed.value, expected, fetch, limits);
   const saved = await savedConnection.load();
   if (!saved.ok) return saved;
   const firecrawl =
@@ -55,6 +140,12 @@ export async function getConfiguredProvider(
 }
 
 export async function preparePracticeProviders(expected: EndpointIdentity, fetch: FetchTransport) {
+  const managed = await managedIdentity();
+  if (!managed.ok) return () => managed;
+  if (managed.value) {
+    const provider = await managedProvider(managed.value, expected, fetch);
+    return () => provider;
+  }
   const [saved, firecrawl] = await Promise.all([savedConnection.load(), savedFirecrawl.load()]);
   if (!saved.ok) return () => saved;
   const opening = configuredProvider(expected, fetch, saved.value);
@@ -97,6 +188,7 @@ function configuredProvider(
   const result = createOpenAICompatibleProvider(
     settings,
     (url, init) => {
+      if (managedDestination && activeServices()?.model) throw new ProviderFailure('cancelled');
       if (!savedConnection.mayShareText(settings.baseUrl))
         throw new ProviderFailure('text_sharing_required');
       if (openRouterWebTools && !savedConnection.mayUseOpenRouterWebTools())
@@ -121,12 +213,6 @@ function configuredProvider(
     result.value.destination !== expected.destination ||
     result.value.modelId !== expected.modelId
   )
-    return {
-      ok: false,
-      error: {
-        code: 'credential_unavailable',
-        message: 'The connection changed. Review the new endpoint before sending another request.',
-      },
-    } as const;
+    return changedConnection;
   return result;
 }

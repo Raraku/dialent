@@ -17,6 +17,9 @@ export type VoiceCapabilities = {
   simulator: boolean;
   recognitionEngine?: 'advanced' | 'standard' | 'unavailable';
   recognitionNeedsDownload?: boolean;
+  recognitionSource?: 'apple' | 'cloud';
+  recognitionIssue?: string;
+  playbackIssue?: string;
   comparison?: { martha: string | null; phonon: 'unavailable' | 'unprepared' | 'ready' };
 };
 

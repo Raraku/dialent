@@ -44,6 +44,16 @@ enum TurnDetectionChecks {
     detector = SpeechTurnDetection()
     check(!detector.receiveLevel(-70, at: 100), "A new capture must not inherit an old turn")
 
+    detector = SpeechTurnDetection(audioOnly: true)
+    _ = detector.receiveLevel(-65, at: 0)
+    _ = detector.receiveLevel(-20, at: 1)
+    check(!detector.receiveLevel(-70, at: 2.5), "A brief sound must not send a cloud turn")
+    _ = detector.receiveLevel(-20, at: 3)
+    _ = detector.receiveLevel(-24, at: 3.21)
+    check(detector.heardSpeech, "Cloud recognition can use sustained audio without partial text")
+    check(!detector.receiveLevel(-70, at: 4.7), "Cloud turns wait through the silence window")
+    check(detector.receiveLevel(-70, at: 4.72), "Sustained audio followed by silence can send a cloud turn")
+
     var turn = StandardSpeechTurn()
     turn.receive("First phrase", final: true)
     check(turn.canFinishCommitted, "A finalized phrase can finish after the pause")

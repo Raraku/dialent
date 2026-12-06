@@ -14,6 +14,8 @@ import { releasePracticeRuntime } from '@/features/conversations/practice-runtim
 import { cancelForeground } from '@/services/foreground';
 import { savedConnection } from '@/services/inference/connection-keychain';
 import { bindInferenceActivity } from '@/services/inference/activity';
+import { clearSession } from '@/services/managed/client';
+import { clearServices } from '@/services/managed/preferences';
 import { clearReminderNotifications } from '@/services/reminders/notifications';
 import { savedFirecrawl } from '@/services/search/firecrawl-keychain';
 import { resumeLocalReset } from '@/services/storage/reset';
@@ -47,6 +49,8 @@ function ResetRecovery({ store }: { store: PreviewStore }) {
       const [endpoint, search] = await Promise.all([
         savedConnection.clear(),
         savedFirecrawl.clear(),
+        clearServices(),
+        clearSession(),
       ]);
       return endpoint.ok ? search : endpoint;
     };

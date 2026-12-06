@@ -19,3 +19,5 @@ expo-env.d.ts
 *.mobileprovision
 .DS_Store
 npm-debug.log*
+/backend/repartee.db*
+/backend/backend

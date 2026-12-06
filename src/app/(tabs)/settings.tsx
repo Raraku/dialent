@@ -2,8 +2,10 @@ import { router, useFocusEffect } from 'expo-router';
 import { Alert, AppState, Linking, Platform, Switch } from 'react-native';
 import { useCallback, useState } from 'react';
 import { usePreview } from '@/preview/store';
-import { savedConnection } from '@/services/inference/connection-keychain';
-import { voiceBridge } from '@/services/voice/native';
+import { getEndpointIdentity } from '@/services/inference/configured-provider';
+import { readServices } from '@/services/managed/preferences';
+import { recognitionPermissions } from '@/services/voice/readiness';
+import { configuredVoice } from '@/services/voice/configured';
 import { AppText, Notice, Screen } from '@/ui/primitives';
 import { Group, ListRow } from '@/ui/repartee';
 import { useTheme } from '@/ui/theme';
@@ -12,21 +14,39 @@ export default function SettingsScreen() {
   const { colors } = useTheme();
   const [error, setError] = useState('');
   const [model, setModel] = useState('Not connected');
+  const [speech, setSpeech] = useState({
+    recognition: 'Apple · on-device',
+    voice: 'Apple · on-device',
+  });
   const [permissions, setPermissions] = useState('Not checked');
   useFocusEffect(
     useCallback(() => {
       let active = true;
       const read = async () => {
-        const [connection, voice] = await Promise.all([
-          store.localStorage ? savedConnection.load() : null,
-          voiceBridge?.capabilities().catch(() => null) ?? null,
+        const [connection, voice, sources] = await Promise.all([
+          store.localStorage ? getEndpointIdentity() : null,
+          configuredVoice?.capabilities().catch(() => null) ?? null,
+          store.localStorage ? readServices().catch(() => null) : null,
         ]);
         if (!active) return;
-        setModel(
-          connection?.ok && connection.value ? connection.value.settings.modelId : 'Not connected',
-        );
+        setModel(connection?.ok && connection.value ? connection.value.modelId : 'Not connected');
+        if (sources)
+          setSpeech({
+            recognition:
+              sources.recognition === 'apple'
+                ? 'Apple · on-device'
+                : sources.recognition === 'managed'
+                  ? 'Dialent · Soniox'
+                  : 'Soniox',
+            voice:
+              sources.synthesis === 'apple'
+                ? 'Apple · on-device'
+                : sources.synthesis === 'managed'
+                  ? 'Dialent · ElevenLabs'
+                  : 'ElevenLabs',
+          });
         setPermissions(
-          voice?.microphonePermission === 'granted' && voice.speechPermission === 'granted'
+          voice && recognitionPermissions(voice).every((permission) => permission === 'granted')
             ? 'Allowed'
             : voice
               ? 'Review access'
@@ -52,13 +72,13 @@ export default function SettingsScreen() {
         <ListRow
           icon="mic-outline"
           label="Recognition"
-          value="Apple · on-device"
+          value={speech.recognition}
           onPress={() => router.push('/settings/recognition')}
         />
         <ListRow
           icon="volume-high-outline"
           label="Voice"
-          value="Voice & speaking speed"
+          value={speech.voice}
           onPress={() => router.push('/settings/voice')}
         />
         <ListRow
@@ -67,6 +87,13 @@ export default function SettingsScreen() {
           value={model}
           onPress={() => router.push('/connection')}
         />
+        {store.localStorage && (
+          <ListRow
+            icon="wallet-outline"
+            label="Credits & providers"
+            onPress={() => router.push('/settings/services')}
+          />
+        )}
         <ListRow
           icon="bar-chart-outline"
           label="Usage"

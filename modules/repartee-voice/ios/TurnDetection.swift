@@ -1,12 +1,17 @@
 import Foundation
 
-/// Per-capture, on-device endpointing. Audio activity prevents an early handoff;
-/// recognized words are required before silence can end a turn.
+/// Per-capture endpointing. Apple recognition uses partial text and audio.
+/// Cloud recognition uses sustained audio because it returns text after a turn ends.
 struct SpeechTurnDetection {
   static let silenceDuration = 1.5
   private var noiseFloor: Double?
   private var lastActivity: TimeInterval?
   private var lastText = ""
+  private var speechStart: TimeInterval?
+  private(set) var heardSpeech = false
+  var audioOnly: Bool
+
+  init(audioOnly: Bool = false) { self.audioOnly = audioOnly }
   private(set) var audible = false
   var hasWords: Bool { !lastText.isEmpty }
 
@@ -27,7 +32,13 @@ struct SpeechTurnDetection {
     if audible { lastActivity = max(lastActivity ?? time, time) }
     else { noiseFloor = 0.95 * floor + 0.05 * min(-40, level) }
     if noiseFloor == nil { noiseFloor = floor }
-    guard !lastText.isEmpty, let lastActivity else { return false }
+    if audioOnly && audible {
+      speechStart = speechStart ?? time
+      if let speechStart, time - speechStart >= 0.18 { heardSpeech = true }
+    } else {
+      speechStart = nil
+    }
+    guard (audioOnly ? heardSpeech : hasWords), let lastActivity else { return false }
     return !audible && time - lastActivity >= Self.silenceDuration
   }
 }

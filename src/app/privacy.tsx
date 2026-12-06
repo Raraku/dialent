@@ -22,7 +22,7 @@ export default function PrivacyScreen() {
     Alert.alert(
       `Delete ${labels[scope]}?`,
       scope === 'all'
-        ? 'All agents, notes, history, memory, your provider keys, usage records and reminders will be deleted from this phone. This can’t be undone.'
+        ? 'All agents, notes, history, memory, your provider keys, usage records and reminders will be deleted from this phone. This can’t be undone. Sign in again to access your Dialent credit balance.'
         : scope === 'transcripts'
           ? 'Saved setup and conversation transcripts will be deleted. Recaps stay with source links and copied passages removed. The current conversation will end.'
           : 'All unfinished agents and saved brief edit drafts will be deleted. Accepted agents and conversations stay.',
@@ -76,8 +76,8 @@ export default function PrivacyScreen() {
     ],
     [
       'mic-off-outline',
-      'Never kept',
-      'Audio. The microphone stays active during a conversation, even when your iPhone is locked. Only your speaking turns are transcribed on the phone. Use Mute, Pause, or End to turn off the microphone.',
+      'Speech audio',
+      'Apple recognition processes speech on this phone. If you choose Soniox, your speaking turns go to Soniox for transcription. The microphone can stay active during a conversation when your iPhone is locked. Use Mute, Pause, or End to turn it off.',
     ],
   ] as const;
   return (
@@ -114,6 +114,11 @@ export default function PrivacyScreen() {
           endpoint receives the results. With OpenRouter web tools enabled, OpenRouter can share
           queries and public URLs with its search and fetch services. If you ask to save results,
           selected excerpts and links stay in the agent’s memory even when transcripts are off.
+        </AppText>
+        <AppText kind="caption" muted>
+          Dialent models send text through the Dialent service to OpenRouter. ElevenLabs receives
+          reply text when selected for voice. Dialent keeps account, purchase and credit records.
+          Apple and RevenueCat process App Store purchases.
         </AppText>
         <TextLink label="Manage AI connection" onPress={() => router.push('/connection')} />
         <TextLink label="Delete data…" danger onPress={() => setDeleting(true)} />

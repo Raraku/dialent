@@ -3,16 +3,20 @@ import { useCallback, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import type { PreviewStore } from '@/preview/model';
 import { createDraftDictation } from '@/services/voice/draft-dictation';
-import { voiceBridge } from '@/services/voice/native';
+import { configuredVoice } from '@/services/voice/configured';
 
 export function practiceIsOpen({ activeSession }: ReturnType<PreviewStore['getSnapshot']>) {
   return Boolean(activeSession && ['created', 'active', 'paused'].includes(activeSession.status));
 }
 
-export function useDraftDictation(enabled: boolean, getSnapshot: PreviewStore['getSnapshot']) {
+export function useDraftDictation(
+  enabled: boolean,
+  getSnapshot: PreviewStore['getSnapshot'],
+  bridge = configuredVoice,
+) {
   const [controller] = useState(() =>
     createDraftDictation(
-      enabled ? voiceBridge : null,
+      enabled ? bridge : null,
       () => AppState.currentState === 'active' && !practiceIsOpen(getSnapshot()),
     ),
   );

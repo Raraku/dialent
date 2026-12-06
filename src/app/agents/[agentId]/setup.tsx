@@ -23,7 +23,7 @@ import {
 } from '@/features/conversations/conversation-attachments';
 import { closePracticeWithRecap, sessionSeconds } from '@/features/conversations/practice-runtime';
 import { practiceLimitReached } from '@/services/practice/limits';
-import { voiceReadiness } from '@/services/voice/readiness';
+import { recognitionPermissions, voiceReadiness } from '@/services/voice/readiness';
 import { practiceNotesLimit } from '@/services/practice/context';
 import { attachmentProblem } from '@/services/practice/attachments';
 import { ToggleRow } from '@/ui/controls';
@@ -84,13 +84,11 @@ export default function SetupScreen() {
       : null;
   const voiceIssue = readiness.voice === undefined ? undefined : voiceReadiness(readiness.voice);
   const needsPermission =
-    readiness.voice?.localRecognition &&
-    [readiness.voice.microphonePermission, readiness.voice.speechPermission].includes(
-      'undetermined',
-    );
+    (readiness.voice?.localRecognition || readiness.voice?.recognitionSource === 'cloud') &&
+    recognitionPermissions(readiness.voice).includes('undetermined');
   const denied =
     readiness.voice &&
-    [readiness.voice.microphonePermission, readiness.voice.speechPermission].some(
+    recognitionPermissions(readiness.voice).some(
       (value) => value === 'denied' || value === 'restricted',
     );
   const needsSituation = intention === 'prepare' && !situation.trim();
@@ -303,11 +301,16 @@ export default function SetupScreen() {
               {store.localStorage && needsPermission && (
                 <>
                   <AppText kind="caption" muted>
-                    Speech is transcribed on this phone. Your finished words and agent context go to
-                    your AI provider; audio is never saved.
+                    {readiness.voice?.recognitionSource === 'cloud'
+                      ? 'Your speaking turns go to Soniox for transcription. Your finished words and agent context go to your AI provider.'
+                      : 'Apple transcribes speech on this phone. Your finished words and agent context go to your AI provider.'}
                   </AppText>
                   <Button
-                    label="Allow Microphone & Speech"
+                    label={
+                      readiness.voice?.recognitionSource === 'cloud'
+                        ? 'Allow Microphone'
+                        : 'Allow Microphone & Speech'
+                    }
                     busy={readiness.busy}
                     onPress={() => void readiness.authorize()}
                   />

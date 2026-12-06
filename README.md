@@ -2,7 +2,7 @@
 
 An open-source Expo / React Native app for conversations that help you understand a subject, keep it fresh, or prepare to speak about it.
 
-Start with a goal, shape a persistent agent, and return for multiple conversations. The MVP uses a single user-configured OpenAI-compatible endpoint and keeps app data on-device. User scoring is outside scope.
+Start with a goal, shape a persistent agent, and return for multiple conversations. The iPhone app keeps its library on-device. It can use a personal OpenAI-compatible endpoint or Dialent’s managed AI models. User scoring is outside scope.
 
 The [11 November redesign](docs/redesign.md) is the current screen and navigation specification; its full canvas and prototype are tracked in `design/redesign/`.
 
@@ -16,7 +16,7 @@ With a saved global OpenRouter connection (`https://openrouter.ai/api/v1`) and a
 
 During practice, ask “Search for Roman amphitheatres and save the relevant sections” or say “Save those search results” after a lookup. The model selects up to three source blocks by ID. Dialent saves their original text and links under **What it remembers**, even with transcripts off. Firecrawl can retrieve page sections for a combined search-and-save request. OpenRouter imports excerpts it returns in citations. [OpenRouter web search](https://openrouter.ai/docs/guides/features/server-tools/web-search)
 
-Spoken practice uses on-device recognition and native playback. Transcript saving is optional. A saved recap can suggest the focus for your next conversation. See [simulator verification](docs/development.md#verification-evidence) and the [implementation plan](docs/mvp-plan.md) for the remaining feature and device checks.
+Spoken practice defaults to on-device Apple recognition and playback. Choose Soniox in **Settings → Recognition** or ElevenLabs in **Settings → Voice** to use a personal key or Dialent credits. **Settings → Credits & providers** handles App Store subscriptions and refills through RevenueCat. See the [Go backend setup](backend/README.md). Transcript saving is optional. A saved recap can suggest the focus for your next conversation. See [simulator verification](docs/development.md#verification-evidence) and the [implementation plan](docs/mvp-plan.md) for the remaining feature and device checks.
 
 ## Run locally
 
@@ -69,6 +69,7 @@ Use `npm run format` to format source/configuration. `npm run clean` removes onl
 
 | Path                    | Responsibility                                                    |
 | ----------------------- | ----------------------------------------------------------------- |
+| `backend/`              | Go account, credit, billing, and managed provider service.        |
 | `src/app/`              | Expo Router routes and navigation.                                |
 | `src/ui/`               | Theme and shared accessible UI primitives.                        |
 | `src/features/`         | Reusable agent and conversation components.                       |
@@ -79,6 +80,6 @@ Use `npm run format` to format source/configuration. `npm run clean` removes onl
 | `tests/`                | Domain, fixture-contract, and browser smoke checks.               |
 | `docs/`                 | Product decisions, worked cases, design, and implementation plan. |
 
-Do not put an API key in `.env`, an `EXPO_PUBLIC_*` variable, fixtures, or app config. The planned credential entry uses SecureStore at runtime. `.env.example` deliberately contains no secrets or required environment values.
+Keep private provider keys and server credentials out of the Expo environment, fixtures, and app config. The app stores personal keys in SecureStore. Expo’s example environment lists the optional public service origin and the RevenueCat public iOS SDK key.
 
 See the [documentation index](docs/README.md), [contribution guide](CONTRIBUTING.md), and [security policy](SECURITY.md). Licensed under [MIT](LICENSE).

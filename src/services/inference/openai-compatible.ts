@@ -204,6 +204,10 @@ export function modelErrorMessage(code: AppErrorCode): string {
       return 'Open AI connection in Settings and allow sending your text to this endpoint.';
     case 'private_transport_unavailable':
       return 'Private AI requests are unavailable. Relaunch Dialent or install a current build before trying again.';
+    case 'insufficient_credits':
+      return 'You’re out of credits. Open Credits & providers in Settings to refill.';
+    case 'managed_account_required':
+      return 'Sign in under Credits & providers in Settings to use Dialent credits.';
     case 'quota_exceeded':
       return 'The endpoint reported a quota or billing limit. Check your provider’s balance and spending limits.';
     case 'rate_limited':

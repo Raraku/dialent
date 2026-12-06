@@ -4,13 +4,13 @@ import { AppState } from 'react-native';
 import type { PracticeConnection } from '@/domain/contracts';
 import { getEndpointIdentity } from '@/services/inference/configured-provider';
 import type { VoiceCapabilities } from '@/services/voice/contracts';
-import { voiceBridge } from '@/services/voice/native';
+import { configuredVoice } from '@/services/voice/configured';
 import { voiceReadiness } from '@/services/voice/readiness';
 
 async function read() {
   const [connection, voice] = await Promise.all([
     getEndpointIdentity(),
-    voiceBridge?.capabilities().catch(() => null) ?? null,
+    configuredVoice?.capabilities().catch(() => null) ?? null,
   ]);
   return { connection, voice };
 }
@@ -60,14 +60,19 @@ export function usePracticeSetup(enabled: boolean) {
   );
 
   async function authorize() {
-    if (!voiceBridge || operation.current || !active.current || AppState.currentState !== 'active')
+    if (
+      !configuredVoice ||
+      operation.current ||
+      !active.current ||
+      AppState.currentState !== 'active'
+    )
       return;
     const token = { kind: 'permission' } as const;
     reading.current++;
     operation.current = token;
     setBusy(true);
     try {
-      const result = await voiceBridge.requestPermissions();
+      const result = await configuredVoice.requestPermissions();
       if (operation.current === token) setVoice(result);
     } catch {
       if (operation.current === token)

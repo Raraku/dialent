@@ -235,6 +235,8 @@ export const appErrorCodes = [
   'incomplete_reply',
   'reply_token_limit',
   'quota_exceeded',
+  'insufficient_credits',
+  'managed_account_required',
   'cancelled',
   'source_lost',
 ] as const;

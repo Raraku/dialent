@@ -6,6 +6,16 @@ and [the interactive prototype](../design/redesign/Dialent%20Prototype.dc.html).
 The prototype demonstrates interactions with sample dialogue; production speech,
 inference, persistence and error handling must remain real.
 
+## Credits & providers
+
+- [x] Add an iPhone Settings destination for the balance, subscriptions, refills, restore, and AI model choices. Use the existing editorial controls and preserve the library and saved personal inference endpoint.
+- [x] Open provider choosers directly from Recognition and Voice in Settings. Put Apple controls, managed service availability, and personal credentials on their respective provider pages.
+- [x] Use the chosen recognition and voice providers throughout conversation practice, and the chosen recognition provider for draft dictation. Apple speech remains the default.
+- [x] Route opted-in managed inference through the same drafting, conversation and recap interfaces. The [Go backend](../backend/README.md) verifies accounts and purchase events and charges for managed requests.
+- [x] Pass the app checks, browser smoke suite, native turn detection checks, unsigned iOS build, and the Go race tests for webhook and managed usage accounting.
+- [x] Verify the Recognition and Voice chooser flows in simulator build 9, including Apple controls and personal provider forms. Saved provider selections persisted across the update from build 8.
+- [ ] Verify a signed iPhone build with live provider credentials and complete sandbox purchase, renewal, refill, refund and restore flows. Check cloud latency, audio routes and lock-screen continuity on device.
+
 ## Required implementation and verification
 
 The redesign and verification below are complete. Existing physical-device pilot

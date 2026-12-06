@@ -1,0 +1,68 @@
+import AuthenticationServices
+import CryptoKit
+import ExpoModulesCore
+import UIKit
+
+public final class ReparteeAccountModule: Module {
+  private let signIn = AppleSignIn()
+
+  public func definition() -> ModuleDefinition {
+    Name("ReparteeAccount")
+
+    Function("newRequestID") { UUID().uuidString }
+
+    AsyncFunction("signIn") { (nonce: String, promise: Promise) in
+      self.signIn.start(nonce: nonce, promise: promise)
+    }.runOnQueue(.main)
+  }
+}
+
+private final class AppleSignIn: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+  private var promise: Promise?
+  private var controller: ASAuthorizationController?
+  private var window: UIWindow?
+
+  func start(nonce: String, promise: Promise) {
+    guard self.promise == nil, let window = UIApplication.shared.connectedScenes
+      .compactMap({ $0 as? UIWindowScene }).filter({ $0.activationState == .foregroundActive })
+      .flatMap({ $0.windows }).first(where: { $0.isKeyWindow }) else {
+      promise.reject("APPLE_SIGN_IN", "Open Dialent before signing in.")
+      return
+    }
+    self.promise = promise
+    self.window = window
+    let request = ASAuthorizationAppleIDProvider().createRequest()
+    request.nonce = SHA256.hash(data: Data(nonce.utf8)).map { String(format: "%02x", $0) }.joined()
+    let controller = ASAuthorizationController(authorizationRequests: [request])
+    self.controller = controller
+    controller.delegate = self
+    controller.presentationContextProvider = self
+    controller.performRequests()
+  }
+
+  func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+    window ?? ASPresentationAnchor()
+  }
+
+  func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+    defer { clear() }
+    guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+          let data = credential.identityToken, let token = String(data: data, encoding: .utf8) else {
+      promise?.reject("APPLE_SIGN_IN", "Apple didn’t return a valid sign-in response.")
+      return
+    }
+    promise?.resolve(token)
+  }
+
+  func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+    defer { clear() }
+    if (error as? ASAuthorizationError)?.code == .canceled { promise?.resolve(nil) }
+    else { promise?.reject("APPLE_SIGN_IN", "Could not sign in with Apple. Try again.") }
+  }
+
+  private func clear() {
+    promise = nil
+    controller = nil
+    window = nil
+  }
+}

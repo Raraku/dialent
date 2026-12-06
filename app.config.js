@@ -31,6 +31,10 @@ module.exports = ({ config }) => {
     'Material Design Icons': join(__dirname, 'assets/licenses/Material-Design-Icons.txt'),
     'Apache License 2.0': join(__dirname, 'assets/licenses/Apache-2.0.txt'),
     'Expo vector icons': join(vectorIcons, 'LICENSE'),
+    'RevenueCat React Native SDK': join(
+      dirname(require.resolve('react-native-purchases/package.json')),
+      'LICENSE',
+    ),
     fflate: join(dirname(require.resolve('fflate/package.json')), 'LICENSE'),
     saxes: join(__dirname, 'assets/licenses/saxes.txt'),
     xmlchars: join(dirname(require.resolve('xmlchars/package.json')), 'LICENSE'),

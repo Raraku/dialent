@@ -1,0 +1,170 @@
+import { z } from 'zod';
+import { readJson } from '@/services/inference/sse';
+import { readPrivate, writePrivate } from './preferences';
+
+import { accountBridge, deviceServicesAvailable } from './platform';
+
+export function newManagedRequestId() {
+  if (!accountBridge) throw new Error('Install a current Dialent build to use managed services.');
+  return accountBridge.newRequestID();
+}
+
+function serviceURL() {
+  const raw =
+    process.env.EXPO_PUBLIC_DIALENT_URL?.trim() || process.env.EXPO_PUBLIC_REPARTEE_URL?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      url.pathname === '/' &&
+      !url.search &&
+      !url.hash
+      ? url.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export const managedBaseURL = deviceServicesAvailable ? serviceURL() : null;
+const sessionKey = 'repartee.account-session.v1';
+const sessionSchema = z.object({ account_id: z.uuid(), token: z.string().min(43).max(43) });
+export type ManagedSession = z.infer<typeof sessionSchema>;
+let session: ManagedSession | null | undefined;
+
+export async function readSession() {
+  if (!managedBaseURL) return null;
+  if (session !== undefined) return session;
+  const raw = await readPrivate(sessionKey);
+  const stored = raw
+    ? sessionSchema.extend({ origin: z.string() }).safeParse(JSON.parse(raw))
+    : null;
+  return (session ??=
+    stored?.success && stored.data.origin === managedBaseURL ? stored.data : null);
+}
+
+export class ManagedServiceError extends Error {
+  constructor(readonly status: number) {
+    super(
+      status === 401
+        ? 'Sign in to Dialent again to use your credits.'
+        : status === 402
+          ? 'You’re out of credits. Open Credits & providers in Settings to refill.'
+          : status === 429
+            ? 'Dialent is busy. Wait a moment and try again.'
+            : 'Could not reach Dialent services. Try again.',
+    );
+  }
+}
+
+async function request(path: string, init: RequestInit, token?: string) {
+  if (!managedBaseURL) throw new Error('Dialent services are unavailable in this build.');
+  const url = managedBaseURL + '/v1' + path;
+  const requestInit: RequestInit = {
+    ...init,
+    credentials: 'omit',
+    cache: 'no-store',
+    redirect: 'manual',
+    signal: init.signal ?? null,
+    headers: {
+      Accept: 'application/json',
+      'Cache-Control': 'no-store',
+      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  };
+  const { nativeFetch } = await import('@/services/inference/native-fetch');
+  const response = await nativeFetch(url, requestInit);
+  if (response.redirected || (response.url && response.url !== url))
+    throw new Error('Dialent returned an unexpected redirect.');
+  if (response.status < 200 || response.status >= 300)
+    throw new ManagedServiceError(response.status);
+  return response;
+}
+
+async function json<T>(path: string, schema: z.ZodType<T>, init: RequestInit = {}, token?: string) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const timeout = setTimeout(cancel, 15_000);
+  init.signal?.addEventListener('abort', cancel);
+  if (init.signal?.aborted) cancel();
+  try {
+    const response = await request(path, { ...init, signal: controller.signal }, token);
+    if (!response.body) throw new Error('Dialent returned an empty response.');
+    return schema.parse(await readJson(response.body, controller.signal));
+  } finally {
+    clearTimeout(timeout);
+    init.signal?.removeEventListener('abort', cancel);
+  }
+}
+
+export async function signIn() {
+  if (!accountBridge || !managedBaseURL)
+    throw new Error('Sign in requires a current iPhone build.');
+  const { nonce } = await json('/auth/challenge', z.object({ nonce: z.string().max(256) }));
+  const identityToken = await accountBridge.signIn(nonce);
+  if (!identityToken) return null;
+  const value = await json('/auth/apple', sessionSchema, {
+    method: 'POST',
+    body: JSON.stringify({ nonce, identity_token: identityToken }),
+  });
+  await writePrivate(sessionKey, JSON.stringify({ ...value, origin: managedBaseURL }));
+  session = value;
+  return value;
+}
+
+export async function signOut() {
+  const current = await readSession();
+  if (current) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5_000);
+      try {
+        await request(
+          '/auth/sign-out',
+          { method: 'POST', signal: controller.signal },
+          current.token,
+        );
+      } finally {
+        clearTimeout(timeout);
+      }
+    } finally {
+      await clearSession();
+    }
+  }
+}
+
+export async function clearSession() {
+  await writePrivate(sessionKey, null);
+  session = null;
+}
+
+const creditAmount = z.number().int().nonnegative();
+export const creditProduct = z.object({
+  id: z.string(),
+  kind: z.enum(['subscription', 'refill']),
+  credits: creditAmount,
+});
+const catalogSchema = z.object({
+  models: z.array(z.object({ id: z.string(), label: z.string(), credits: creditAmount })),
+  products: z.array(creditProduct),
+  stt_credits: creditAmount,
+  tts_credits: creditAmount,
+  tts_characters: z.number().int().positive(),
+});
+const balanceSchema = z.object({
+  total: creditAmount,
+  subscription: creditAmount,
+  refill: creditAmount,
+  starter: creditAmount,
+});
+
+export type CreditCatalog = z.infer<typeof catalogSchema>;
+export type CreditBalance = z.infer<typeof balanceSchema>;
+export type CreditProduct = z.infer<typeof creditProduct>;
+export const readCatalog = (signal?: AbortSignal) =>
+  json('/catalog', catalogSchema, { signal: signal ?? null });
+export const readBalance = (current: ManagedSession, signal?: AbortSignal) =>
+  json('/credits', balanceSchema, { signal: signal ?? null }, current.token);

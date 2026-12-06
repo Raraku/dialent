@@ -1,4 +1,4 @@
-import { SpeechSettingsScreen } from '@/features/settings/speech-settings-screen';
+import { SpeechProviderScreen } from '@/features/settings/speech-provider-screen';
 export default function RecognitionScreen() {
-  return <SpeechSettingsScreen tab="recognition" />;
+  return <SpeechProviderScreen tab="recognition" />;
 }

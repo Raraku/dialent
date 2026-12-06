@@ -10,11 +10,14 @@
     "platforms": ["ios", "web"],
     "ios": {
       "supportsTablet": false,
+      "entitlements": {
+        "com.apple.developer.applesignin": ["Default"]
+      },
       "bundleIdentifier": "com.eriastudios.dialent",
       "buildNumber": "1",
       "infoPlist": {
         "UIBackgroundModes": ["audio"],
-        "NSMicrophoneUsageDescription": "Use the microphone when you choose to speak during agent setup or practice. Dialent processes the audio on this iPhone.",
+        "NSMicrophoneUsageDescription": "Use the microphone when you choose to speak during agent setup or practice. Your chosen recognition provider turns your speech into text.",
         "NSSpeechRecognitionUsageDescription": "Turn speech from agent setup and practice into text on this iPhone."
       }
     },

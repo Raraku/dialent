@@ -1,12 +1,5 @@
-import { router, useFocusEffect } from 'expo-router';
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, Linking, Pressable, View } from 'react-native';
 import { createVoiceLab } from '@/experiments/voice/lab';
 import { practiceIsOpen, useDraftDictation } from '@/features/agents/use-draft-dictation';
@@ -24,8 +17,8 @@ import {
   type SpeechSettingsBridge,
 } from '@/services/voice/speech-settings';
 import { ChoiceGroup } from '@/ui/controls';
-import { AppText, Button, Field, Notice, Screen, Stack } from '@/ui/primitives';
-import { BottomSheet, Group, ListRow, PageHeader, Symbol, TextLink } from '@/ui/repartee';
+import { AppText, Button, Field, Notice, Stack } from '@/ui/primitives';
+import { BottomSheet, Group, ListRow, Symbol, TextLink } from '@/ui/repartee';
 import { fonts, useTheme } from '@/ui/theme';
 
 type Tab = 'recognition' | 'voice';
@@ -81,69 +74,13 @@ function VoiceRadio({
   );
 }
 
-function SpeechFrame({ tab, children }: { tab: Tab; children: ReactNode }) {
-  const { colors } = useTheme();
-  return (
-    <>
-      <PageHeader title="Speech settings" back={() => router.dismissTo('/settings')} />
-      <View
-        accessibilityRole="tablist"
-        style={{
-          flexDirection: 'row',
-          marginHorizontal: 24,
-          backgroundColor: colors.soft,
-          borderRadius: 24,
-          padding: 4,
-        }}
-      >
-        {(['recognition', 'voice'] as const).map((item) => (
-          <Pressable
-            key={item}
-            accessibilityRole="tab"
-            accessibilityLabel={item === 'recognition' ? 'Recognition' : 'Voice'}
-            accessibilityState={{ selected: tab === item }}
-            aria-selected={tab === item}
-            onPress={() => {
-              if (tab !== item)
-                router.replace(
-                  item === 'recognition' ? '/settings/recognition' : '/settings/voice',
-                );
-            }}
-            style={{
-              flex: 1,
-              minHeight: 44,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: 22,
-              backgroundColor: tab === item ? colors.surface : 'transparent',
-            }}
-          >
-            <AppText style={{ fontFamily: fonts.semibold }}>
-              {item === 'recognition' ? 'Recognition' : 'Voice'}
-            </AppText>
-          </Pressable>
-        ))}
-      </View>
-      <Screen>{children}</Screen>
-    </>
-  );
-}
-
-export function SpeechSettingsScreen({ tab }: { tab: Tab }) {
+export function AppleSpeechSettings({ tab }: { tab: Tab }) {
   if (!speechSettingsBridge)
     return (
-      <SpeechFrame tab={tab}>
-        <AppText kind="title">
-          {tab === 'recognition' ? 'How you’re heard' : 'How your partner sounds'}
-        </AppText>
-        <Notice title="Choose speech settings on your iPhone">
-          Open the latest Dialent iPhone build to choose Apple recognition, download recognition
-          models, and preview installed voices.
-        </Notice>
-        <AppText muted>
-          Your choices stay on that device. No speech provider or API key is needed.
-        </AppText>
-      </SpeechFrame>
+      <Notice title="Apple speech settings are available on iPhone">
+        Open the latest Dialent iPhone build to choose Apple recognition, download recognition
+        models, and preview installed voices.
+      </Notice>
     );
   return <NativeSpeechSettings tab={tab} bridge={speechSettingsBridge} />;
 }
@@ -170,7 +107,7 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
     ),
   );
   const playback = useSyncExternalStore(preview.subscribe, preview.getSnapshot);
-  const dictation = useDraftDictation(true, getSnapshot);
+  const dictation = useDraftDictation(tab === 'recognition', getSnapshot, bridge);
   const refresh = useCallback(
     async (announce = false) => {
       const revision = ++reading.current;
@@ -317,10 +254,7 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
     setPicker(next);
   }
   return (
-    <SpeechFrame tab={tab}>
-      <AppText kind="title">
-        {tab === 'recognition' ? 'How you’re heard' : 'How your partner sounds'}
-      </AppText>
+    <>
       {inPractice && (
         <Notice title="A conversation is open">
           End the conversation before changing speech settings or starting a test.
@@ -332,10 +266,7 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
         recognition &&
         (tab === 'recognition' ? (
           <>
-            <AppText muted>
-              Choose how your words become text. Recognition runs on this device; microphone audio
-              is never sent to a provider.
-            </AppText>
+            <AppText muted>Apple recognition transcribes your speech on this device.</AppText>
             <Group>
               <ListRow
                 label="Recognition language"
@@ -463,8 +394,7 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
         ) : (
           <>
             <AppText muted>
-              Choose an Apple voice for your conversation partner. Playback is generated on this
-              device.
+              Apple generates your conversation partner’s voice on this device.
             </AppText>
             <Group>
               <ListRow
@@ -575,7 +505,7 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
       />
       {!options && <TextLink label="Refresh speech settings" onPress={() => void refresh()} />}
       <AppText kind="caption" muted>
-        Changes save automatically on this device and apply to new speech turns.
+        Apple settings save automatically and apply when Apple is selected.
       </AppText>
       <BottomSheet
         label="speech language"
@@ -609,6 +539,6 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
         </Group>
         {!visibleLanguages.length && <AppText muted>No matching languages.</AppText>}
       </BottomSheet>
-    </SpeechFrame>
+    </>
   );
 }
