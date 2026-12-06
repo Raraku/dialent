@@ -22,6 +22,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 const labels = {
   idle: 'Ready',
   authorizing: 'Checking permissions',
+  preparing: 'Preparing Phonon',
   starting: 'Starting audio',
   listening: 'Listening',
   finishing: 'Finishing your turn',
@@ -54,7 +55,7 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
   );
   const [connection, setConnection] = useState<EndpointIdentity | null>(null);
   const { colors } = useTheme();
-  const { capabilities, phase, caption, reply, notice, error } = useSyncExternalStore(
+  const { capabilities, phase, caption, reply, notice, error, comparisons } = useSyncExternalStore(
     lab.subscribe,
     lab.getSnapshot,
     lab.getSnapshot,
@@ -68,7 +69,7 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
       const disconnect = lab.connect();
       const subscription = AppState.addEventListener('change', (state) => {
         if (state === 'active') void lab.refresh();
-        else void lab.stop();
+        else lab.background();
       });
       return () => {
         active = false;
@@ -147,6 +148,70 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
       </AppText>
       {Boolean(notice) && <AppText accessibilityLiveRegion="polite">{notice}</AppText>}
       {Boolean(error) && <Notice title="Voice update">{error}</Notice>}
+      {capabilities?.comparison && (
+        <Stack>
+          <AppText kind="subheading">Compare voices</AppText>
+          <AppText muted>
+            Both read the same reply. For a lock-screen trial, press the side button during the
+            spoken countdown and stay locked until the reply ends. Unlock to see the result.
+          </AppText>
+          <Group>
+            <ListRow label="Martha" value={comparisonTiming(comparisons.martha)} />
+            <ListRow label="Phonon" value={comparisonTiming(comparisons.phonon)} last />
+          </Group>
+          <AppText kind="caption" muted>
+            Latest completed trials, from the sample request to first rendered audio. Countdown and
+            model preparation are outside the timing.
+          </AppText>
+          {capabilities.comparison.martha ? (
+            <>
+              <Action
+                label={`Play ${capabilities.comparison.martha}`}
+                icon="volume-high"
+                disabled={!ready}
+                onPress={() => void lab.compare('martha', false)}
+              />
+              <Action
+                label="Lock test with Martha"
+                variant="soft"
+                disabled={!ready}
+                onPress={() => void lab.compare('martha', true)}
+              />
+            </>
+          ) : (
+            <AppText muted>
+              Download Martha (Enhanced) in iPhone Settings under Accessibility → Read &amp; Speak →
+              Voices → English.
+            </AppText>
+          )}
+          {capabilities.comparison.phonon === 'unavailable' ? (
+            <AppText muted>
+              Phonon requires a development build with the model on iOS 18 or later.
+            </AppText>
+          ) : capabilities.comparison.phonon === 'unprepared' ? (
+            <Action
+              label="Prepare Phonon"
+              disabled={!ready}
+              onPress={() => void lab.preparePhonon()}
+            />
+          ) : (
+            <>
+              <Action
+                label="Play Phonon"
+                icon="volume-high"
+                disabled={!ready}
+                onPress={() => void lab.compare('phonon', false)}
+              />
+              <Action
+                label="Lock test with Phonon"
+                variant="soft"
+                disabled={!ready}
+                onPress={() => void lab.compare('phonon', true)}
+              />
+            </>
+          )}
+        </Stack>
+      )}
       <Action
         label="Play sample reply"
         icon="volume-high"
@@ -172,7 +237,7 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
               ? 'Playback completed.'
               : reply.playback === 'stopped'
                 ? 'Playback stopped before completion.'
-                : reply.offset > 0
+                : phase === 'speaking' || reply.offset > 0
                   ? 'Playback in progress.'
                   : 'Waiting for audio.'}
           </AppText>
@@ -265,4 +330,10 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
       </Notice>
     </Screen>
   );
+}
+
+function comparisonTiming(trials?: { foreground?: number; background?: number }) {
+  const foreground = trials?.foreground == null ? '—' : `${Math.round(trials.foreground)} ms`;
+  const background = trials?.background == null ? '—' : `${Math.round(trials.background)} ms`;
+  return `Screen on ${foreground} · Locked trial ${background}`;
 }

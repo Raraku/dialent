@@ -10,6 +10,7 @@ test-results/
 expo-env.d.ts
 /ios/
 /android/
+/modules/repartee-voice/ios/.phonon/
 .env*
 !.env.example
 *.p8

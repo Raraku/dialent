@@ -2,6 +2,18 @@
 
 This development-only screen tests Phase 04 with authored replies and an optional user-configured endpoint. Open **Settings → Open voice lab** in the iPhone development build. The regular conversation and agent setup screens remain fixture previews.
 
+## Compare Martha and Phonon
+
+Build the iPhone development client with Phonon’s pinned runtime and English model. Run `bash scripts/prepare-phonon.sh` before `pod install --project-directory=ios` and rebuild. The preparation script verifies the release archives before adding them to the local build. On the iPhone, install the Martha (Enhanced) voice in **Settings → Accessibility → Read & Speak → Voices → English** if Voice Lab reports it missing.
+
+1. In **Voice lab → Compare voices**, tap **Prepare Phonon** once. The app prepares the bundled model locally and selects Maeve, a British English voice. Model preparation is outside the playback timing.
+2. Tap **Play Martha** and **Play Phonon** in turn. Both read the same sample. The table records each voice’s most recent completed trial.
+3. Tap each **Lock test** button, press the iPhone’s side button during the spoken countdown, and listen for the sample with the screen locked. Unlock after the sample ends to see the time. The app checks that synthesis was requested and first audio was rendered in the background. Use the side button to establish that the phone was actually locked.
+
+Both voices use the same audio player. The clock starts when the sample is requested and stops at its first non-silent frame rendered by the player. It includes synthesis and player startup, and excludes the countdown and output-device latency. Phonon uses the CPU for both trials. Stop, audio interruptions, and leaving Voice Lab cancel the run. Neither trial uses the microphone or the AI endpoint.
+
+## General voice checks
+
 1. Tap **Play sample reply**. Check that the phone speaks the example and reports completion. No microphone permission is needed for playback.
 2. Play it again and tap **Interrupt playback** mid-sentence. Check that speech stops and the reply is marked stopped before completion.
 3. Tap **Allow voice permissions**. Grant the iOS microphone and speech recognition permissions. The screen reports whether local recognition is available for English (US). If it is unavailable, the microphone stays off.

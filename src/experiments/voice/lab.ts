@@ -3,7 +3,13 @@ import { FixtureTextProvider } from '@/fixtures/text-provider';
 import type { TextGenerationPort } from '@/services/ports';
 import { foregroundBusyMessage, reserveForeground } from '@/services/foreground';
 import { modelErrorMessage } from '@/services/inference/openai-compatible';
-import type { VoiceBridge, VoiceCapabilities, VoiceEvent } from '@/services/voice/contracts';
+import type {
+  ComparisonMeasurement,
+  ComparisonVoice,
+  VoiceBridge,
+  VoiceCapabilities,
+  VoiceEvent,
+} from '@/services/voice/contracts';
 
 export const sampleReply =
   'An index can make a particular query faster, while adding work every time a row changes. Picture the index at the back of a book. Finding a subject is quick, but the index must stay current as the book changes. Which query would you look at first to decide if keeping the index is worth it?';
@@ -17,12 +23,21 @@ const mockProvider = new FixtureTextProvider([
 type Phase =
   | 'idle'
   | 'authorizing'
+  | 'preparing'
   | 'starting'
   | 'listening'
   | 'finishing'
   | 'responding'
   | 'speaking'
   | 'stopping';
+type ComparisonTrial = { voice: ComparisonVoice; lockScreen: boolean };
+type Operation = {
+  id: string;
+  type: 'capture' | 'playback' | 'preparation';
+  sequence: number;
+  comparison?: ComparisonTrial;
+  measurement?: ComparisonMeasurement;
+};
 
 type Snapshot = {
   capabilities: VoiceCapabilities | null;
@@ -36,6 +51,7 @@ type Snapshot = {
   } | null;
   notice: string;
   error: string;
+  comparisons: Partial<Record<ComparisonVoice, { foreground?: number; background?: number }>>;
 };
 
 const initial: Snapshot = {
@@ -45,6 +61,7 @@ const initial: Snapshot = {
   reply: null,
   notice: '',
   error: '',
+  comparisons: {},
 };
 
 let nextOperation = 0;
@@ -64,7 +81,7 @@ export function createVoiceLab(
   let connected = false;
   let lifetime = 0;
   let version = 0;
-  let current: { id: string; type: 'capture' | 'playback'; sequence: number } | null = null;
+  let current: Operation | null = null;
   let response: AbortController | null = null;
   let pendingEndpoint: EndpointReply | null = null;
   let release: (() => void) | null = null;
@@ -79,9 +96,10 @@ export function createVoiceLab(
     return error instanceof Error ? error.message : 'The voice test could not continue.';
   }
 
-  function begin(type: 'capture' | 'playback') {
-    current = { id: `voice-${++nextOperation}`, type, sequence: 0 };
-    return current.id;
+  function begin(type: Operation['type']) {
+    const operation: Operation = { id: `voice-${++nextOperation}`, type, sequence: 0 };
+    current = operation;
+    return operation;
   }
 
   function acquire() {
@@ -123,8 +141,13 @@ export function createVoiceLab(
     }
   }
 
-  async function startPlayback(text: string, source: 'sample' | 'endpoint' = 'sample') {
-    const id = begin('playback');
+  async function startPlayback(
+    text: string,
+    source: 'sample' | 'endpoint' = 'sample',
+    comparison?: ComparisonTrial,
+  ) {
+    const operation = begin('playback');
+    if (comparison) operation.comparison = comparison;
     update({
       phase: 'starting',
       reply: { text, offset: 0, playback: 'pending', source },
@@ -132,9 +155,11 @@ export function createVoiceLab(
       notice: '',
     });
     try {
-      await bridge.play(id, text);
+      if (comparison && bridge.playComparison)
+        await bridge.playComparison(operation.id, text, comparison.voice, comparison.lockScreen);
+      else await bridge.play(operation.id, text);
     } catch (error) {
-      if (current?.id === id) finishOperation('', errorText(error));
+      if (current === operation) finishOperation('', errorText(error));
     }
   }
 
@@ -227,6 +252,7 @@ export function createVoiceLab(
         void generateReply(event.text, endpoint);
         break;
       case 'playback.started':
+        if (event.comparison) current.measurement = event.comparison;
         update({ phase: 'speaking' });
         break;
       case 'playback.progress':
@@ -238,16 +264,36 @@ export function createVoiceLab(
             },
           });
         break;
-      case 'playback.finished':
+      case 'playback.finished': {
+        const { comparison, measurement } = current;
         current = null;
         releaseWork();
+        let notice = 'Playback finished.';
+        let comparisons = state.comparisons;
+        if (comparison && measurement) {
+          const { lockScreen, voice } = comparison;
+          if (
+            measurement.requestedInBackground === lockScreen &&
+            measurement.renderedInBackground === lockScreen
+          ) {
+            const condition = lockScreen ? 'background' : 'foreground';
+            comparisons = {
+              ...comparisons,
+              [voice]: { ...comparisons[voice], [condition]: measurement.elapsedMs },
+            };
+          } else {
+            notice = 'Playback finished after the app changed state. Run this trial again.';
+          }
+        }
         if (state.reply)
           update({
             phase: 'idle',
             reply: { ...state.reply, offset: state.reply.text.length, playback: 'finished' },
-            notice: 'Playback finished.',
+            comparisons,
+            notice,
           });
         break;
+      }
       case 'stopped':
         finishOperation(
           event.detail === 'user' ? 'Voice stopped.' : `Voice stopped: ${event.detail}.`,
@@ -313,10 +359,15 @@ export function createVoiceLab(
         connected = false;
         lifetime++;
         subscription.remove();
-        void stop(true);
+        void stop(true).then(async () => {
+          if (!connected) await bridge.releasePhonon?.().catch(() => undefined);
+        });
       };
     },
     refresh,
+    background() {
+      if (!current?.comparison?.lockScreen) void stop();
+    },
     async authorize() {
       if (!connected || state.phase !== 'idle') return;
       const scope = lifetime;
@@ -331,7 +382,7 @@ export function createVoiceLab(
     async listen(endpoint: EndpointReply | null = null) {
       if (!connected || state.phase !== 'idle') return;
       if (!acquire()) return;
-      const id = begin('capture');
+      const { id } = begin('capture');
       pendingEndpoint = endpoint;
       update({ phase: 'starting', caption: null, reply: null, notice: '', error: '' });
       try {
@@ -358,6 +409,25 @@ export function createVoiceLab(
       if (!acquire()) return;
       update({ caption: null });
       await startPlayback(sampleText);
+    },
+    async preparePhonon() {
+      if (!connected || state.phase !== 'idle' || !bridge.preparePhonon || !acquire()) return;
+      const operation = begin('preparation');
+      update({ phase: 'preparing', reply: null, caption: null, notice: '', error: '' });
+      try {
+        await bridge.preparePhonon(operation.id);
+        if (current === operation) {
+          finishOperation('Phonon is ready.');
+          await refresh();
+        }
+      } catch (error) {
+        if (current === operation) finishOperation('', errorText(error));
+      }
+    },
+    async compare(voice: ComparisonVoice, lockScreen: boolean) {
+      if (!connected || state.phase !== 'idle' || !bridge.playComparison || !acquire()) return;
+      update({ caption: null });
+      await startPlayback(sampleText, 'sample', { voice, lockScreen });
     },
     stop: () => stop(),
   };

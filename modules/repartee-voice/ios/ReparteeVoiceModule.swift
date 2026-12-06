@@ -55,6 +55,18 @@ public final class ReparteeVoiceModule: Module {
       try self.experiment().play(operationId, text: text, conversationId: conversationId)
     }.runOnQueue(.main)
 
+    AsyncFunction("preparePhonon") { (operationId: String, promise: Promise) in
+      self.experiment().preparePhonon(operationId, promise: promise)
+    }.runOnQueue(.main)
+
+    AsyncFunction("playComparison") { (operationId: String, text: String, voice: String, lockScreen: Bool) in
+      try self.experiment().playComparison(operationId, text: text, voice: voice, lockScreen: lockScreen)
+    }.runOnQueue(.main)
+
+    AsyncFunction("releasePhonon") {
+      self.audio?.releasePhonon()
+    }.runOnQueue(.main)
+
     AsyncFunction("stop") { (operationId: String) in
       self.audio?.stop(operationId)
     }.runOnQueue(.main)
@@ -109,6 +121,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   private final class Operation {
     let id: String
     var sequence = 0
+    var allowBackground = false
     init(_ id: String) { self.id = id }
   }
 
@@ -138,6 +151,11 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   private var advanced: LocalSpeechCapture?
   private var installing: Task<Void, Never>?
   private var downloadProgress: Progress?
+  private var phonon: Any?
+  private var phononPreparation: Task<Void, Never>?
+  private var comparisonPlayback: VoiceComparisonPlayback?
+  private var comparisonCountdown: (() -> Void)?
+  private var comparisonBackgroundTask = UIBackgroundTaskIdentifier.invalid
 
   init(emit: @escaping ([String: Any?]) -> Void) {
     self.emit = emit
@@ -161,6 +179,8 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     task?.cancel()
     advanced?.cancel()
     installing?.cancel()
+    phononPreparation?.cancel()
+    comparisonPlayback?.stop()
     synthesizer.stopSpeaking(at: .immediate)
     if ownsSession { try? session.setActive(false, options: [.notifyOthersOnDeactivation]) }
   }
@@ -186,7 +206,11 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
       "playbackAvailable": preferences.selectedVoice != nil,
       "recognitionEngine": support.effectiveEngine,
       "recognitionNeedsDownload": preferences.engine == "advanced" && support.advancedLocale != nil && !support.advancedInstalled,
-      "simulator": simulator
+      "simulator": simulator,
+      "comparison": [
+        "martha": (VoiceComparison.marthaVoice?.name as Any?) ?? NSNull(),
+        "phonon": VoiceComparison.modelURL == nil ? "unavailable" : phonon == nil ? "unprepared" : "ready"
+      ]
     ]
   }
 
@@ -558,6 +582,124 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     if operation === op { watchPlayback(op) }
   }
 
+  func preparePhonon(_ id: String, promise: Promise) {
+    #if canImport(PhononCore)
+    if #available(iOS 18.0, *), let source = VoiceComparison.modelURL {
+      do {
+        try requireIdle()
+        guard phononPreparation == nil else { throw failure("Wait for Phonon to finish preparing.") }
+      } catch {
+        promise.reject("VOICE_UNAVAILABLE", (error as? Exception)?.reason ?? error.localizedDescription)
+        return
+      }
+      if phonon != nil { promise.resolve(nil); return }
+      let op = Operation(id)
+      operation = op
+      phononPreparation = Task { @MainActor [self] in
+        defer { phononPreparation = nil }
+        do {
+          let model = try await VoiceComparison.preparePhonon(from: source)
+          guard operation === op, !Task.isCancelled else { throw CancellationError() }
+          phonon = model
+          operation = nil
+          promise.resolve(nil)
+        } catch {
+          if operation === op { operation = nil }
+          promise.reject("VOICE_UNAVAILABLE", error.localizedDescription)
+        }
+      }
+      return
+    }
+    #endif
+    promise.reject("VOICE_UNAVAILABLE", "Phonon requires a development build with the model on iOS 18 or later.")
+  }
+
+  func releasePhonon() {
+    if operation == nil { phonon = nil }
+  }
+
+  func playComparison(_ id: String, text: String, voice: String, lockScreen: Bool) throws {
+    try requireIdle()
+    guard let choice = VoiceComparison(rawValue: voice), !text.isEmpty, text.utf16.count <= 1_200 else {
+      throw failure("Choose a comparison voice and a short sample.")
+    }
+    let speak: (VoiceComparisonPlayback) -> Void
+    switch choice {
+    case .martha:
+      guard let installed = VoiceComparison.marthaVoice else {
+        throw failure("Download Martha (Enhanced) in iPhone Settings before running the comparison.")
+      }
+      speak = { $0.speakApple(text, voice: installed) }
+    case .phonon:
+      #if canImport(PhononCore)
+      guard #available(iOS 18.0, *), let model = phonon as? Phonon else { throw failure("Prepare Phonon first.") }
+      speak = { $0.speakPhonon(text, model: model) }
+      #else
+      throw failure("This build has no Phonon model.")
+      #endif
+    }
+    let op = Operation(id)
+    op.allowBackground = lockScreen
+    operation = op
+    do {
+      try activateSession(.playback, mode: .spokenAudio, options: [.duckOthers])
+    } catch {
+      clear()
+      throw failure("Could not start comparison playback. Check your audio output and try again.")
+    }
+    let start: () -> Void = { [weak self, weak op] in
+      guard let self, let op, operation === op else { return }
+      let requestedInBackground = UIApplication.shared.applicationState == .background
+      if lockScreen && !requestedInBackground {
+        complete(op, kind: "error", detail: "Lock the iPhone during the countdown and try again.")
+        return
+      }
+      let playback = VoiceComparisonPlayback { [weak self, weak op] milliseconds in
+        guard let self, let op, operation === op else { return }
+        endComparisonBackgroundTask()
+        let renderedInBackground = UIApplication.shared.applicationState == .background
+        let measurement: [String: Any] = [
+          "elapsedMs": milliseconds,
+          "requestedInBackground": requestedInBackground,
+          "renderedInBackground": renderedInBackground
+        ]
+        event(op, "playback.started", fields: ["comparison": measurement])
+        NSLog("Repartee Voice Lab %@ first rendered audio %.1f ms (background request: %@, render: %@)",
+              voice, milliseconds, String(requestedInBackground), String(renderedInBackground))
+      } finished: { [weak self, weak op] error in
+        guard let self, let op, operation === op else { return }
+        if let error { complete(op, kind: "error", detail: error) }
+        else {
+          clear()
+          event(op, "playback.finished")
+        }
+      }
+      comparisonPlayback = playback
+      after(45, op: op) { $0.complete(op, kind: "error", detail: "The comparison did not finish in time.") }
+      speak(playback)
+    }
+    if lockScreen {
+      comparisonBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Voice Lab playback transition") { [weak self] in
+        guard let self, self.operation === op else { return }
+        // The real countdown and sample use the background audio session. This task
+        // only covers the handoff between them, including the brief time before PCM.
+        self.endComparisonBackgroundTask()
+      }
+      comparisonCountdown = start
+      let countdown = AVSpeechUtterance(string: "Lock your iPhone now. Five. Four. Three. Two. One.")
+      countdown.voice = AVSpeechSynthesisVoice(language: "en-GB")
+      utterance = countdown
+      after(20, op: op) { $0.complete(op, kind: "error", detail: "The lock-screen countdown did not finish.") }
+      synthesizer.speak(countdown)
+    } else { start() }
+  }
+
+  private func endComparisonBackgroundTask() {
+    guard comparisonBackgroundTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(comparisonBackgroundTask)
+    comparisonBackgroundTask = .invalid
+  }
+
   // Detect a stalled synthesizer without cutting off a longer reply that is still speaking.
   private func watchPlayback(_ op: Operation) {
     after(90, op: op) { experiment in
@@ -648,6 +790,11 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     advanced = nil
     draining = false
     lastPartial = ""
+    phononPreparation?.cancel()
+    comparisonPlayback?.stop()
+    comparisonPlayback = nil
+    comparisonCountdown = nil
+    endComparisonBackgroundTask()
     if utterance != nil {
       utterance = nil
       synthesizer.stopSpeaking(at: .immediate)
@@ -690,7 +837,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   }
 
   @objc private func backgrounded() {
-    if conversationId == nil { stopOnMain(reason: "background") }
+    if conversationId == nil && operation?.allowBackground != true { stopOnMain(reason: "background") }
   }
 
   @objc private func proximityChanged() {
@@ -723,6 +870,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
     withPlayback(utterance) { experiment, op in
+      guard experiment.comparisonCountdown == nil else { return }
       experiment.watchPlayback(op)
       experiment.event(op, "playback.started")
     }
@@ -730,6 +878,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
     withPlayback(utterance) { experiment, op in
+      guard experiment.comparisonCountdown == nil else { return }
       experiment.watchPlayback(op)
       experiment.event(op, "playback.progress", fields: ["offset": range.location])
     }
@@ -738,6 +887,11 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
     withPlayback(utterance) { experiment, op in
       experiment.utterance = nil
+      if let start = experiment.comparisonCountdown {
+        experiment.comparisonCountdown = nil
+        start()
+        return
+      }
       experiment.clear()
       experiment.event(op, "playback.finished")
     }

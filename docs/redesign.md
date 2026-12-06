@@ -226,6 +226,19 @@ Returning from an interruption requires explicit resume. The endpoint and any
 enabled search connection are prepared in memory when the call starts or resumes
 so locked turns can use the existing Keychain protection.
 
+The development-only Voice Lab compares Martha (Enhanced) and Phonon (Maeve)
+using the same authored reply and audio renderer. A spoken countdown hands off
+to a fresh synthesis request while the app is backgrounded for the lock-screen
+trial. The results show milliseconds from the sample request to first rendered
+audio. See [Voice Lab](voice-lab.md#compare-martha-and-phonon) for build and test steps.
+
+On 6 December, the signed Debug build with Phonon and an embedded JavaScript
+bundle installed in place and launched on the paired iPhone 18 Pro. The Phonon
+CPU runtime rendered the authored sample on the Mac. A disposable iPhone 18 Pro
+simulator harness rendered and completed playback for Phonon and Samantha through
+the shared audio player. All 248 app tests passed. The Martha comparison and
+lock-screen timing trials on the physical iPhone are still pending.
+
 Automated checks cover turn handoff through simulated lock, proximity changes,
 silence, mute, interruption, and reuse of the prepared connection while Keychain
 reads fail. The iOS simulator build, the iOS bundle export, and standalone Swift

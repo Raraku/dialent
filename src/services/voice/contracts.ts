@@ -1,5 +1,12 @@
 export type Permission = 'undetermined' | 'granted' | 'denied' | 'restricted';
 
+export type ComparisonVoice = 'martha' | 'phonon';
+export type ComparisonMeasurement = {
+  elapsedMs: number;
+  requestedInBackground: boolean;
+  renderedInBackground: boolean;
+};
+
 export type VoiceCapabilities = {
   locale: string;
   localRecognition: boolean;
@@ -10,17 +17,14 @@ export type VoiceCapabilities = {
   simulator: boolean;
   recognitionEngine?: 'advanced' | 'standard' | 'unavailable';
   recognitionNeedsDownload?: boolean;
+  comparison?: { martha: string | null; phonon: 'unavailable' | 'unprepared' | 'ready' };
 };
 
 type VoiceOperationEvent = { operationId: string; sequence: number } & (
   | {
-      kind:
-        | 'capture.started'
-        | 'capture.draining'
-        | 'capture.silence'
-        | 'playback.started'
-        | 'playback.finished';
+      kind: 'capture.started' | 'capture.draining' | 'capture.silence' | 'playback.finished';
     }
+  | { kind: 'playback.started'; comparison?: ComparisonMeasurement }
   | { kind: 'capture.partial' | 'capture.final'; text: string }
   | { kind: 'playback.progress'; offset: number }
   | { kind: 'stopped' | 'error'; detail: string }
@@ -41,6 +45,14 @@ export interface VoiceBridge {
   startConversationCapture?(operationId: string, conversationId?: string): Promise<void>;
   finishCapture(operationId: string): Promise<void>;
   play(operationId: string, text: string, conversationId?: string): Promise<void>;
+  preparePhonon?(operationId: string): Promise<void>;
+  playComparison?(
+    operationId: string,
+    text: string,
+    voice: ComparisonVoice,
+    lockScreen: boolean,
+  ): Promise<void>;
+  releasePhonon?(): Promise<void>;
   stop(operationId: string): Promise<void>;
   addListener(name: 'onVoiceEvent', listener: (event: VoiceEvent) => void): { remove(): void };
 }

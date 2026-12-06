@@ -13,5 +13,12 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
   s.frameworks = 'Speech', 'AVFoundation'
   s.source_files = '**/*.swift'
+  # The large model is opt-in for Voice Lab development builds.
+  phonon = File.join(__dir__, '.phonon', 'PhononCore.xcframework')
+  if File.directory?(phonon)
+    s.source_files = ['**/*.swift', '.phonon/Swift/*.swift']
+    s.vendored_frameworks = '.phonon/PhononCore.xcframework'
+    s.resources = '.phonon/ReparteePhononAssets'
+  end
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
 end

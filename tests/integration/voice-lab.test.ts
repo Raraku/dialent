@@ -24,6 +24,7 @@ function fakeBridge() {
     startCapture: vi.fn(async (_id: string) => undefined),
     finishCapture: vi.fn(async (_id: string) => undefined),
     play: vi.fn(async (_id: string, _text: string) => undefined),
+    playComparison: vi.fn<NonNullable<VoiceBridge['playComparison']>>(async () => undefined),
     stop: vi.fn(async (_id: string) => undefined),
     addListener(_name: 'onVoiceEvent', callback: (event: VoiceEvent) => void) {
       listener = callback;
@@ -38,6 +39,49 @@ function fakeBridge() {
 }
 
 describe('voice lab event and cancellation boundaries', () => {
+  it('compares identical samples and records a lock trial only when audio starts in the background', async () => {
+    const { bridge, emit } = fakeBridge();
+    const lab = createVoiceLab(bridge);
+    const disconnect = lab.connect();
+    function finishTrial(
+      id: string,
+      requestedInBackground: boolean,
+      renderedInBackground: boolean,
+    ) {
+      emit({
+        operationId: id,
+        sequence: 1,
+        kind: 'playback.started',
+        comparison: { elapsedMs: 85, requestedInBackground, renderedInBackground },
+      });
+      emit({ operationId: id, sequence: 2, kind: 'playback.finished' });
+    }
+    try {
+      await lab.compare('martha', false);
+      const [foregroundId, foregroundText] = bridge.playComparison.mock.calls[0]!;
+      finishTrial(foregroundId, false, false);
+      expect(lab.getSnapshot().comparisons).toEqual({ martha: { foreground: 85 } });
+
+      await lab.compare('phonon', true);
+      const [backgroundId, backgroundText] = bridge.playComparison.mock.calls[1]!;
+      expect(backgroundText).toBe(foregroundText);
+      lab.background();
+      expect(bridge.stop).not.toHaveBeenCalled();
+      finishTrial(backgroundId, true, true);
+
+      await lab.compare('martha', true);
+      const [unlockedId] = bridge.playComparison.mock.calls[2]!;
+      finishTrial(unlockedId, true, false);
+      expect(lab.getSnapshot().comparisons).toEqual({
+        martha: { foreground: 85 },
+        phonon: { background: 85 },
+      });
+      expect(bridge.play).not.toHaveBeenCalled();
+    } finally {
+      disconnect();
+    }
+  });
+
   it('plays a completed endpoint reply beyond 1,000 characters without truncation', async () => {
     const reply = 'This explanation continues beyond the old character limit. '.repeat(30).trim();
     const { bridge, emit } = fakeBridge();
