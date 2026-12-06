@@ -294,6 +294,28 @@ fixtures verified selectable PDFs, scanned PDFs, and image text with Apple's
 frameworks. The iPhone Files picker remains an on-device check. No simulator
 was started, and the browser preview server and its port were cleared.
 
+### Saved agent attachments
+
+Open **Brief & notes → Attachments** to import, review, edit, or remove files
+saved with an agent. Each agent can keep five attachments with up to 20,000
+characters of extracted text per file. The importer uses the same file formats
+as conversation setup. Saving files keeps the reviewed text and filename on
+the device. SQLite version 17 adds a separate attachment field to each agent.
+
+In a conversation with that agent, the connected model can see the filenames
+and request up to two passages by topic or character offset using
+`read_agent_attachment`. Only the requested passages are shared as tool
+results. Removed files are unavailable in future conversations. The read tool
+requires a model with Chat Completions function calling.
+
+**Add attachment** in conversation setup remains available for files relevant
+to one session.
+
+TypeScript, ESLint, formatting, 251 application tests, and 21 browser flows
+passed. Tests cover migration from version 16, restart, removal, isolation
+between agents, on-demand passage reads, and session-only attachments. Web
+and iOS/Hermes bundles exported. Tool calls were verified with fixtures.
+
 ### Save context from a conversation
 
 Say “Remember that…” to save an existing fact, or ask the agent to create

@@ -276,6 +276,9 @@ export function createPracticeController({
           purpose: 'conversation',
           instructions: prompt.text,
           messages: practiceMessages(state.turns, prompt, opening),
+          ...(prompt.savedAttachments?.length && !webContextImport
+            ? { savedAttachments: prompt.savedAttachments }
+            : {}),
           ...(offerContextTool ? { offerContextTool: true } : {}),
           ...(!opening && !offerContextTool && !webContextImport
             ? { practiceVisual: state.visual ? { previous: state.visual } : {} }

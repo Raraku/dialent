@@ -67,7 +67,7 @@ export default function PrivacyScreen() {
     [
       'phone-portrait-outline',
       'Stays on this phone',
-      'Agents, paths, drafts, notes, recaps, memory and history. Your provider keys are in Keychain. There is no cloud copy.',
+      'Agents, paths, drafts, notes, saved attachments, recaps, memory and history. Your provider keys are in Keychain. There is no cloud copy.',
     ],
     [
       'paper-plane-outline',
@@ -92,8 +92,9 @@ export default function PrivacyScreen() {
           </View>
         ))}
         <AppText kind="caption" muted>
-          Files are read on this phone. Dialent sends the reviewed text and filename for the
-          conversation, then discards the attachment. The discussion may appear in transcripts or
+          Files are read on this phone. Saved attachments stay with their agent. Your AI provider
+          receives their filenames and any passages it requests. Files added in conversation setup
+          are cleared when that conversation ends. The discussion may appear in transcripts or
           recaps.
         </AppText>
         <AppText kind="caption" muted>

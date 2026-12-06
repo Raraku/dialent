@@ -5,6 +5,7 @@ import {
   compileAgentPrompt,
 } from '@/domain/agent-prompt';
 import { fieldOriginsSchema, type BriefConfiguration } from '@/domain/brief-revision';
+import { savedAttachmentsSchema } from '@/domain/attachments';
 import {
   agentBriefSchema,
   agentSchema,
@@ -22,6 +23,7 @@ import {
   createAppStore,
   emptySnapshot,
   NotesRevisionConflict,
+  AttachmentsChanged,
   PathRevisionConflict,
   type PreviewSnapshot,
   type StorePersistence,
@@ -47,9 +49,10 @@ type DraftRow = Omit<PreviewSnapshot['drafts'][number], 'details' | 'transcript'
   details: string | null;
   transcript: string | null;
 };
-type AgentRow = Omit<PreviewSnapshot['agents'][number], 'brief' | 'archived'> & {
+type AgentRow = Omit<PreviewSnapshot['agents'][number], 'brief' | 'archived' | 'attachments'> & {
   brief: string;
   archived: number;
+  attachments: string;
 };
 
 function requireNotesRevision(db: LocalDatabase, id: AgentId, expected: number) {
@@ -131,19 +134,22 @@ function readLocalLibrary(db: LocalDatabase) {
     agents: db
       .getAllSync<AgentRow>(
         `
-      SELECT a.id, a.revision, a.notes_revision, a.archived, a.memory_epoch, a.last_discussed_at, b.brief, n.notes
+      SELECT a.id, a.revision, a.notes_revision, a.archived, a.memory_epoch, a.last_discussed_at,
+        a.attachments, b.brief, n.notes
       FROM agents a JOIN brief_revisions b ON (b.agent_id, b.revision) = (a.id, a.revision)
       JOIN notes_revisions n ON (n.agent_id, n.revision) = (a.id, a.notes_revision)
       ORDER BY a.rowid
     `,
       )
-      .map(({ brief, archived, ...row }) =>
-        agentSchema.parse({
+      .map(({ brief, archived, attachments, ...row }) => {
+        const files = savedAttachmentsSchema.parse(JSON.parse(attachments));
+        return agentSchema.parse({
           ...row,
           brief: JSON.parse(brief),
           archived: archived === 1,
-        }),
-      ),
+          ...(files.length ? { attachments: files } : {}),
+        });
+      }),
     briefRevisions: Object.fromEntries(
       db
         .getAllSync<{ agent_id: string; revision: number; brief: string }>(
@@ -358,6 +364,19 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
               agent.notes_revision,
               agent.notes,
             );
+          if (agent.attachments !== before?.attachments) {
+            const existing = db.getFirstSync<{ attachments: string }>(
+              'SELECT attachments FROM agents WHERE id = ?',
+              agent.id,
+            );
+            if (existing?.attachments !== JSON.stringify(before?.attachments ?? []))
+              throw new AttachmentsChanged();
+            db.runSync(
+              'UPDATE agents SET attachments = ? WHERE id = ?',
+              JSON.stringify(agent.attachments ?? []),
+              agent.id,
+            );
+          }
         }
         if (previous.paths !== next.paths) {
           for (const before of previous.paths) {

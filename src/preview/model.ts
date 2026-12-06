@@ -44,6 +44,7 @@ import {
   canRememberPreference,
 } from '@/domain/continuity';
 import { compileAgentPrompt } from '@/domain/agent-prompt';
+import { savedAttachmentsSchema, type SavedAttachment } from '@/domain/attachments';
 import { matchesEditDraft, type AgentEditDraft, type EditDraftVersion } from '@/domain/agent-edit';
 import {
   changedFieldOrigins,
@@ -183,6 +184,7 @@ type PracticeWrite = {
 type Removal = { stopped: SessionId | null; clearedSources: SessionId[] };
 
 export class NotesRevisionConflict extends Error {}
+export class AttachmentsChanged extends Error {}
 export class PathRevisionConflict extends Error {}
 
 const notesChanged = {
@@ -190,6 +192,13 @@ const notesChanged = {
   error: {
     code: 'revision_conflict',
     message: 'These notes changed. Reopen this screen to review the saved version.',
+  },
+} as const;
+const attachmentsChanged = {
+  ok: false,
+  error: {
+    code: 'revision_conflict',
+    message: 'These attachments changed. Reopen the editor to review the saved files.',
   },
 } as const;
 const storageError = {
@@ -278,6 +287,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
       persistence?.save(state, committed, nextId, changes);
     } catch (error) {
       if (error instanceof NotesRevisionConflict) return notesChanged;
+      if (error instanceof AttachmentsChanged) return attachmentsChanged;
       if (error instanceof PathRevisionConflict) return pathChanged;
       return storageError;
     }
@@ -482,6 +492,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
             archived: false,
           }
         : result.value;
+    if (mode === 'new_agent') delete agent.attachments;
     const next =
       mode !== 'new_agent' && agent.memory_epoch !== current.memory_epoch
         ? clearSavedMemory(state, id)
@@ -728,6 +739,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
               ...agentContextNotes(agent, state.sessions, session.context_note_ids ?? []),
             ];
             if (contextNotes.length) context.contextNotes = contextNotes;
+            if (agent.attachments?.length) context.savedAttachments = agent.attachments;
           }
           return { ok: true, value: context };
         }
@@ -1467,6 +1479,43 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
     rememberContext(id: SessionId, sequence: number, text: string): Result<ContextNote> {
       const result = storeContext(id, sequence, text);
       return result.ok ? { ok: true, value: result.value.notes[0]! } : result;
+    },
+    saveAgentAttachments(
+      id: AgentId,
+      files: readonly SavedAttachment[],
+      expected: Pick<Agent, 'revision' | 'attachments'>,
+    ): Result<void> {
+      if (busy(id))
+        return {
+          ok: false,
+          error: {
+            code: 'interaction_busy',
+            message: 'End the conversation before editing attachments.',
+          },
+        };
+      const agent = state.agents.find((item) => item.id === id);
+      if (
+        !agent ||
+        agent.revision !== expected.revision ||
+        agent.attachments !== expected.attachments
+      )
+        return attachmentsChanged;
+      const parsed = savedAttachmentsSchema.safeParse(files);
+      if (!parsed.success)
+        return {
+          ok: false,
+          error: {
+            code: 'invalid_input',
+            message: 'Check that every attachment contains readable text.',
+          },
+        };
+      const updated = { ...agent };
+      if (parsed.data.length) updated.attachments = parsed.data;
+      else delete updated.attachments;
+      return commit(
+        { ...state, agents: state.agents.map((item) => (item.id === id ? updated : item)) },
+        undefined,
+      );
     },
     rememberWebContext(
       id: SessionId,

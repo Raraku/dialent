@@ -230,6 +230,32 @@ test('per-agent conversations filter and open recaps', async ({ page }) => {
   await expect(page.getByText(/Say “Remember that…” to save a note/)).toBeVisible();
 });
 
+test('Brief & notes saves agent attachments and can remove them later', async ({ page }) => {
+  await page.goto('/agents/agent-indexes/brief');
+  const attachments = page.getByRole('button', { name: /^Attachments/ });
+  await attachments.click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add attachment', exact: true }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: 'index-workshop.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('# Index workshop'),
+  });
+  const passage = page.getByRole('textbox', { name: 'Context from index-workshop.md' });
+  await expect(passage).toHaveValue('# Index workshop');
+  await passage.fill('# Reviewed workshop');
+  await page.getByRole('button', { name: 'Save attachments', exact: true }).click();
+  await expect(page.getByText('index-workshop.md', { exact: true })).toBeVisible();
+  await attachments.click();
+  await page.getByRole('button', { name: 'Review index-workshop.md' }).click();
+  await expect(passage).toHaveValue('# Reviewed workshop');
+  await page.getByRole('button', { name: 'Remove index-workshop.md' }).click();
+  await page.getByRole('button', { name: 'Save attachments', exact: true }).click();
+  await expect(page.getByText('index-workshop.md', { exact: true })).toHaveCount(0);
+});
+
 test('notes edit and cancellation preserve the saved value', async ({ page }) => {
   await page.goto('/agents/agent-indexes/brief');
   await page.getByRole('button', { name: /Notes/ }).click();

@@ -1,10 +1,10 @@
+import { attachmentCountLimit, attachmentNameLimit } from '@/domain/attachments';
+
 export type ContextAttachment = { name: string; text: string };
 
-export const attachmentCountLimit = 5;
 export const attachmentTextLimit = 2800;
 export const attachmentsTextLimit = 4000;
 export const attachmentFileLimit = 10 * 1024 * 1024;
-const attachmentNameLimit = 160;
 
 export const textFileExtensions = [
   'txt',
@@ -29,13 +29,18 @@ function prefix(value: string, length: number) {
   return value.slice(0, length).replace(/[\uD800-\uDBFF]$/, '');
 }
 
-export function prepareAttachment(name: string, extractedText: string, partial = false) {
+export function prepareAttachment(
+  name: string,
+  extractedText: string,
+  partial = false,
+  textLimit = attachmentTextLimit,
+) {
   const text = extractedText.replace(/\r\n?/g, '\n').trim();
   if (!text || text.includes('\0')) throw new Error('This file has no readable text to add.');
   return {
     name: prefix(name.replace(/\p{Cc}/gu, '').trim(), attachmentNameLimit) || 'Attachment',
-    text: prefix(text, attachmentTextLimit).trimEnd(),
-    excerpt: partial || text.length > attachmentTextLimit,
+    text: prefix(text, textLimit).trimEnd(),
+    excerpt: partial || text.length > textLimit,
   };
 }
 

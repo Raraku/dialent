@@ -1,4 +1,5 @@
 import { zipSync } from 'fflate';
+import { savedAttachmentTextLimit } from '@/domain/attachments';
 import { describe, expect, it } from 'vitest';
 import { attachmentTextLimit, prepareAttachment } from '@/services/practice/attachments';
 import { readContextDocument } from '@/services/practice/read-context-document';
@@ -14,6 +15,13 @@ const wordNs = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const setup = { intention: 'build', focus: 'Basalt', scenario: null, target_minutes: 5 } as const;
 
 describe('conversation attachments', () => {
+  it('keeps more text when importing a reusable attachment', () => {
+    const input = 'Vocabulary notes. '.repeat(250).trim();
+    const saved = readContextDocument('vocabulary.txt', encode(input), savedAttachmentTextLimit);
+    expect(saved).toMatchObject({ text: input, excerpt: false });
+    expect(readContextDocument('vocabulary.txt', encode(input))).toMatchObject({ excerpt: true });
+  });
+
   it('extracts Word body text in paragraph order and decodes text attachments', () => {
     const docx = word(
       `<document xmlns="${wordNs}"><body>` +

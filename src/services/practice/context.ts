@@ -9,6 +9,7 @@ import {
   type Session,
 } from '@/domain/contracts';
 import type { RecapMemory } from '@/domain/continuity';
+import type { SavedAttachment } from '@/domain/attachments';
 import type { PathMemory } from '@/domain/paths';
 import type { ModelRequest } from '@/services/ports';
 import { attachmentProblem, type ContextAttachment } from './attachments';
@@ -21,6 +22,7 @@ export type PracticeContext = {
   compiledPrompt: string;
   notes: string;
   attachments?: readonly ContextAttachment[];
+  savedAttachments?: readonly SavedAttachment[];
   memory?: RecapMemory[];
   preferences?: MemoryPreference[];
   contextNotes?: ContextNote[];
@@ -35,7 +37,11 @@ export type PracticeContext = {
     | undefined;
 };
 type PracticeSetup = Pick<Session, 'intention' | 'focus' | 'scenario' | 'target_minutes'>;
-export type PracticePrompt = { text: string; reference: string };
+export type PracticePrompt = {
+  text: string;
+  reference: string;
+  savedAttachments?: readonly SavedAttachment[];
+};
 type PracticeInstructions = PracticePrompt & {
   memorySources: MemorySource[];
   preferenceIds: MemoryPreferenceId[];
@@ -58,6 +64,7 @@ export function practiceInstructions(
     compiledPrompt,
     notes,
     attachments = [],
+    savedAttachments,
     memory = [],
     preferences = [],
     contextNotes = [],
@@ -166,6 +173,7 @@ export function practiceInstructions(
     value: {
       text,
       reference: serialize(context),
+      ...(savedAttachments?.length ? { savedAttachments } : {}),
       memorySources: useMemory ? memory.map((item) => item.source) : [],
       preferenceIds,
       contextNoteIds,

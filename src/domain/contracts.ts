@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { savedAttachmentsSchema } from './attachments';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 export const intentionSchema = z.enum(['build', 'refresh', 'prepare']);
@@ -48,6 +49,7 @@ export const agentSchema = z.strictObject({
   brief: agentBriefSchema,
   notes: z.string().max(20_000),
   notes_revision: z.number().int().positive(),
+  attachments: savedAttachmentsSchema.optional(),
   archived: z.boolean(),
   memory_epoch: z.number().int().nonnegative(),
   last_discussed_at: z.iso.datetime().nullable(),

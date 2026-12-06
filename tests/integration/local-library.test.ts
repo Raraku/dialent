@@ -95,7 +95,7 @@ describe('SQLite library', () => {
       const endpointBefore = endpoints.read();
       db.exec('DROP TABLE paths; PRAGMA user_version = 15;');
       store = openLocalLibrary(adapter);
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
       expect(store.getSnapshot().agents).toEqual([standalone]);
       expect(endpoints.read()).toEqual(endpointBefore);
 
@@ -275,7 +275,7 @@ describe('SQLite library', () => {
         PRAGMA user_version = 13;
       `);
       store = openLocalLibrary(adapter);
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
       expect(value(store.retainedPracticeTurns(previous))).toEqual([previousTurn]);
       expect(store.getSnapshot().agents).toEqual(agentsBeforeMigration);
       const session = begin();
@@ -343,7 +343,7 @@ describe('SQLite library', () => {
       metadata.write(record);
       db.exec('ALTER TABLE settings DROP COLUMN onboarding_complete; PRAGMA user_version = 12;');
       let reopened = openLocalLibrary(adapter);
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
       expect(reopened.getSnapshot().agents).toEqual([agent]);
       expect(reopened.getSnapshot().transcriptDefault).toBe(true);
       expect(createConnectionMetadata(adapter).read()).toEqual(record);
@@ -494,7 +494,7 @@ describe('SQLite library', () => {
 
       update.run(JSON.stringify(review.details), review.id);
       const restored = openLocalLibrary(adapter);
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
       expect(restored.getSnapshot().agents).toEqual([agent]);
       expect(restored.getSnapshot().drafts).toEqual([review]);
       expect(restored.getSnapshot().sessions[0]?.status).toBe('interrupted');
@@ -2125,6 +2125,76 @@ describe('SQLite library', () => {
     }
   });
 
+  it('migrates saved agents and preserves attachments across sessions until removal', () => {
+    const { db, adapter } = sqlite();
+    const value = <T>(result: Result<T>) => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.value;
+    };
+    try {
+      let store = openLocalLibrary(adapter);
+      const draft = value(
+        store.saveGoal('Discuss rock types clearly.', 'Existing notes', undefined, details),
+      );
+      const existing = value(store.publishDraft(draft.id, draft.revision));
+      const otherDraft = value(store.saveGoal('Discuss other topics.', '', undefined, details));
+      const other = value(store.publishDraft(otherDraft.id, otherDraft.revision));
+      db.exec('ALTER TABLE agents DROP COLUMN attachments; PRAGMA user_version = 16;');
+      store = openLocalLibrary(adapter);
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
+      expect(store.getSnapshot().agents[0]).toEqual(existing);
+      const file = {
+        name: 'Lab manual.txt',
+        text: 'Use the local specimen. '.repeat(200).trim(),
+        excerpt: false,
+      };
+      value(store.saveAgentAttachments(existing.id, [file], existing));
+      expect(store.saveAgentAttachments(existing.id, [], existing).ok).toBe(false);
+
+      store = openLocalLibrary(adapter);
+      const agent = store.getSnapshot().agents[0]!;
+      expect(agent).toMatchObject({ notes: 'Existing notes', attachments: [file] });
+      const start = {
+        connection,
+        intention: 'build',
+        focus: 'How rocks form',
+        minutes: 5,
+        situation: '',
+      } as const;
+      const temporary = { name: 'Today.txt', text: 'Today’s reading.' };
+      const first = value(store.beginSession({ ...start, agent, attachments: [temporary] }));
+      const context = value(store.practiceContext(first));
+      expect(context).toMatchObject({
+        notes: '',
+        savedAttachments: [file],
+        attachments: [temporary],
+      });
+      expect(store.saveAgentAttachments(agent.id, [], agent).ok).toBe(false);
+      const prompt = value(practiceInstructions(store.getSnapshot().activeSession!, context));
+      expect(prompt.reference).toContain(temporary.text);
+      expect(prompt.reference).not.toContain(file.text);
+      expect(prompt.savedAttachments).toEqual([file]);
+      value(store.endSession(first));
+
+      const second = value(store.beginSession({ ...start, agent }));
+      expect(value(store.practiceContext(second))).toMatchObject({ savedAttachments: [file] });
+      expect(value(store.practiceContext(second)).attachments).toBeUndefined();
+      value(store.endSession(second));
+      const unrelated = value(store.beginSession({ ...start, agent: other }));
+      expect(value(store.practiceContext(unrelated)).savedAttachments).toBeUndefined();
+      value(store.endSession(unrelated));
+
+      value(store.saveAgentAttachments(agent.id, [], agent));
+      store = openLocalLibrary(adapter);
+      expect(store.getSnapshot().agents[0]?.attachments).toBeUndefined();
+      expect(db.prepare('SELECT attachments FROM agents WHERE id = ?').get(agent.id)).toEqual({
+        attachments: '[]',
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   it('keeps reviewed attachments through pause and resume without saving or carrying them forward', () => {
     const { db, adapter } = sqlite();
     const value = <T>(result: Result<T>) => {
@@ -2318,7 +2388,7 @@ describe('SQLite library', () => {
 
       const second = sqlite(path);
       const resumed = openLocalLibrary(second.adapter);
-      expect(second.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
+      expect(second.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
       expect(resumed.getSnapshot().drafts).toEqual([draft.value]);
       expect(resumed.saveGoal('Stale edit.', '', draft.value.id, details, 2).ok).toBe(false);
       const agent = resumed.publishDraft(draft.value.id, draft.value.revision);

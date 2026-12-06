@@ -24,7 +24,7 @@ function decodeText(bytes: Uint8Array) {
   return new TextDecoder(encoding, { fatal: true }).decode(bytes);
 }
 
-function readWordText(bytes: Uint8Array) {
+function readWordText(bytes: Uint8Array, textLimit: number) {
   let documentFound = false;
   const entries = unzipSync(bytes, {
     filter({ name, size, originalSize }) {
@@ -44,7 +44,7 @@ function readWordText(bytes: Uint8Array) {
   let inText = false;
   const append = (part: string) => {
     const value = text ? part : part.trimStart();
-    const available = attachmentTextLimit + 1 - text.length;
+    const available = textLimit + 1 - text.length;
     text += value.slice(0, available);
     if (value.length > available && value.slice(available).trim()) partial = true;
   };
@@ -72,16 +72,20 @@ function readWordText(bytes: Uint8Array) {
   return { text, partial };
 }
 
-export function readContextDocument(name: string, bytes: Uint8Array) {
+export function readContextDocument(
+  name: string,
+  bytes: Uint8Array,
+  textLimit = attachmentTextLimit,
+) {
   const extension = fileExtension(name);
   if (extension === 'docx') {
     let extracted: ReturnType<typeof readWordText>;
     try {
-      extracted = readWordText(bytes);
+      extracted = readWordText(bytes, textLimit);
     } catch {
       throw new Error('Could not read this Word document. Try exporting it as plain text.');
     }
-    return prepareAttachment(name, extracted.text, extracted.partial);
+    return prepareAttachment(name, extracted.text, extracted.partial, textLimit);
   }
   if (!textFileExtensions.includes(extension))
     throw new Error('Choose one of the supported file formats.');
@@ -91,5 +95,5 @@ export function readContextDocument(name: string, bytes: Uint8Array) {
   } catch {
     throw new Error('Could not read this text file. Save it in UTF-8 and try again.');
   }
-  return prepareAttachment(name, text);
+  return prepareAttachment(name, text, false, textLimit);
 }

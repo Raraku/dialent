@@ -17,6 +17,7 @@ import type {
   WebContextBlock,
 } from '@/domain/contracts';
 import type { PracticeVisual } from '@/domain/practice-visual';
+import type { SavedAttachment } from '@/domain/attachments';
 
 // Contracts only in Phase 3. Durable implementations belong to Phase 5.
 export interface AgentsRepository {
@@ -57,6 +58,7 @@ export type ModelRequest = {
   practiceVisual?: { previous?: PracticeVisual };
   webContextImport?: 'search' | 'recent';
   recentWebBlocks?: readonly WebContextBlock[];
+  savedAttachments?: readonly SavedAttachment[];
 };
 export interface TextGenerationPort {
   stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<EventEnvelope<ModelEvent>>;

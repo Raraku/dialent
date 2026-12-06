@@ -14,8 +14,8 @@ export interface LocalDatabase {
 export function migrateDatabase(db: LocalDatabase) {
   // The caller validates the restored library before committing this migration.
   const version = db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version;
-  if (version === 16) return;
-  if (version === undefined || version < 0 || version > 16)
+  if (version === 17) return;
+  if (version === undefined || version < 0 || version > 17)
     throw new Error('Unsupported local database version.');
   if (version === 0)
     db.execSync(`
@@ -217,6 +217,12 @@ export function migrateDatabase(db: LocalDatabase) {
     db.execSync(
       'ALTER TABLE settings ADD COLUMN firecrawl_enabled INTEGER NOT NULL DEFAULT 0 CHECK (firecrawl_enabled IN (0, 1));',
     );
+  const agentColumns = db.getAllSync<{ name: string }>('PRAGMA table_info(agents)');
+  if (!agentColumns.some((column) => column.name === 'attachments'))
+    db.execSync(`
+      ALTER TABLE agents ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'
+        CHECK (json_valid(attachments) AND json_type(attachments) = 'array');
+    `);
   db.execSync(`
     CREATE TABLE IF NOT EXISTS paths (
       id TEXT PRIMARY KEY NOT NULL,
@@ -225,6 +231,6 @@ export function migrateDatabase(db: LocalDatabase) {
         AND json_extract(record, '$.id') = id
         AND json_extract(record, '$.revision') = revision)
     );
-    PRAGMA user_version = 16;
+    PRAGMA user_version = 17;
   `);
 }

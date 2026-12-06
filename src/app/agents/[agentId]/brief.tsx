@@ -4,6 +4,7 @@ import type { Agent } from '@/domain/contracts';
 import { View } from 'react-native';
 import { AgentBriefEditor, NotesEditor } from '@/features/agents/brief-editor';
 import { practiceIsOpen } from '@/features/agents/use-draft-dictation';
+import { AgentAttachmentsEditor } from '@/features/conversations/conversation-attachments';
 import { usePreview } from '@/preview/store';
 import { AppText, Screen } from '@/ui/primitives';
 import { Group, ListRow, MissingRecord, pageStyles } from '@/ui/repartee';
@@ -20,6 +21,7 @@ export default function AgentBriefScreen() {
   const [editingNotes, setEditingNotes] = useState<Agent | null>(
     notes === '1' ? (agent ?? null) : null,
   );
+  const [editingAttachments, setEditingAttachments] = useState<Agent | null>(null);
   const { colors } = useTheme();
   if (!agent)
     return (
@@ -69,10 +71,21 @@ export default function AgentBriefScreen() {
             value={agent.notes ? 'Read or edit' : 'Add notes'}
             icon="document-text-outline"
             onPress={() => setEditingNotes(agent)}
+          />
+          <ListRow
+            label="Attachments"
+            value={agent.attachments?.length ? String(agent.attachments.length) : 'Add files'}
+            icon="attach-outline"
+            onPress={() => setEditingAttachments(agent)}
             last
           />
         </Group>
         {Boolean(agent.notes) && <AppText>{agent.notes}</AppText>}
+        {agent.attachments?.map((file, index) => (
+          <AppText key={index} kind="caption" muted>
+            {file.name}
+          </AppText>
+        ))}
       </Screen>
       {editing && (
         <AgentBriefEditor
@@ -113,6 +126,16 @@ export default function AgentBriefScreen() {
           localStorage={store.localStorage}
           onClose={() => setEditingNotes(null)}
           onSave={(value) => store.saveNotes(editingNotes.id, value, editingNotes.notes_revision)}
+        />
+      )}
+      {editingAttachments && (
+        <AgentAttachmentsEditor
+          attachments={editingAttachments.attachments ?? []}
+          localStorage={store.localStorage}
+          onClose={() => setEditingAttachments(null)}
+          onSave={(files) =>
+            store.saveAgentAttachments(editingAttachments.id, files, editingAttachments)
+          }
         />
       )}
     </>

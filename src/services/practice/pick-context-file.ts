@@ -1,10 +1,17 @@
-import { attachmentFileLimit, documentFileExtensions, type PickedAttachment } from './attachments';
+import {
+  attachmentFileLimit,
+  attachmentTextLimit,
+  documentFileExtensions,
+  type PickedAttachment,
+} from './attachments';
 import { readContextDocument } from './read-context-document';
 
 export const attachmentFormats =
   'Word (.docx), TXT, Markdown, CSV, TSV, JSON, YAML, XML and log files.';
 
-export async function pickContextFile(): Promise<PickedAttachment | null> {
+export async function pickContextFile(
+  textLimit = attachmentTextLimit,
+): Promise<PickedAttachment | null> {
   const file = await new Promise<File | null>((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -26,5 +33,5 @@ export async function pickContextFile(): Promise<PickedAttachment | null> {
   });
   if (!file) return null;
   if (file.size > attachmentFileLimit) throw new Error('Choose a file under 10 MB.');
-  return readContextDocument(file.name, new Uint8Array(await file.arrayBuffer()));
+  return readContextDocument(file.name, new Uint8Array(await file.arrayBuffer()), textLimit);
 }

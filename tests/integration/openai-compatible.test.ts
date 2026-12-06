@@ -79,6 +79,89 @@ const delta = (content: string) => ({
 const terminal = { choices: [{ index: 0, finish_reason: 'stop', delta: {} }] };
 
 describe('OpenAI-compatible connection', () => {
+  it('shares only the catalog until the model requests a saved attachment passage', async () => {
+    const opening = 'PRIVATE_FIRST_SECTION '.repeat(170);
+    const passage = 'The compact furnace reaches 820 degrees.';
+    const call = {
+      id: 'call_attachment',
+      type: 'function',
+      function: {
+        name: 'read_agent_attachment',
+        arguments: JSON.stringify({ reads: [{ id: 1, query: 'compact furnace' }] }),
+      },
+    };
+    const send = vi
+      .fn<FetchTransport>()
+      .mockResolvedValueOnce(
+        Response.json({
+          choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [call] } }],
+          usage,
+        }),
+      )
+      .mockResolvedValueOnce(wire(sse(delta(content), terminal, { choices: [], usage }, '[DONE]')));
+    const input = {
+      ...request,
+      savedAttachments: [
+        { name: 'Lab manual.md', text: opening + passage, excerpt: false },
+        { name: 'Other.txt', text: 'UNREQUESTED FILE CONTENT', excerpt: false },
+      ],
+    };
+    const searchWeb = vi.fn();
+    const events = await collect(provider(send, { searchWeb }), undefined, input);
+    const first = JSON.parse(String(send.mock.calls[0]![1].body));
+    expect(first).toMatchObject({
+      tools: [
+        { type: 'function', function: { name: 'web_search' } },
+        { type: 'function', function: { name: 'read_agent_attachment' } },
+      ],
+      stream: false,
+    });
+    expect(JSON.stringify(first.messages)).toContain('Lab manual.md');
+    expect(JSON.stringify(first.messages)).not.toContain('PRIVATE_FIRST_SECTION');
+    expect(JSON.stringify(first.messages)).not.toContain(passage);
+
+    const second = JSON.parse(String(send.mock.calls[1]![1].body));
+    expect(second.tools).toBeUndefined();
+    expect(searchWeb).not.toHaveBeenCalled();
+    expect(second.stream).toBe(true);
+    const tool = second.messages.at(-1);
+    expect(tool).toMatchObject({ role: 'tool', tool_call_id: call.id });
+    expect(JSON.parse(tool.content).passages[0]).toMatchObject({
+      id: 1,
+      name: 'Lab manual.md',
+      text: expect.stringContaining(passage),
+      next_offset: null,
+    });
+    expect(JSON.stringify(second.messages)).not.toContain('UNREQUESTED FILE CONTENT');
+    expect(events.at(-1)?.payload).toMatchObject({
+      type: 'response.completed',
+      input_tokens: 22,
+      output_tokens: 8,
+    });
+  });
+
+  it('keeps ordinary practice available if the endpoint rejects attachment tools', async () => {
+    const send = vi
+      .fn<FetchTransport>()
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            error: { code: 'unsupported_parameter', param: 'tools' },
+          },
+          { status: 400 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json(completion));
+    const events = await collect(provider(send), undefined, {
+      ...request,
+      savedAttachments: [{ name: 'Private filename.txt', text: 'LOCAL ONLY', excerpt: false }],
+    });
+    const fallback = JSON.parse(String(send.mock.calls[1]![1].body));
+    expect(fallback.tools).toBeUndefined();
+    expect(JSON.stringify(fallback.messages)).not.toContain('Private filename');
+    expect(events.at(-1)?.payload.type).toBe('response.completed');
+  });
+
   it.each(['json', 'streaming'])(
     'delivers narration and a visual through %s without requiring tools',
     async (format) => {
