@@ -244,7 +244,7 @@ export function EndpointPanel({
         return;
       }
       if (AppState.currentState !== 'active') {
-        setNotice('Details saved. Run the connection test while Repartee is open.');
+        setNotice('Details saved. Run the connection test while Dialent is open.');
         return;
       }
       probe.current = controller;
@@ -455,7 +455,7 @@ export function EndpointPanel({
       ) : (
         <>
           <AppText muted>
-            Repartee uses your own API key. Text goes straight to your provider and usage is billed
+            Dialent uses your own API key. Text goes straight to your provider and usage is billed
             to your account.
           </AppText>
           <Field

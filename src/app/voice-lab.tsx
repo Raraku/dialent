@@ -37,7 +37,7 @@ export default function VoiceLabScreen() {
       <Screen>
         <AppText kind="title">Voice lab</AppText>
         <Notice title="Native development build needed">
-          Open this test in the latest Repartee development build for iPhone.
+          Open this test in the latest Dialent development build for iPhone.
         </Notice>
       </Screen>
     );

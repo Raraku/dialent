@@ -78,7 +78,7 @@ export function Masthead({
         )}
         {home && width >= 370 && !largeText && (
           <AppText numberOfLines={1} style={[styles.wordmark, { color: colors.accent }]}>
-            Repartee
+            Dialent
           </AppText>
         )}
         <View

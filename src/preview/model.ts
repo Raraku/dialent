@@ -266,7 +266,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
         ok: false,
         error: {
           code: 'interaction_busy',
-          message: 'Finish the local reset before using Repartee.',
+          message: 'Finish the local reset before using Dialent.',
         },
       };
     const prune =

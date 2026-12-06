@@ -92,7 +92,7 @@ export function PageHeader({
               accessible={false}
             />
             <AppText style={{ fontFamily: fonts.serif, fontSize: 21, color: colors.accent }}>
-              Repartee
+              Dialent
             </AppText>
           </View>
         ) : (

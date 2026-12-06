@@ -137,7 +137,7 @@ export function SpeechSettingsScreen({ tab }: { tab: Tab }) {
           {tab === 'recognition' ? 'How you’re heard' : 'How your partner sounds'}
         </AppText>
         <Notice title="Choose speech settings on your iPhone">
-          Open the latest Repartee iPhone build to choose Apple recognition, download recognition
+          Open the latest Dialent iPhone build to choose Apple recognition, download recognition
           models, and preview installed voices.
         </Notice>
         <AppText muted>
@@ -486,7 +486,7 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
             {preferences.voiceIdentifier &&
               preferences.voiceIdentifier !== options.selectedVoiceIdentifier && (
                 <Notice title="Saved voice unavailable">
-                  A downloaded voice may have been removed. Repartee is using the best available
+                  A downloaded voice may have been removed. Dialent is using the best available
                   voice for this language.
                 </Notice>
               )}
@@ -568,7 +568,7 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
         onPress={() =>
           void Linking.openSettings().catch(() =>
             setError(
-              'Open Repartee in iPhone Settings to manage microphone and speech permissions.',
+              'Open Dialent in iPhone Settings to manage microphone and speech permissions.',
             ),
           )
         }

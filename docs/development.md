@@ -35,7 +35,9 @@ Use `npm ci`, then `npm run web` for the web preview or `npm run ios` to build l
 
 No `.env` value is required. API keys belong in the local Keychain. The native database lives in `Library/Application Support/Repartee`, marked for backup exclusion. Debug uses `repartee-development.sqlite` and Release uses `repartee.sqlite`. Tests create temporary databases. The browser's **Reset sample data** restores fixtures. `npm run clean` removes `.expo`, bundle outputs, and test reports.
 
-Expo prebuild generates the native directories. The committed [app config](../app.json) supplies version 0.1.0, build 1, the provisional bundle identifier `app.repartee.mobile`, and the iOS permission copy. The [branding assets](../assets/branding/) use the supplied design’s speech bubbles and fingerprint. The native launch screen uses a different canvas and mark color for each appearance. Verify launch artwork in a Release build. [Expo splash screen and app icon](https://docs.expo.dev/develop/user-interface/splash-screen-and-app-icon/)
+Expo prebuild generates the native directories. The committed [app config](../app.json) supplies version 0.1.0, build 1, the bundle identifier `com.eriastudios.dialent`, and the iOS permission copy. The [branding assets](../assets/branding/) use the supplied design’s speech bubbles and fingerprint. The native launch screen uses a different canvas and mark color for each appearance. Verify launch artwork in a Release build. [Expo splash screen and app icon](https://docs.expo.dev/develop/user-interface/splash-screen-and-app-icon/)
+
+Dialent uses `com.eriastudios.dialent` for new builds. Older development builds installed under `app.repartee.mobile` have a separate iOS app container and Keychain identity. Keep those installations if you still need to access their libraries or credentials.
 
 ### Clean iOS simulator builds
 
@@ -48,14 +50,14 @@ npx expo prebuild --clean --no-install --platform ios
 pod install --project-directory=ios --no-repo-update
 derived=$(mktemp -d)
 for configuration in Debug Release; do
-  xcodebuild -workspace ios/Repartee.xcworkspace -scheme Repartee \
+  xcodebuild -workspace ios/Dialent.xcworkspace -scheme Dialent \
     -configuration "$configuration" -sdk iphonesimulator \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" \
     ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES build
 done
 ```
 
-The app is at `$derived/Build/Products/<configuration>-iphonesimulator/Repartee.app`. Build each configuration in sequence because CocoaPods switches precompiled frameworks in the same generated `ios/Pods` directory.
+The app is at `$derived/Build/Products/<configuration>-iphonesimulator/Dialent.app`. Build each configuration in sequence because CocoaPods switches precompiled frameworks in the same generated `ios/Pods` directory.
 
 ## Verification evidence
 

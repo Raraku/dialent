@@ -20,7 +20,7 @@ module.exports = ({ config }) => {
     'internmap',
   ];
   const sources = {
-    Repartee: join(__dirname, 'LICENSE'),
+    Dialent: join(__dirname, 'LICENSE'),
     'Native date and time picker': join(
       dirname(require.resolve('@react-native-community/datetimepicker/package.json')),
       'LICENSE.md',

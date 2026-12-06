@@ -60,7 +60,7 @@ function ResetRecovery({ store }: { store: PreviewStore }) {
   return (
     <StartupScreen>
       <Notice title={error ? 'Local reset needs attention' : 'Clearing local data'}>
-        {error || 'Repartee is removing saved credentials and device alerts.'}
+        {error || 'Dialent is removing saved credentials and device alerts.'}
       </Notice>
       {Boolean(error) && (
         <Button
@@ -128,7 +128,7 @@ export function PreviewProvider({ children }: PropsWithChildren) {
           <>
             <AppText kind="title">Your library couldn’t be opened.</AppText>
             <AppText muted>
-              Nothing has been deleted. Try again, or restart Repartee. Freeing up storage on your
+              Nothing has been deleted. Try again, or restart Dialent. Freeing up storage on your
               iPhone can help.
             </AppText>
             <Button
@@ -142,7 +142,7 @@ export function PreviewProvider({ children }: PropsWithChildren) {
               label="Copy error details"
               onPress={() => {
                 void copyDiagnostics(
-                  'Repartee 0.1.0\nError: local_library_open_failed\nNo library contents or credentials included.',
+                  'Dialent 0.1.0\nError: local_library_open_failed\nNo library contents or credentials included.',
                 ).then((ok) =>
                   setCopied(ok ? 'Error details copied.' : 'Could not copy error details.'),
                 );
@@ -151,7 +151,7 @@ export function PreviewProvider({ children }: PropsWithChildren) {
             {Boolean(copied) && <AppText accessibilityLiveRegion="polite">{copied}</AppText>}
           </>
         ) : (
-          <AppText accessibilityLiveRegion="polite">Opening Repartee…</AppText>
+          <AppText accessibilityLiveRegion="polite">Opening Dialent…</AppText>
         )}
       </StartupScreen>
     );

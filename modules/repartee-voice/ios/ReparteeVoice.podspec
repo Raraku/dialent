@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name = 'ReparteeVoice'
   s.version = '0.1.0'
-  s.summary = 'On-device voice experiment for Repartee'
+  s.summary = 'On-device voice experiment for Dialent'
   s.description = 'Apple Speech and AVFoundation for a local Expo voice experiment.'
   s.license = { :type => 'MIT', :file => '../../../LICENSE' }
   s.author = 'Repartee contributors'

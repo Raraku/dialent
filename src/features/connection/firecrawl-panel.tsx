@@ -62,8 +62,8 @@ export function FirecrawlPanel() {
         Search results go to your AI endpoint. Firecrawl may charge for searches.
       </AppText>
       <AppText muted>
-        Requires a model with Chat Completions function calling. Repartee saves the Firecrawl API
-        key in this iPhone’s Keychain.
+        Requires a model with Chat Completions function calling. Dialent saves the Firecrawl API key
+        in this iPhone’s Keychain.
       </AppText>
       <AppText accessibilityLiveRegion="polite">
         {activity === 'loading'

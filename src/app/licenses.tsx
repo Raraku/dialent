@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 import { AppText, Notice, Screen } from '@/ui/primitives';
 import { BottomSheet, Group, ListRow } from '@/ui/repartee';
 const licenseNames: Record<string, string> = {
-  Repartee: 'MIT License',
+  Dialent: 'MIT License',
   Inter: 'SIL Open Font License 1.1',
   Newsreader: 'SIL Open Font License 1.1',
   Ionicons: 'MIT License',

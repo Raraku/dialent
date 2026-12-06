@@ -132,7 +132,7 @@ export function createRecapJobs({ store, isForeground, resolveProvider }: Option
     if (!isForeground())
       return {
         ok: false,
-        error: { code: 'cancelled', message: 'Keep Repartee open while generating a recap.' },
+        error: { code: 'cancelled', message: 'Keep Dialent open while generating a recap.' },
       };
     const practice = store.getSnapshot().activeSession;
     if (active || (practice && ['created', 'active', 'paused'].includes(practice.status)))

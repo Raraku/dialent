@@ -75,7 +75,7 @@ export function voicePreference(
 export function voiceRefreshSummary(voices: readonly AppleVoice[], locale: string) {
   const matching = voicesForLanguage(voices, locale);
   if (!matching.length)
-    return 'No voices for this language are available to Repartee. Choose another language or download a voice in iPhone Settings.';
+    return 'No voices for this language are available to Dialent. Choose another language or download a voice in iPhone Settings.';
   const improved = matching.filter((voice) => voice.quality !== 'standard').length;
   return `Voice list updated. ${matching.length} ${matching.length === 1 ? 'voice is' : 'voices are'} available for this language, including ${improved} Enhanced or Premium. All accents are included.`;
 }

@@ -296,7 +296,7 @@ export default function SetupScreen() {
               {store.localStorage && Boolean(voiceIssue) && (
                 <Notice title={denied ? 'Conversations need the microphone.' : 'Before you speak'}>
                   {denied
-                    ? 'Microphone or speech access is off for Repartee. You can still create and edit agents by typing.'
+                    ? 'Microphone or speech access is off for Dialent. You can still create and edit agents by typing.'
                     : voiceIssue}
                 </Notice>
               )}
@@ -318,7 +318,7 @@ export default function SetupScreen() {
                   label="Open iOS Settings"
                   onPress={() =>
                     void Linking.openSettings().catch(() =>
-                      setError('Open Repartee in iOS Settings to manage permissions.'),
+                      setError('Open Dialent in iOS Settings to manage permissions.'),
                     )
                   }
                 />

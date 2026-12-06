@@ -664,7 +664,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
           "renderedInBackground": renderedInBackground
         ]
         event(op, "playback.started", fields: ["comparison": measurement])
-        NSLog("Repartee Voice Lab %@ first rendered audio %.1f ms (background request: %@, render: %@)",
+        NSLog("Dialent Voice Lab %@ first rendered audio %.1f ms (background request: %@, render: %@)",
               voice, milliseconds, String(requestedInBackground), String(renderedInBackground))
       } finished: { [weak self, weak op] error in
         guard let self, let op, operation === op else { return }
@@ -727,7 +727,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
 
   private func requireIdle(conversation: String? = nil) throws {
     guard canUseAudio(conversation) else {
-      throw failure("Keep Repartee in the foreground while testing voice.")
+      throw failure("Keep Dialent in the foreground while testing voice.")
     }
     guard operation == nil, installing == nil, !requestingPermissions else {
       throw failure("Stop the current voice test before starting another.")

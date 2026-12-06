@@ -95,7 +95,7 @@ export default function RevisitScheduleScreen() {
         setPermission(await requestReminderPermission());
       if (store.localStorage && !(await refreshReminderNotifications())) {
         setError(
-          'The schedule was saved, but the device notification could not be updated. Reopen Repartee to try again.',
+          'The schedule was saved, but the device notification could not be updated. Reopen Dialent to try again.',
         );
         return;
       }
@@ -182,14 +182,14 @@ export default function RevisitScheduleScreen() {
           {notify && permission === 'denied' && (
             <>
               <AppText muted>
-                Notifications are off for Repartee in iOS Settings. The agent will still show as due
+                Notifications are off for Dialent in iOS Settings. The agent will still show as due
                 on your home screen.
               </AppText>
               <TextLink
                 label="Open iOS Settings"
                 onPress={() =>
                   void Linking.openSettings().catch(() =>
-                    setError('Open Repartee in iOS Settings to allow notifications.'),
+                    setError('Open Dialent in iOS Settings to allow notifications.'),
                   )
                 }
               />

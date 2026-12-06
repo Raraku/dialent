@@ -1,4 +1,4 @@
-# Repartee
+# Dialent
 
 An open-source Expo / React Native app for conversations that help you understand a subject, keep it fresh, or prepare to speak about it.
 
@@ -14,7 +14,7 @@ To let agents look up current information during practice, open **Settings → A
 
 With a saved global OpenRouter connection (`https://openrouter.ai/api/v1`) and a model that supports tool calling, you can enable **OpenRouter web search and fetch** in **Settings → AI connection**. It uses your saved OpenRouter key and takes priority over Firecrawl for practice replies when both are enabled. OpenRouter uses Exa for search and its own fetch engine to read public pages. [OpenRouter web search](https://openrouter.ai/docs/guides/features/server-tools/web-search), [OpenRouter web fetch](https://openrouter.ai/docs/guides/features/server-tools/web-fetch)
 
-During practice, ask “Search for Roman amphitheatres and save the relevant sections” or say “Save those search results” after a lookup. The model selects up to three source blocks by ID. Repartee saves their original text and links under **What it remembers**, even with transcripts off. Firecrawl can retrieve page sections for a combined search-and-save request. OpenRouter imports excerpts it returns in citations. [OpenRouter web search](https://openrouter.ai/docs/guides/features/server-tools/web-search)
+During practice, ask “Search for Roman amphitheatres and save the relevant sections” or say “Save those search results” after a lookup. The model selects up to three source blocks by ID. Dialent saves their original text and links under **What it remembers**, even with transcripts off. Firecrawl can retrieve page sections for a combined search-and-save request. OpenRouter imports excerpts it returns in citations. [OpenRouter web search](https://openrouter.ai/docs/guides/features/server-tools/web-search)
 
 Spoken practice uses on-device recognition and native playback. Transcript saving is optional. A saved recap can suggest the focus for your next conversation. See [simulator verification](docs/development.md#verification-evidence) and the [implementation plan](docs/mvp-plan.md) for the remaining feature and device checks.
 
@@ -41,7 +41,7 @@ For a connected iPhone with Developer Mode enabled:
 npm run ios:device
 ```
 
-Choose your signing team in the generated Xcode project if required, then rerun. The provisional bundle identifier is `app.repartee.mobile`; change it before distribution if needed. No cloud build, Expo account, or paid inference is needed for this fixture preview. See [development and verification](docs/development.md) for the verified simulator setup and remaining physical-device checks.
+Choose your signing team in the generated Xcode project if required, then rerun. The iOS bundle identifier is `com.eriastudios.dialent`. No cloud build, Expo account, or paid inference is needed for this fixture preview. See [development and verification](docs/development.md) for the verified simulator setup and remaining physical-device checks.
 
 After installing a native development build, start Metro with:
 

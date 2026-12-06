@@ -1,6 +1,6 @@
 # Voice lab
 
-This development-only screen tests Phase 04 with authored replies and an optional user-configured endpoint. Open **Settings → Open voice lab** in the iPhone development build. The regular conversation and agent setup screens remain fixture previews.
+This development-only screen tests Phase 04 with authored replies and an optional user-configured endpoint. Open **Settings → Voice lab** in the iPhone development build. The regular conversation and agent setup screens remain fixture previews.
 
 ## Compare Martha and Phonon
 

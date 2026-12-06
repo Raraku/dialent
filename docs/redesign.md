@@ -1,8 +1,8 @@
 # Redesign implementation
 
 The 11 November redesign supersedes the original screen designs and navigation.
-The authoritative references are [the complete screen canvas](../design/redesign/Repartee%20Redesign.dc.html)
-and [the interactive prototype](../design/redesign/Repartee%20Prototype.dc.html).
+The authoritative references are [the complete screen canvas](../design/redesign/Dialent%20Redesign.dc.html)
+and [the interactive prototype](../design/redesign/Dialent%20Prototype.dc.html).
 The prototype demonstrates interactions with sample dialogue; production speech,
 inference, persistence and error handling must remain real.
 
@@ -370,7 +370,7 @@ processes and port were verified clear.
 
 ### Paths
 
-[Section 5 of the design canvas](../design/redesign/Repartee%20Redesign.dc.html#t5)
+[Section 5 of the design canvas](../design/redesign/Dialent%20Redesign.dc.html#t5)
 extends the existing New agent flow. AI-guided creation can suggest a path
 when one goal benefits from several distinct stages. The single-agent choice
 remains beside it. Review allows editing and reordering the modules and

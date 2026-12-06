@@ -42,7 +42,7 @@ test('settings opens separate recognition and voice tabs', async ({ page }) => {
   await expect(
     page.getByRole('heading', { name: 'How your partner sounds', exact: true }),
   ).toBeVisible();
-  await expect(page.getByText(/Open the latest Repartee iPhone build/)).toBeVisible();
+  await expect(page.getByText(/Open the latest Dialent iPhone build/)).toBeVisible();
 });
 
 test('typed creation saves and resumes a private goal and notes', async ({ page }) => {

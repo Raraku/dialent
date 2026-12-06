@@ -14,7 +14,7 @@ export default function ConnectionScreen() {
         <>
           <AppText kind="title">Connect AI</AppText>
           <AppText muted>
-            Repartee uses your own API key. Set up your OpenAI-compatible connection in the iPhone
+            Dialent uses your own API key. Set up your OpenAI-compatible connection in the iPhone
             app. Your key stays in Keychain.
           </AppText>
         </>

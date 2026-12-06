@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name = 'ReparteeStorage'
   s.version = '0.1.0'
-  s.summary = 'Private database directory for Repartee'
+  s.summary = 'Private database directory for Dialent'
   s.description = 'Creates an iOS application support directory excluded from backups.'
   s.license = { :type => 'MIT', :file => '../../../LICENSE' }
   s.author = 'Repartee contributors'

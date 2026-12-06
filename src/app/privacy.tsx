@@ -92,7 +92,7 @@ export default function PrivacyScreen() {
           </View>
         ))}
         <AppText kind="caption" muted>
-          Files are read on this phone. Repartee sends the reviewed text and filename for the
+          Files are read on this phone. Dialent sends the reviewed text and filename for the
           conversation, then discards the attachment. The discussion may appear in transcripts or
           recaps.
         </AppText>

@@ -474,7 +474,7 @@ export function AgentBriefEditor({
                   onStart={() => void dictation.start('answer', setRequest)}
                 />
                 <AppText muted>
-                  Repartee sends the brief and your edit request to the saved AI endpoint. The
+                  Dialent sends the brief and your edit request to the saved AI endpoint. The
                   proposal is saved for review.
                 </AppText>
                 {guide.endpoint && (

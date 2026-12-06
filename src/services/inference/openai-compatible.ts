@@ -203,7 +203,7 @@ export function modelErrorMessage(code: AppErrorCode): string {
     case 'text_sharing_required':
       return 'Open AI connection in Settings and allow sending your text to this endpoint.';
     case 'private_transport_unavailable':
-      return 'Private AI requests are unavailable. Relaunch Repartee or install a current build before trying again.';
+      return 'Private AI requests are unavailable. Relaunch Dialent or install a current build before trying again.';
     case 'quota_exceeded':
       return 'The endpoint reported a quota or billing limit. Check your provider’s balance and spending limits.';
     case 'rate_limited':
@@ -219,7 +219,7 @@ export function modelErrorMessage(code: AppErrorCode): string {
     case 'provider_timeout':
       return 'The endpoint did not reply in time. Check the connection before trying again.';
     case 'invalid_response':
-      return 'Repartee could not read a Chat Completions reply.';
+      return 'Dialent could not read a Chat Completions reply.';
     case 'incomplete_reply':
       return 'The endpoint sent text but did not mark the reply complete.';
     case 'reply_token_limit':
@@ -907,7 +907,7 @@ export function createOpenAICompatibleProvider(
             !timedOut && (error instanceof ProviderFailure || error instanceof ResponseBodyError)
               ? error.message
               : code === 'invalid_response'
-                ? 'Repartee could not finish reading the response body.'
+                ? 'Dialent could not finish reading the response body.'
                 : modelErrorMessage(code);
           outcome = 'failed';
           failure = code;
