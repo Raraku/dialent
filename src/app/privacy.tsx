@@ -93,9 +93,10 @@ export default function PrivacyScreen() {
         ))}
         <AppText kind="caption" muted>
           Files are read on this phone. Saved attachments stay with their agent. Your AI provider
-          receives their filenames and any passages it requests. Files added in conversation setup
-          are cleared when that conversation ends. The discussion may appear in transcripts or
-          recaps.
+          can see filenames during practice and receive excerpts when you ask about a file, when it
+          looks up a passage, or when you turn on Use attachments to draft. Files added in
+          conversation setup are cleared when that conversation ends. The discussion may appear in
+          transcripts or recaps.
         </AppText>
         <AppText kind="caption" muted>
           Full transcript saving is optional. With saving off, finished conversation text stays in
