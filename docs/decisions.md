@@ -22,8 +22,8 @@ Updated 10 November 2026. The MVP has simulator builds and local fixture verific
 
 | Area | Working decision | Reason |
 | --- | --- | --- |
-| Release | Repartee working name, iOS first, English, local development then private pilot. | Preserves the existing initial boundary; device/OS support follows Phase 04. |
-| Local identity | No Repartee account or sign-in. | The installation can own saved agents without hosted identity. |
+| Release | Dialent, iOS first, English, local development then private pilot. | Preserves the existing initial boundary; device/OS support follows Phase 04. |
+| Local identity | No Dialent account or sign-in. | The installation can own saved agents without hosted identity. |
 | Storage | SQLite for structured content; SecureStore for the API key; no cloud sync/backup service. | Supports continuity without recurring operator infrastructure. |
 | Transcript saving | Off by default for setup and practice; selected before each interaction. | Retains useful agent context without requiring raw dialogue storage. |
 | Drafts | Save current structured draft; raw dialogue only if opted in, purged at activation/discard/expiry. Expire inactive drafts after 30 days during local cleanup. | Resumable creation without a hidden permanent transcript. |

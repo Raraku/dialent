@@ -78,7 +78,7 @@ function Bars({
           </SvgText>
         </G>
       ))}
-      {visual.bars.map(({ label, value }) => {
+      {visual.bars.map(({ label, value, emphasis }) => {
         const row = y(label)!;
         const labelY = row + y.bandwidth() / 2 + 4;
         const edge = x(value);
@@ -90,6 +90,7 @@ function Bars({
               textAnchor="end"
               fill={colors.text}
               fontSize={fontSize}
+              fontWeight={emphasis ? 'bold' : 'normal'}
             >
               {fitLabel(label, left - 9)}
             </SvgText>
@@ -98,7 +99,7 @@ function Bars({
               y={row}
               width={Math.abs(edge - baseline)}
               height={y.bandwidth()}
-              fill={colors.accent}
+              fill={emphasis ? colors.text : colors.accent}
               rx={2}
             />
             <SvgText
@@ -192,7 +193,13 @@ function Lines({
         strokeLinecap="round"
       />
       {visual.points.map((point) => (
-        <Circle key={point.x} cx={x(point.x)} cy={y(point.y)} r={2.7} fill={colors.accent} />
+        <Circle
+          key={point.x}
+          cx={x(point.x)}
+          cy={y(point.y)}
+          r={point.emphasis ? 5 : 2.7}
+          fill={point.emphasis ? colors.text : colors.accent}
+        />
       ))}
       <SvgText
         x={width / 2}

@@ -84,6 +84,123 @@ function fixture(reply: unknown, finish = 'stop') {
 }
 
 describe('goal discovery', () => {
+  it('tells the model to cite retained stated fields in source_ids on a follow-up', async () => {
+    const paths = ['knowledge_area', 'scope.include.0'];
+    const initial = validateGuidance(
+      {
+        ...proposal,
+        next_question: 'Is this the objective you want?',
+        origins: proposal.origins.map((entry) =>
+          paths.includes(entry.path)
+            ? { ...entry, origin: 'stated', source_ids: ['goal'] }
+            : { ...entry, origin: 'suggested', source_ids: [] },
+        ),
+      },
+      new Set(['goal']),
+    );
+    if (!initial) throw new Error('Expected valid initial guidance');
+    const response = {
+      ...proposal,
+      origins: initial.origins.map(({ path, origin }) => ({
+        path,
+        origin,
+        source_ids: origin === 'stated' ? ['previous_stated'] : [],
+      })),
+    };
+    const followUp = {
+      ...context,
+      details: { ...details, guidance: initial },
+      answer: 'Yes',
+      revision: 2,
+    };
+    const { provider, fetch } = fixture(response);
+    const result = await generateDraft(provider, followUp, new AbortController().signal);
+    const { messages } = JSON.parse(String(fetch.mock.calls[0]?.[1].body));
+    expect(messages[0].content).toContain(
+      '{"path":"scope.include.0","origin":"stated","source_ids":["previous_stated"]}',
+    );
+    expect(JSON.parse(messages[1].content).sources.previous_stated).toEqual({
+      knowledge_area: candidate.knowledge_area,
+      'scope.include.0': candidate.scope.include[0],
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      value: { guidance: { origins: initial.origins, next_question: null } },
+    });
+
+    const mislabelled = {
+      ...response,
+      origins: response.origins.map((item) =>
+        item.path === 'default_intention'
+          ? {
+              path: 'candidate.default_intention',
+              origin: 'stated',
+              source_ids: ['previous_user_fields'],
+            }
+          : { ...item, path: `candidate.${item.path}` },
+      ),
+    };
+    const olderFormat = {
+      ...response,
+      origins: response.origins.map((item) =>
+        item.origin === 'stated'
+          ? { ...item, origin: 'previous_stated', source_ids: ['previous_guidance'] }
+          : item,
+      ),
+    };
+    const replay = (reply: unknown) =>
+      generateDraft(
+        fixture('```json\n' + JSON.stringify(reply) + '\n```').provider,
+        followUp,
+        new AbortController().signal,
+      );
+    expect(await replay(mislabelled)).toEqual(result);
+    expect(await replay(olderFormat)).toEqual(result);
+    expect(
+      await replay({ ...mislabelled, candidate: { ...candidate, default_intention: 'build' } }),
+    ).toMatchObject({ ok: false, error: { code: 'invalid_response' } });
+    expect(
+      await replay({ ...mislabelled, origins: [...mislabelled.origins, response.origins[0]] }),
+    ).toMatchObject({ ok: false, error: { code: 'invalid_response' } });
+  });
+
+  it('shares attachment excerpts during drafting only when requested and keeps the saved file', async () => {
+    const text = '"General introduction."\n'.repeat(300) + 'Specimen label: BASALT-71.';
+    const attachments = [{ name: 'specimen.txt', text, excerpt: false }];
+    const { provider, fetch } = fixture(proposal);
+    const response = await generateDraft(
+      provider,
+      { ...context, details: { ...details, attachments } },
+      new AbortController().signal,
+    );
+    expect(response).toMatchObject({ ok: true, value: { attachments, guidance: { candidate } } });
+    expect(fetch.mock.calls[0]?.[1].body).not.toContain(attachments[0]!.name);
+    expect(fetch.mock.calls[0]?.[1].body).not.toContain('BASALT-71');
+
+    const optedIn = await generateDraft(
+      provider,
+      {
+        ...context,
+        answer: 'What specimen label appears in the document?',
+        details: { ...details, attachments },
+        includeAttachments: true,
+      },
+      new AbortController().signal,
+    );
+    expect(optedIn).toMatchObject({ ok: true, value: { attachments } });
+    const { messages } = JSON.parse(String(fetch.mock.calls[1]?.[1].body));
+    const excerpts = JSON.parse(messages[1].content).sources.attachments;
+    expect(excerpts).toEqual([
+      {
+        name: 'specimen.txt',
+        text: expect.stringContaining('Specimen label: BASALT-71.'),
+        excerpt: true,
+      },
+    ]);
+    expect(JSON.stringify(excerpts).length).toBeLessThanOrEqual(4000);
+    expect(messages[0].content).not.toContain('BASALT-71');
+  });
+
   it('validates path changes against the reviewed modules and leaves applying them to the user', async () => {
     const store = createAppStore(emptySnapshot());
     const draft = store.saveGoal(fourierPath.objective, '', undefined, {
@@ -145,7 +262,26 @@ describe('goal discovery', () => {
     if (!offered.ok) throw new Error(offered.error.message);
     expect(reviewedDraftBrief(openingGoal, offered.value)).toBeTruthy();
     expect(
-      await generate({ ...reply, next_question: 'Which part do you want to understand?' }),
+      await generate({
+        ...reply,
+        next_question: 'Which part would you like to discuss first?',
+        path_proposal: {
+          ...fourierPath,
+          modules: fourierPath.modules.map((module) => ({ ...module, skipped: false })),
+        },
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { guidance: { path_proposal: fourierPath, next_question: null } },
+    });
+    expect(
+      await generate({
+        ...reply,
+        candidate: { ...reply.candidate, primary_objective: null },
+        origins: reply.origins.filter(({ path }) => path !== 'primary_objective'),
+        unresolved: [{ field: 'primary_objective', blocking: true, reason: 'Goal is unclear' }],
+        next_question: 'What do you want to be able to explain?',
+      }),
     ).toMatchObject({ ok: true, value: { guidance: { path_proposal: null } } });
     expect(
       await generate({ ...reply, path_proposal: { ...fourierPath, modules: [] } }),

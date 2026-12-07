@@ -4,7 +4,10 @@ The Go service owns the credit balance and sends managed chat, recognition, and 
 
 ## Start the backend
 
-Use Go 1.24 or newer, a C compiler, the platform SQLite development library, and a writable directory for the database. The example environment file lists all settings. Store the SQLite database on a persistent volume, run one process per database, and back it up. Use a separate database and webhook for sandbox billing.
+Use Go 1.24 or newer. Set `DATABASE_URL` for PostgreSQL. The backend creates its
+ledger tables on startup using the configured database role. Local SQLite
+development uses `DATABASE_PATH`, a C compiler, and the platform SQLite library.
+Use a separate database and webhook for sandbox billing.
 
 ```sh
 cd backend
@@ -19,6 +22,52 @@ go run -tags 'libsqlite3 sqlite_omit_load_extension' .
 Generate `AUTH_SECRET` and `REVENUECAT_WEBHOOK_SECRET` independently with a command such as `openssl rand -hex 32`. Put the service behind HTTPS for the iOS build and RevenueCat. Configure the proxy to allow audio request bodies up to 9 MB, forward event streams without buffering, and rate-limit public requests. Use `GET /healthz` for a health check and `GET /v1/catalog` to inspect the current model and product configuration. The managed catalog offers OpenRouter services when `OPENROUTER_API_KEY` is set.
 
 Set the root Expo `EXPO_PUBLIC_DIALENT_URL` to the HTTPS origin and `EXPO_PUBLIC_REVENUECAT_IOS_API_KEY` to the RevenueCat public iOS SDK key. Enable the Sign in with Apple capability for the bundle identifier, match `APPLE_CLIENT_ID` to that identifier, and build the native iPhone app. The app requests one-time Apple sign-in challenges and uses an opaque server account ID with RevenueCat. Sign in with the same Apple account on another device to access the same balance.
+
+## Coolify
+
+| Environment | API origin                    | `REVENUECAT_ENVIRONMENT` |
+| ----------- | ----------------------------- | ------------------------ |
+| Sandbox     | `https://api-dev.dialent.app` | `SANDBOX`                |
+| Production  | `https://api.dialent.app`     | `PRODUCTION`             |
+
+Each stack has its own PostgreSQL 17 container, persistent `postgres-data` volume,
+database password, and application and webhook secrets. Route the HTTPS domain
+to the API service with port `8080` in Coolify. PostgreSQL is available to its
+API on the stack network.
+
+For a Git-backed resource, select the repository's [Compose file](../compose.yaml)
+in Coolify. Create a separate resource in each environment. Set
+`DIALENT_IMAGE_TAG` to that environment's name, set its RevenueCat environment,
+and use separate random values for `POSTGRES_PASSWORD` and `AUTH_SECRET`.
+The active deployments use **Docker Compose Empty**. To regenerate an inline
+definition from this checkout, run the appropriate command from the repo root.
+
+```sh
+python3 backend/coolify-compose.py sandbox --revenuecat-app-id YOUR_APP_ID
+python3 backend/coolify-compose.py production --revenuecat-app-id YOUR_APP_ID
+```
+
+Use **Edit Compose File** on the existing stack to apply the regenerated
+definition and keep its volume and generated secrets. The public App Store app
+can use the same RevenueCat app ID in both environments.
+
+In each Coolify stack, open **Configuration → Environment Variables**. Enter
+the provider keys in the existing rows and click **Update** on each row.
+
+| Variable               | Managed feature                            |
+| ---------------------- | ------------------------------------------ |
+| `OPENROUTER_API_KEY`   | AI conversations, recaps, and speech       |
+| `OPENROUTER_STT_MODEL` | Optional hosted recognition model          |
+| `OPENROUTER_TTS_MODEL` | Optional hosted voice model supporting MP3 |
+| `OPENROUTER_TTS_VOICE` | Optional voice ID matching that model      |
+
+Restart the stack to load the saved keys. For RevenueCat, use the generated
+`SERVICE_PASSWORD_64_WEBHOOK` from that stack as the bearer token for its
+webhook. Match the RevenueCat environment filter to the stack.
+
+Check `/healthz` for HTTP 204 over HTTPS and `/v1/catalog` for configured models
+and products. Back up each PostgreSQL volume before schema changes, using the
+database's **Backups** page in Coolify.
 
 ## App Store and RevenueCat
 
@@ -50,7 +99,7 @@ Subscription purchases and renewals add credits. Refills are consumable App Stor
 | Dialent recognition | 2 credits per transcribed turn, up to 45 seconds |
 | Dialent voice       | 2 credits per started block of 500 characters    |
 
-Managed rates are configurable on the backend. A multi-step AI operation can use more than one model request. The server reserves credits before contacting a provider, prevents repeated processing of the same request ID, and releases the reservation if the provider fails before delivering a usable result. A stream that already delivered usable output has incurred usage. After an interrupted process the database records outstanding reservations as interrupted for reconciliation. Provider request bodies and responses are not stored in the ledger.
+Managed rates are configurable on the backend. A multi-step AI operation can use more than one model request. The server reserves credits before contacting a provider, prevents repeated processing of the same request ID, and releases the reservation if the provider fails before delivering a usable result. A stream that already delivered usable output has incurred usage. PostgreSQL marks reservations older than three minutes as interrupted on startup and on the account’s next usage. This lets an earlier deployment finish settling recent requests during a restart. Provider request bodies and responses are not stored in the ledger.
 
 The service sends one recording per completed speaking turn and receives the transcript in the same request. `OPENROUTER_STT_MODEL` defaults to Whisper Large V3 Turbo. `OPENROUTER_TTS_MODEL` and `OPENROUTER_TTS_VOICE` default to Kokoro 82M and `af_alloy`. To change the hosted voice, set both variables to a compatible model and voice that return MP3. Set `STT_CREDITS` or `TTS_CREDITS` to `0` to disable that hosted feature. Personal Soniox and ElevenLabs keys are used directly from the iPhone app.
 
@@ -62,3 +111,7 @@ go test -race -tags 'libsqlite3 sqlite_omit_load_extension' ./...
 ```
 
 The backend tests use a temporary database, mock provider responses, and signed-in HTTP flows. The app suite covers its existing local paths, including personal AI credentials and on-device speech state. Live provider calls and StoreKit purchases require signed credentials and a configured sandbox.
+
+Run the same ledger tests against a disposable PostgreSQL database by setting
+`DIALENT_TEST_DATABASE_URL` to its connection URL. Each test creates and removes
+its own schema.

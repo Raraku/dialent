@@ -127,7 +127,11 @@ function VoiceLab({ bridge }: { bridge: VoiceBridge }) {
       <Group>
         <ListRow
           label="Playback"
-          value={capabilities?.playbackAvailable ? 'System voice · Ready' : 'Unavailable'}
+          value={
+            capabilities?.playbackAvailable
+              ? `${capabilities.playbackEngine === 'phonon' ? 'Phonon' : 'System voice'} · Ready`
+              : 'Unavailable'
+          }
         />
         <ListRow
           label="Recognition"

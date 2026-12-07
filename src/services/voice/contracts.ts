@@ -1,6 +1,7 @@
 export type Permission = 'undetermined' | 'granted' | 'denied' | 'restricted';
 
 export type ComparisonVoice = 'martha' | 'phonon';
+export type PlaybackEngine = 'apple' | 'phonon';
 export type ComparisonMeasurement = {
   elapsedMs: number;
   requestedInBackground: boolean;
@@ -14,6 +15,7 @@ export type VoiceCapabilities = {
   speechPermission: Permission;
   microphonePermission: Permission;
   playbackAvailable: boolean;
+  playbackEngine?: PlaybackEngine;
   simulator: boolean;
   recognitionEngine?: 'advanced' | 'standard' | 'unavailable';
   recognitionNeedsDownload?: boolean;

@@ -9,14 +9,14 @@ Decision record, 8 November 2026. Updated after the user narrowed the MVP to one
 | Product | Preserve goal-first agent creation, a reviewable brief and generated instructions, multiple conversations per agent, Build/Refresh/Prepare, optional pasted notes, and guidance without scoring. |
 | Project | Plan an open-source app, as confirmed by the user. Choose the license before publishing code; this decision does not publish the repository. |
 | Delivery | Keep iOS first and English as working defaults. Start with local development builds and a small private pilot. The supported iPhone/OS range follows physical-device testing in Phase 04; public distribution is a later gate. |
-| Accounts | No Repartee account or sign-in. Connecting an inference provider is separate from owning local agents. |
+| Accounts | No Dialent account or sign-in. Connecting an inference provider is separate from owning local agents. |
 | Saved data | Save agents, notes, recaps, and compact memory on-device, as confirmed by the user. Save structured drafts, revisions, session metadata, and reminder preferences locally too. |
 | Transcripts | Full transcript retention is optional and off by default, for both creation and practice. Live text still supports conversation and recap generation. See the retention rules below. |
 | Inference | BYOK: users configure their endpoint, model, and credential. Requests go directly from the phone to that endpoint. Use one OpenAI-compatible text endpoint, API key, and model for every AI feature. Default to the OpenAI API base URL; an editable base URL preserves the earlier BYOK requirement without adding another adapter. |
 | Voice | First candidate: on-device speech recognition → user's text model → native speech synthesis. No recurring hosted speech service is required by this design. Feasibility is unproven. |
-| Infrastructure | No Repartee API server, hosted database, authentication service, queue worker, inference relay, or cloud sync in the MVP. |
+| Infrastructure | No Dialent API server, hosted database, authentication service, queue worker, inference relay, or cloud sync in the MVP. |
 | Reminders | Keep simple opt-in local reminders, off by default. No server push service. |
-| Cost | Target $0 recurring Repartee-operated infrastructure and no app-funded inference. Users' provider charges/plan limits and development/distribution expenses are separate. |
+| Cost | Target $0 recurring Dialent-operated infrastructure and no app-funded inference. Users' provider charges/plan limits and development/distribution expenses are separate. |
 
 This replaces the earlier hosted-account, backend, and mandatory-transcript proposals. Local persistence is necessary for returning to the same agent; hosted user storage is not.
 

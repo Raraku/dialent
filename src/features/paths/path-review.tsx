@@ -81,6 +81,7 @@ export function PathOffer({
 export function PathReview({
   plan,
   notes,
+  hasAttachments,
   error,
   onChange,
   onCreate,
@@ -89,6 +90,7 @@ export function PathReview({
 }: {
   plan: PathPlan;
   notes: boolean;
+  hasAttachments: boolean;
   error: string;
   onChange: (plan: PathPlan) => boolean;
   onCreate: () => void;
@@ -193,9 +195,9 @@ export function PathReview({
           </View>
         ))}
       </View>
-      {notes && (
+      {(notes || hasAttachments) && (
         <AppText kind="caption" muted>
-          Your draft notes go into the first module’s Brief & notes.
+          Your reference material goes into the first module’s Brief & notes.
         </AppText>
       )}
       {Boolean(error) && <Notice title="Could not save the path">{error}</Notice>}

@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { practiceTurnSchema, sessionIdSchema, type PracticeTurn } from '@/domain/contracts';
 import { FixtureTextProvider } from '@/fixtures/text-provider';
 import { fixturePracticeVisuals } from '@/fixtures/practice-visuals';
+import {
+  createOpenAICompatibleProvider,
+  type FetchTransport,
+} from '@/services/inference/openai-compatible';
 import type { ModelRequest, TextGenerationPort } from '@/services/ports';
 import { createPracticeController } from '@/services/practice/controller';
 import {
@@ -41,9 +45,11 @@ const reference = 'Fixture practice context.';
 function runtime(
   provider?: TextGenerationPort,
   notes?: string,
-  context: Pick<
-    Parameters<typeof createPracticeController>[0],
-    'saveContext' | 'saveWebContext' | 'refreshInstructions'
+  context: Partial<
+    Pick<
+      Parameters<typeof createPracticeController>[0],
+      'instructions' | 'saveContext' | 'saveWebContext' | 'refreshInstructions'
+    >
   > = {},
   background?: { screenVisible: () => boolean },
 ) {
@@ -116,11 +122,73 @@ function runtime(
 }
 
 describe('spoken practice runtime', () => {
+  it.each(['the attached document', 'Lab manual.txt'])(
+    'sends a passage for %s to a text-only provider',
+    async (document) => {
+      const passage = 'The furnace’s standby code is COPPER-82.';
+      const attachments = [
+        {
+          name: 'Lab manual.txt',
+          text: 'General introduction. '.repeat(200) + passage,
+          excerpt: false,
+        },
+      ];
+      if (document === 'Lab manual.txt')
+        attachments.push({ name: 'Other.txt', text: 'Unrelated private text.', excerpt: false });
+      const send = vi.fn<FetchTransport>().mockResolvedValue(
+        Response.json({
+          choices: [{ finish_reason: 'stop', message: { content: 'The code is COPPER-82.' } }],
+        }),
+      );
+      const connection = createOpenAICompatibleProvider(
+        {
+          baseUrl: 'https://fixture.example/v1',
+          modelId: 'text-only',
+          apiKey: 'fixture-key',
+          streaming: false,
+        },
+        send,
+      );
+      if (!connection.ok) throw new Error(connection.error.message);
+      const { controller, bridge, emit, disconnect } = runtime(
+        connection.value.provider,
+        undefined,
+        {
+          instructions: { text: 'Practice geology.', reference, savedAttachments: attachments },
+        },
+      );
+      try {
+        await controller.listen();
+        const operationId = bridge.startConversationCapture.mock.calls[0]![0];
+        emit({ operationId, sequence: 1, kind: 'capture.started' });
+        emit({
+          operationId,
+          sequence: 2,
+          kind: 'capture.final',
+          text: `What is the standby code in ${document}?`,
+        });
+        await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(1));
+        expect(send).toHaveBeenCalledTimes(1);
+        const body = JSON.parse(String(send.mock.calls[0]?.[1].body));
+        expect(body.tools).toBeUndefined();
+        expect(JSON.stringify(body.messages)).toContain(passage);
+        expect(JSON.stringify(body.messages)).not.toContain('Unrelated private text.');
+        expect(bridge.play.mock.calls[0]?.[1]).toBe('The code is COPPER-82.');
+      } finally {
+        disconnect();
+      }
+    },
+  );
+
   it('publishes a visual alongside speech and replaces it on a follow-up without recording JSON', async () => {
     const requests: ModelRequest[] = [];
-    const first = fixturePracticeVisuals['agent-kubernetes']!;
-    const second = { ...first, title: 'Quorum with B highlighted' };
-    const narration = 'Two reachable members still form a majority.';
+    const first = fixturePracticeVisuals['agent-indexes']!;
+    if (first.kind !== 'bar') throw new Error('Expected a bar chart fixture');
+    const second = {
+      ...first,
+      bars: first.bars.map((bar, index) => (index === 1 ? { ...bar, emphasis: true } : bar)),
+    };
+    const narration = 'The time varies by query.';
     const responses = [first, second];
     const { controller, bridge, emit, recorded, disconnect } = runtime({
       async *stream(request) {
@@ -141,7 +209,7 @@ describe('spoken practice runtime', () => {
       },
     });
     try {
-      for (const [index, text] of ['Draw that quorum.', 'Highlight B.'].entries()) {
+      for (const [index, text] of ['Draw a bar chart.', 'Highlight the second bar.'].entries()) {
         await controller.listen();
         const operationId = bridge.startConversationCapture.mock.calls[index]![0];
         emit({ operationId, sequence: 1, kind: 'capture.started' });
@@ -152,6 +220,9 @@ describe('spoken practice runtime', () => {
         expect(controller.getSnapshot().visual).toEqual(responses[index]);
         emit({ operationId: playback, sequence: 1, kind: 'playback.finished' });
       }
+      expect(requests.every(({ instructions }) => !instructions.includes('Avoid charts'))).toBe(
+        true,
+      );
       expect(requests.map((request) => request.practiceVisual)).toEqual([{}, { previous: first }]);
       expect(recorded.filter(({ role }) => role === 'assistant').map(({ text }) => text)).toEqual([
         narration,
@@ -224,7 +295,7 @@ describe('spoken practice runtime', () => {
       await controller.open();
       const conversationId = backgroundAudio.startConversationAudio.mock.calls[0]![0];
       expect(controller.hasConversationAudio()).toBe(true);
-      expect(requests[0]?.instructions).toContain('Avoid charts, images, tables');
+      expect(requests[0]?.instructions).toContain('Replies are spoken.');
       expect(requests[0]?.instructions).not.toContain('The user cannot see the screen.');
 
       const finishReply = (index: number) => {

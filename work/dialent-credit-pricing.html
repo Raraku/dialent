@@ -1,0 +1,184 @@
+<section id="dialent-credit-pricing" aria-labelledby="dialent-credit-heading">
+  <h2 id="dialent-credit-heading">Credit pack economics</h2>
+  <div class="viz-controls">
+    <label class="form-label">
+      Product
+      <select name="product" class="form-select">
+        <option value="monthly">Monthly subscription</option>
+        <option value="refill">One-time refill</option>
+      </select>
+    </label>
+    <label class="form-label">
+      Apple commission
+      <select name="commission" class="form-select">
+        <option value="0.30">30%</option>
+        <option value="0.15">15%</option>
+      </select>
+    </label>
+    <label class="form-label">
+      Price before tax (USD)
+      <input
+        name="price"
+        type="number"
+        class="form-control"
+        inputmode="decimal"
+        min="0.01"
+        max="1000"
+        step="0.01"
+        value="9.99"
+        required
+      />
+    </label>
+    <label class="form-label">
+      Credits per purchase
+      <input
+        name="credits"
+        type="number"
+        class="form-control"
+        inputmode="numeric"
+        min="1"
+        max="100000"
+        step="1"
+        value="300"
+        required
+      />
+    </label>
+    <label class="form-label">
+      Provider usage
+      <select name="scenario" class="form-select">
+        <option value="capped">Proposed 1¢ cost cap per credit</option>
+        <option value="haikuSpeech">Example Haiku turn with cloud speech</option>
+        <option value="haikuLong">Current long Haiku draft</option>
+        <option value="sonnetLong">Current long Sonnet draft</option>
+      </select>
+    </label>
+  </div>
+  <div class="viz-grid" aria-live="polite">
+    <div class="card viz-stat">
+      <div class="text-small">After Apple</div>
+      <output name="proceeds" class="viz-stat-value tabular-nums">$6.99</output>
+    </div>
+    <div class="card viz-stat">
+      <div class="text-small">API spend at full redemption</div>
+      <output name="spend" class="viz-stat-value tabular-nums">$3.00</output>
+      <output name="cost-per-credit" class="text-small tabular-nums">1.00¢ per credit</output>
+    </div>
+    <div class="card viz-stat">
+      <div class="text-small">Left after APIs</div>
+      <output name="contribution" class="viz-stat-value tabular-nums">$3.99</output>
+      <output name="margin" class="text-small tabular-nums">57% of proceeds</output>
+    </div>
+  </div>
+</section>
+
+<style>
+  #dialent-credit-pricing {
+    display: grid;
+    gap: var(--font-size-base);
+  }
+</style>
+
+<script>
+  (() => {
+    const root = document.getElementById('dialent-credit-pricing');
+    const fields = Object.fromEntries(
+      Array.from(root.querySelectorAll('select, input'), (field) => [field.name, field]),
+    );
+    const results = Object.fromEntries(
+      Array.from(root.querySelectorAll('output'), (output) => [output.name, output]),
+    );
+    const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+    const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 0 });
+    const router = (input, output, inputRate, outputRate) =>
+      ((input * inputRate + output * outputRate) / 1_000_000) * 1.055;
+    const costs = {
+      capped: 0.01,
+      haikuSpeech: (router(3000, 500, 1, 5) + (0.1 * 30) / 3600 + (0.04 * 500) / 1000) / 7,
+      haikuLong: router(3000, 16_384, 1, 5) / 3,
+      sonnetLong: router(3000, 16_384, 3, 15) / 8,
+    };
+    const defaultPacks = {
+      monthly: { price: 9.99, credits: 300 },
+      refill: { price: 4.99, credits: 125 },
+    };
+    const state = {
+      product: 'monthly',
+      commission: '0.30',
+      scenario: 'capped',
+      packs: structuredClone(defaultPacks),
+    };
+
+    function render() {
+      const { price, credits, commission, scenario } = fields;
+      if (!price.checkValidity() || !credits.checkValidity()) {
+        for (const output of Object.values(results)) output.value = '—';
+        return;
+      }
+      const cost = costs[scenario.value];
+      const proceeds = price.valueAsNumber * (1 - Number(commission.value));
+      const spend = credits.valueAsNumber * cost;
+      const contribution = proceeds - spend;
+      results.proceeds.value = money.format(proceeds);
+      results.spend.value = money.format(spend);
+      results['cost-per-credit'].value = `${(cost * 100).toFixed(2)}¢ per credit`;
+      results.contribution.value = money.format(contribution);
+      results.contribution.classList.toggle('text-destructive', contribution < 0);
+      results.margin.value = `${percent.format(contribution / proceeds)} of proceeds`;
+    }
+
+    function loadForm() {
+      fields.product.value = state.product;
+      fields.commission.value = state.commission;
+      fields.scenario.value = state.scenario;
+      fields.price.value = state.packs[state.product].price;
+      fields.credits.value = state.packs[state.product].credits;
+      render();
+    }
+
+    function restore(snapshot) {
+      const saved = snapshot?.modelContent;
+      if (saved) {
+        if (Object.hasOwn(defaultPacks, saved.product)) state.product = saved.product;
+        if (['0.15', '0.30'].includes(saved.commission)) state.commission = saved.commission;
+        if (Object.hasOwn(costs, saved.scenario)) state.scenario = saved.scenario;
+        for (const product of Object.keys(defaultPacks)) {
+          const pack = saved.packs?.[product];
+          if (
+            Number.isFinite(pack?.price) &&
+            pack.price >= 0.01 &&
+            pack.price <= 1000 &&
+            Number.isInteger(pack?.credits) &&
+            pack.credits >= 1 &&
+            pack.credits <= 100000
+          ) {
+            state.packs[product] = { price: pack.price, credits: pack.credits };
+          }
+        }
+      }
+      loadForm();
+    }
+
+    root.addEventListener('input', render);
+    root.addEventListener('change', (event) => {
+      const name = event.target.name;
+      if (name === 'product') {
+        state.product = fields.product.value;
+        loadForm();
+      } else if (name === 'price' || name === 'credits') {
+        const field = fields[name];
+        if (!field.checkValidity()) return;
+        state.packs[state.product][name] = field.valueAsNumber;
+      } else {
+        state[name] = fields[name].value;
+      }
+      render();
+      window.openai
+        ?.setWidgetState?.({ modelContent: state, privateContent: null })
+        .catch(() => {});
+    });
+    window.addEventListener('openai:set_globals', (event) => {
+      restore(event.detail?.globals?.widgetState);
+    });
+    restore(window.openai?.widgetState);
+  })();
+</script>

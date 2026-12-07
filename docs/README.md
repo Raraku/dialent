@@ -1,8 +1,8 @@
-# Repartee documentation
+# Dialent documentation
 
-This is the working product and technical specification for Repartee, an Expo/React Native app where users create persistent agents around knowledge areas and objectives, then build familiarity, retain it, and prepare to speak through multiple conversations.
+This is the working product and technical specification for Dialent, an Expo/React Native app where users create persistent agents around knowledge areas and objectives, then build familiarity, retain it, and prepare to speak through multiple conversations.
 
-Phase 1 decisions and the Phase 2 product specification are complete. The baseline is an open-source app with on-device data and user-supplied inference, with no Repartee account or backend. The Phase 3 Expo preview builds and opens on the iPhone 17 Pro simulator. Phase 4 starts with native playback and mocked replies; live inference and physical-device speech validation remain pending. Start with the [development guide](development.md) to run the preview and see verified results.
+Phase 1 decisions and the Phase 2 product specification are complete. The baseline is an open-source app with on-device data and user-supplied inference, with no Dialent account or backend. The Phase 3 Expo preview builds and opens on the iPhone 17 Pro simulator. Phase 4 starts with native playback and mocked replies; live inference and physical-device speech validation remain pending. Start with the [development guide](development.md) to run the preview and see verified results.
 
 | Document | Purpose |
 | --- | --- |

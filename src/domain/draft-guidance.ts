@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { savedAttachmentsSchema } from './attachments';
 import { agentBriefSchema, intentionSchema, modelIdSchema, type AgentBrief } from './contracts';
 import { pathPlanSchema } from './paths';
 
@@ -52,7 +53,17 @@ const guidanceSchema = z.strictObject({
 });
 
 const generationSchema = guidanceSchema.extend({
-  origins: z.array(originSchema.extend({ source_ids: z.array(text(40)).max(8) })).max(64),
+  origins: z
+    .array(
+      originSchema.extend({
+        path: text(110)
+          .transform((path) => path.replace(/^candidate\./, ''))
+          .pipe(text(100)),
+        origin: z.enum(['stated', 'suggested', 'previous_stated']),
+        source_ids: z.array(text(40)).max(8),
+      }),
+    )
+    .max(64),
   path_proposal: z.unknown().optional(),
 });
 export type GoalOption = z.infer<typeof guidanceSchema>['goal_options'][number];
@@ -76,6 +87,7 @@ export const draftDetailsSchema = z.strictObject({
   selectedGoal: guidanceSchema.shape.goal_options.element.optional(),
   questions: z.number().int().min(0).max(100).optional(),
   draftingModel: modelIdSchema.optional(),
+  attachments: savedAttachmentsSchema.optional(),
   pathReview: pathPlanSchema.optional(),
   keepOneAgent: z.literal(true).optional(),
 });
@@ -147,6 +159,7 @@ export function validateGuidance(
   sourceIds: ReadonlySet<string>,
   priorStated: Readonly<Record<string, unknown>> = {},
   userFields: Readonly<Record<string, unknown>> = {},
+  previous?: DraftGuidance,
 ): DraftGuidance | null {
   const parsed = generationSchema.safeParse(value);
   if (!parsed.success) return null;
@@ -155,14 +168,32 @@ export function validateGuidance(
   const leaves = new Set(leafPaths(candidate));
   const knownPaths = new Set([...leafPaths(candidate, '', true), ...reviewFields]);
   const seen = new Set<string>();
-  for (const { path, origin, source_ids } of origins) {
+  const fieldOrigins: DraftGuidance['origins'] = [];
+  for (const entry of origins) {
+    const { path } = entry;
+    let { origin, source_ids } = entry;
     const proposed = atPath(candidate, path);
+    const userEdit = atPath(userFields, path);
+    const onlySource = source_ids.length === 1 ? source_ids[0] : undefined;
+    if (origin === 'previous_stated' && onlySource === 'previous_stated') origin = 'stated';
+    // A citation to prior draft data can keep only the provenance already verified for this value.
+    if (
+      origin !== 'suggested' &&
+      (onlySource === 'previous_guidance' || onlySource === 'previous_user_fields') &&
+      userEdit === undefined &&
+      atPath(previous?.candidate, path) === proposed
+    ) {
+      const original = previous?.origins.find((item) => item.path === path)?.origin;
+      if (original && (origin === 'stated' || original === 'stated')) {
+        origin = original;
+        source_ids = original === 'stated' ? ['previous_stated'] : [];
+      }
+    }
     const retained =
       source_ids.includes('previous_stated') &&
       Object.hasOwn(priorStated, path) &&
       priorStated[path] === proposed;
-    const edited =
-      source_ids.includes('previous_user_fields') && atPath(userFields, path) === proposed;
+    const edited = source_ids.includes('previous_user_fields') && userEdit === proposed;
     const direct = source_ids.some((id) => id === 'goal' || id === 'answer');
     const purpose = path === 'knowledge_area' || path === 'primary_objective';
     const personal =
@@ -171,6 +202,7 @@ export function validateGuidance(
     if (
       !leaves.has(path) ||
       seen.has(path) ||
+      origin === 'previous_stated' ||
       new Set(source_ids).size !== source_ids.length ||
       source_ids.some((id) => !sourceIds.has(id)) ||
       (source_ids.includes('previous_stated') && !retained) ||
@@ -184,6 +216,7 @@ export function validateGuidance(
     )
       return null;
     seen.add(path);
+    fieldOrigins.push({ path, origin });
   }
   if (
     seen.size !== leaves.size ||
@@ -199,20 +232,22 @@ export function validateGuidance(
   const offer =
     path.success &&
     !goal_options.length &&
-    !next_question &&
     !unresolved.some(({ blocking }) => blocking) &&
     candidate.knowledge_area &&
     candidate.primary_objective &&
-    path.data.modules.every(({ skipped }) => skipped === undefined)
-      ? path.data
+    path.data.modules.every(({ skipped }) => skipped !== true)
+      ? {
+          ...path.data,
+          modules: path.data.modules.map(({ skipped: _skipped, ...module }) => module),
+        }
       : null;
   return {
     ...rest,
     candidate,
     unresolved,
     goal_options,
-    next_question,
-    origins: origins.map(({ path, origin }) => ({ path, origin })),
+    next_question: offer ? null : next_question,
+    origins: fieldOrigins,
     ...(path_proposal !== undefined ? { path_proposal: offer } : {}),
   };
 }

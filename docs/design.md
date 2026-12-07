@@ -31,7 +31,7 @@ flowchart TD
 
 ## First use and agent creation
 
-Introduce what the app helps with briefly; no Repartee sign-in is required. Users can enter and save a goal immediately. Before AI refinement, offer provider setup and explain where text goes and that inference uses their API key. “Create an agent” opens with “What would you like to understand, keep fresh, or prepare to talk about?”
+Introduce what the app helps with briefly; no Dialent sign-in is required. Users can enter and save a goal immediately. Before AI refinement, offer provider setup and explain where text goes and that inference uses their API key. “Create an agent” opens with “What would you like to understand, keep fresh, or prepare to talk about?”
 
 Let the user speak or type their intention. Do not start with a name, mode picker, or configuration form. The setup guide asks one focused follow-up at a time and reveals an editable draft as the purpose becomes clear. An already specific request can go directly to review.
 

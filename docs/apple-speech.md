@@ -22,8 +22,8 @@ Dialent data clears these preferences.
   Microphone and speech permissions are requested only on user action.
 
 Model downloads use Apple’s AssetInventory, report progress, and can be cancelled.
-Repartee cancels its request when the screen loses focus or the app backgrounds. Apple
-manages downloaded models and updates; Repartee does not copy assets into its
+Dialent cancels its request when the screen loses focus or the app backgrounds. Apple
+manages downloaded models and updates; Dialent does not copy assets into its
 library. Downloading a model does not upload microphone audio.
 
 Advanced capture converts microphone PCM to the analyzer’s supported format and
@@ -35,6 +35,14 @@ resuming it automatically.
 
 ## Voice
 
+- Builds with the Phonon model offer **Phonon · Maeve** under **Voice engine** on
+  iOS 18 or later. Selecting it prepares the British English voice on this iPhone
+  and saves the choice after the model loads. **Preview selected voice** and
+  spoken conversations use that voice. Returning to **Apple** restores the
+  previously selected Apple voice and accent. Recognition has its own setting.
+- Phonon uses the CPU for local playback, including in an active conversation
+  with the screen locked. Its transcript follows completed sentences. The
+  speaking-speed setting applies to both engines.
 - Lists installed Apple voices across all accents of the selected language, with
   Standard, Enhanced, or Premium quality labels and a language/accent description.
   For example, British English voices are visible while American English is
@@ -55,7 +63,7 @@ resuming it automatically.
   still stopping stalled synthesis. The model's requested output token limit
   and existing session-duration rules remain in force.
 - More voices must be downloaded in iPhone Settings under Accessibility → Read &
-  Speak → Voices (Spoken Content on older systems). Return to Repartee or tap
+  Speak → Voices (Spoken Content on older systems). Return to Dialent or tap
   **Refresh installed voices** afterward.
 - Refresh reads the native inventory again, shows a progress state, and reports
   how many voices for the language are exposed, including Enhanced/Premium counts.
@@ -72,7 +80,7 @@ and a native-build explanation, without simulating device speech capabilities.
 
 ## Automatic conversation turns
 
-During a conversation, Repartee listens again after the partner finishes speaking.
+During a conversation, Dialent listens again after the partner finishes speaking.
 After recognized speech, about **1.5 seconds of quiet** finishes capture and sends
 the finalized turn. Resumed microphone activity or new recognized words resets the
 pause window. Silence before any recognized words never submits a request.
@@ -91,7 +99,7 @@ The 45-second bound for a single capture and the session-duration limits still
 apply. When a capture ends without recognized words after waiting, the app
 starts a fresh listening turn without sending a request.
 
-Standard recognition may finalize individual phrases early. Repartee preserves
+Standard recognition may finalize individual phrases early. Dialent preserves
 those phrases and replaces the recognition task while keeping the microphone
 running, so a continuation inside the pause window remains part of the same turn.
 Partial results alone never count as a completed turn. Capture generations and

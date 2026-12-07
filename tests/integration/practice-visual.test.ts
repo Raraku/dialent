@@ -15,6 +15,17 @@ describe('Practice visual replies', () => {
     },
   );
 
+  it('reads a recognized visual in a JSON fence and preserves narration around it', () => {
+    const visual = fixturePracticeVisuals['agent-indexes'];
+    const trailing = 'The difference is larger for the slower query.';
+    expect(readVisualReply(`${block(visual).replace(open, '```json')}\n\n${trailing}`)).toEqual({
+      text: `${narration}\n\n${trailing}`,
+      visual,
+    });
+    const ordinary = `${narration}\n\n\`\`\`json\n{"status":"ok"}\n\`\`\``;
+    expect(readVisualReply(ordinary)).toEqual({ text: ordinary });
+  });
+
   it('preserves regular speech and keeps incomplete or invalid visual data out of playback', () => {
     expect(readVisualReply(narration)).toEqual({ text: narration });
     expect(readVisualReply(`${narration}\n${open}\n{"kind":"sketch"`)).toEqual({ text: narration });

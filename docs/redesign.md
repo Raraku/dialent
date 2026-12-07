@@ -146,7 +146,7 @@ reported 15 Standard en-US voices, no Enhanced/Premium en-US voices, and Samanth
 as the automatic choice. No microphone audio or provider requests were used.
 Automated screen checks could not initialize because iOS timed out enabling
 automation mode; live recognition and the model download remain user/device checks.
-The temporary check apps were removed and Repartee was reopened.
+The temporary check apps were removed and Dialent was reopened.
 
 ### Downloaded voice discovery
 
@@ -165,7 +165,7 @@ succeeds. No simulator or development server was started for this fix.
 After reconnecting the physical phone, a fresh native inventory confirmed Martha
 (Enhanced), quality Enhanced, locale en-GB, with identifier
 `com.apple.ttsbundle.siri_Martha_en-GB_premium`. It was present in the public API
-and passed Repartee's native voice eligibility checks. Applying the updated
+and passed Dialent's native voice eligibility checks. Applying the updated
 language filter to that real inventory lists 33 English voices with Martha
 (Enhanced) first even when en-US is selected; choosing it produces the correct
 en-GB/identifier pair. The temporary capability-check app was removed afterward.
@@ -249,6 +249,17 @@ simulator harness rendered and completed playback for Phonon and Samantha throug
 the shared audio player. All 248 app tests passed. The Martha comparison and
 lock-screen timing trials on the physical iPhone are still pending.
 
+On builds that include Phonon, **Settings → Voice → Voice engine** offers Maeve
+for previews and regular conversations. Dialent prepares the model before saving
+the selection. It retains the Apple voice and recognition preferences and reports
+Phonon playback progress at completed sentence boundaries. See [Apple speech
+settings](apple-speech.md#voice).
+
+Dialent build 11 installed in place and launched on the paired iPhone 18 Pro. A
+native check on the same device saved and reloaded the engine preference, then
+played both sentences locally at 1.15× using the conversation audio category.
+With the model loaded, the first audio rendered in 517 ms in that run.
+
 Automated checks cover turn handoff through simulated lock, proximity changes,
 silence, mute, interruption, and reuse of the prepared connection while Keychain
 reads fail. The iOS simulator build, the iOS bundle export, and standalone Swift
@@ -262,7 +273,7 @@ on the paired iPhone in place. The installed build number, background audio
 mode, signing identity, and pre-existing Debug library file were verified.
 The cached signing profile was used without the remote push entitlement.
 Revisit reminders use device-local scheduling. Remote launch timed out, so
-open Repartee on the iPhone and choose **Load embedded bundle** if the Expo
+open Dialent on the iPhone and choose **Load embedded bundle** if the Expo
 launcher appears. No live conversation or provider request was started during
 installation.
 
@@ -321,7 +332,7 @@ and iOS/Hermes bundles exported. Tool calls were verified with fixtures.
 Say “Remember that…” to save an existing fact, or ask the agent to create
 something and save it for next time. For example, “Create a short checklist
 and save it for next time.” The connected model uses the `save_context` tool
-on explicit requests. Repartee confirms a successful local write aloud and can
+on explicit requests. Dialent confirms a successful local write aloud and can
 reuse the note within the conversation and in later conversations with that
 agent. The tool requires Chat Completions function calling support.
 
@@ -347,7 +358,7 @@ same conversation. Firecrawl retrieves Markdown sections on a combined request.
 OpenRouter imports original excerpts from its search citation metadata. A
 hosted reply that supplies links alone provides no text to import.
 
-Repartee sends a bounded set of excerpt previews and IDs to the model for
+Dialent sends a bounded set of excerpt previews and IDs to the model for
 selection. The app copies up to three selected blocks and their source links
 into the agent’s existing context in one local write. The model returns IDs
 for this step. The app keeps the latest available search excerpts in memory
@@ -380,7 +391,7 @@ when the partner supplies a new visual. Each visual belongs to the active
 conversation and is held in memory. Saved transcripts keep the spoken words.
 
 The configured endpoint returns narration and an optional bounded JSON visual
-in the same reply. Repartee validates the visual with Zod and sends the narration
+in the same reply. Dialent validates the visual with Zod and sends the narration
 to speech playback. Invalid or truncated visual data leaves the narration
 available. Rough.js draws the sketch strokes, D3 supplies chart scales, and
 `react-native-svg` renders both on-device. Charts label illustrative values and
@@ -444,3 +455,66 @@ and voice, with configurable hosted models.
 On the merge candidate, 261 application tests, 21 browser tests, Go race
 checks, and the iOS and web exports passed. Live hosted and physical iPhone
 audio checks remain pending.
+
+### Integrated iPhone build 6
+
+On December 3, build 6 combined the merged Paths, Practice visuals and
+background conversations with the local saved-attachment, Credits & providers,
+and recap changes. TypeScript, ESLint, formatting, 257 app tests, 21 browser
+flows, and the Go race tests passed. The native Debug build includes an embedded
+Hermes bundle.
+
+The signed USB upgrade installed over build 4 with its original app and
+Keychain identity. Xcode launched the app process, and the existing schema 15
+library passed its integrity check with saved endpoint metadata present. Loading
+the embedded bundle exercises the on-device migration to schema 17. The managed
+service URL, RevenueCat sandbox configuration and Apple sign-in capability are
+required for account and purchase testing. Temporary preview processes and
+ports were cleared, and no simulator was booted.
+
+### Apple sandbox setup
+
+On December 4, the Eria Studios team registered `com.eriastudios.dialent`
+with Sign in with Apple and set it on the existing Dialent iOS draft in App
+Store Connect. The Paid Apps Agreement is active, and the team has an existing
+sandbox tester. Build 7 still uses the previous `app.repartee.mobile` identity.
+Builds with the new identifier start in a separate app container.
+
+The draft consumable `app.repartee.credits.100` adds 100 credits at a $0.99 U.S.
+base price. The draft one-month subscription `app.repartee.credits.monthly`
+adds 500 credits per purchase or renewal at a $4.99 U.S. base price. The
+RevenueCat project uses the new bundle ID, validated Apple's In-App Purchase
+key, and keeps restored purchases with the original app user ID. Its catalog
+contains both Apple products. The sandbox-only RevenueCat webhook test returned
+HTTP 200 from the temporary HTTPS backend.
+
+Build 8 was installed and launched on an iPhone 17 Pro simulator running iOS
+26.4. Its embedded JavaScript bundle contains the sandbox HTTPS endpoint and
+the public RevenueCat SDK key. The simulator was shut down after verification.
+Live Apple sign-in and a purchase that grants credits still need to be tested.
+
+### Coolify backend deployment
+
+Dialent runs in separate Coolify sandbox and production stacks. Each stack uses
+its own PostgreSQL 17 volume and RevenueCat environment filter. The HTTPS
+health check makes a PostgreSQL connection check. Both API origins returned
+HTTP 204 and served the expected credit products. Unauthenticated credit and
+webhook requests returned HTTP 401. See [Coolify deployment](../backend/README.md#coolify).
+
+On 4 December, the paired iPhone's Dialent build 7 contained both features.
+Practice sent an instruction to avoid charts alongside its visual instructions.
+Drafting discarded valid path proposals that included a follow-up question or
+explicitly marked modules as unskipped. Build 8 resolves those cases and supports
+chart highlights. It was signed, installed in place, and launched on the paired
+iPhone. The local library file metadata and signing entitlements matched build 7.
+All 248 application tests and 20 browser flows passed in this worktree, and 258
+application tests passed in the integrated device source. Provider responses
+used fixtures. A live conversation with the saved provider remains to be checked.
+
+### Worktree integration
+
+The integrated source includes the PostgreSQL deployment, on-device Phonon
+voice selection, attachment and draft fixes, visual updates, and the OpenRouter
+speech providers. Type checking, lint, formatting, 267 application tests, 21
+browser tests, SQLite and PostgreSQL race tests, iOS Swift type checking, and
+both bundle exports passed.

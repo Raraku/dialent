@@ -5,6 +5,7 @@ import { createVoiceLab } from '@/experiments/voice/lab';
 import { practiceIsOpen, useDraftDictation } from '@/features/agents/use-draft-dictation';
 import { usePreview } from '@/preview/store';
 import { foregroundBusyMessage, reserveForeground } from '@/services/foreground';
+import type { PlaybackEngine } from '@/services/voice/contracts';
 import { speechSettingsBridge } from '@/services/voice/native';
 import { recognitionReadiness } from '@/services/voice/readiness';
 import {
@@ -88,7 +89,7 @@ export function AppleSpeechSettings({ tab }: { tab: Tab }) {
 function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSettingsBridge }) {
   const { getSnapshot } = usePreview();
   const [options, setOptions] = useState<SpeechOptions | null>(null);
-  const [busy, setBusy] = useState<'saving' | 'download' | null>(null);
+  const [busy, setBusy] = useState<'saving' | 'download' | 'preparingVoice' | null>(null);
   const [error, setError] = useState('');
   const [captured, setCaptured] = useState('');
   const [picker, setPicker] = useState<Tab | null>(null);
@@ -98,6 +99,7 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
   const focused = useRef(false);
   const reading = useRef(0);
   const ownsDownload = useRef(false);
+  const voiceSelection = useRef<string | null>(null);
   const [preview] = useState(() =>
     createVoiceLab(
       bridge,
@@ -142,6 +144,7 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
         if (state === 'active') void refresh();
         else {
           void preview.stop();
+          if (voiceSelection.current) void bridge.stop(voiceSelection.current);
           if (ownsDownload.current) void bridge.cancelRecognitionDownload();
         }
       });
@@ -152,6 +155,7 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
         voiceChanges.remove();
         disconnect();
         setCaptured('');
+        if (voiceSelection.current) void bridge.stop(voiceSelection.current);
         if (ownsDownload.current) void bridge.cancelRecognitionDownload();
       };
     }, [bridge, preview, refresh]),
@@ -227,6 +231,30 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
     }
   }
 
+  async function selectPlaybackEngine(engine: PlaybackEngine) {
+    if (!bridge.setPlaybackEngine || inactive || practiceIsOpen(getSnapshot())) return;
+    const id = `voice-selection-${Date.now()}`;
+    const release = reserveForeground(() => void bridge.stop(id));
+    if (!release) {
+      setError(foregroundBusyMessage);
+      return;
+    }
+    voiceSelection.current = id;
+    setBusy(engine === 'phonon' ? 'preparingVoice' : 'saving');
+    setError('');
+    try {
+      await bridge.setPlaybackEngine(engine, id);
+      await refresh();
+    } catch (failure) {
+      if (focused.current)
+        setError(failure instanceof Error ? failure.message : 'The voice could not be selected.');
+    } finally {
+      voiceSelection.current = null;
+      release();
+      if (focused.current) setBusy(null);
+    }
+  }
+
   const preferences = options?.preferences;
   const recognition = options?.recognition;
   const voices =
@@ -234,6 +262,8 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
   const selectedVoice = options?.voices.find(
     (voice) => voice.id === options.selectedVoiceIdentifier,
   );
+  const phononSelected =
+    options?.phononAvailable === true && preferences?.playbackEngine === 'phonon';
   const voiceLanguages = [
     ...new Map(
       options?.voices.map((voice) => [
@@ -260,7 +290,7 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
           End the conversation before changing speech settings or starting a test.
         </Notice>
       )}
-      {!options && <AppText muted>Reading installed Apple speech options…</AppText>}
+      {!options && <AppText muted>Reading speech settings…</AppText>}
       {options &&
         preferences &&
         recognition &&
@@ -393,72 +423,109 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
           </>
         ) : (
           <>
-            <AppText muted>
-              Apple generates your conversation partner’s voice on this device.
-            </AppText>
-            <Group>
-              <ListRow
-                label="Voice language & accent"
-                value={
-                  voiceLanguages.find((language) => language.id === preferences.voiceLocale)
-                    ?.name ?? preferences.voiceLocale
-                }
-                onPress={() => openPicker('voice')}
-              />
-              <ListRow
-                label="Currently using"
-                value={
-                  selectedVoice ? `${selectedVoice.name} · ${selectedVoice.quality}` : 'Unavailable'
-                }
-                last
-              />
-            </Group>
-            {preferences.voiceIdentifier &&
-              preferences.voiceIdentifier !== options.selectedVoiceIdentifier && (
-                <Notice title="Saved voice unavailable">
-                  A downloaded voice may have been removed. Dialent is using the best available
-                  voice for this language.
-                </Notice>
-              )}
-            <AppText kind="caption" muted>
-              All accents of this language are included. Choosing a voice also selects its accent.
-            </AppText>
-            <Button
-              label={refreshing ? 'Checking installed voices…' : 'Refresh installed voices'}
-              variant="secondary"
-              busy={refreshing}
-              disabled={refreshing}
-              onPress={() => void refresh(true)}
-            />
-            {Boolean(refreshSummary) && (
-              <AppText kind="caption" accessibilityLiveRegion="polite">
-                {refreshSummary}
-              </AppText>
-            )}
-            {voices.length === 0 && (
-              <Notice title="No voices available for this language">
-                Choose another voice language or download a voice in iPhone Settings, then refresh.
-              </Notice>
-            )}
-            <View accessibilityRole="radiogroup" accessibilityLabel="Playback voice">
-              <VoiceRadio
-                label="Automatic · best available"
-                detail="Prefer Premium, then Enhanced, for the selected language and accent."
-                selected={preferences.voiceIdentifier === ''}
+            <AppText muted>Choose an on-device voice for your conversation partner.</AppText>
+            {options.phononAvailable && bridge.setPlaybackEngine && (
+              <ChoiceGroup<PlaybackEngine>
+                label="Voice engine"
+                value={phononSelected ? 'phonon' : 'apple'}
                 disabled={inactive || inPractice}
-                onPress={() => void save({ voiceIdentifier: '' })}
+                onChange={(engine) => void selectPlaybackEngine(engine)}
+                options={[
+                  { value: 'apple', label: 'Apple', description: 'Use an installed iPhone voice.' },
+                  { value: 'phonon', label: 'Phonon · Maeve', description: 'British English.' },
+                ]}
               />
-              {voices.map((voice) => (
-                <VoiceRadio
-                  key={voice.id}
-                  label={`${voice.name} · ${voice.quality[0]!.toUpperCase()}${voice.quality.slice(1)}`}
-                  detail={voice.languageName}
-                  selected={preferences.voiceIdentifier === voice.id}
-                  disabled={inactive || inPractice}
-                  onPress={() => void save(voicePreference(voice))}
+            )}
+            {busy === 'preparingVoice' && (
+              <AppText accessibilityLiveRegion="polite">Preparing Phonon on this iPhone…</AppText>
+            )}
+            {!options.phononAvailable && preferences.playbackEngine === 'phonon' && (
+              <Notice title="Phonon unavailable">This build uses your saved Apple voice.</Notice>
+            )}
+            {phononSelected ? (
+              <Group>
+                <ListRow label="Currently using" value="Maeve · British English" last />
+              </Group>
+            ) : (
+              <>
+                <Group>
+                  <ListRow
+                    label="Voice language & accent"
+                    value={
+                      voiceLanguages.find((language) => language.id === preferences.voiceLocale)
+                        ?.name ?? preferences.voiceLocale
+                    }
+                    onPress={() => openPicker('voice')}
+                  />
+                  <ListRow
+                    label="Currently using"
+                    value={
+                      selectedVoice
+                        ? `${selectedVoice.name} · ${selectedVoice.quality}`
+                        : 'Unavailable'
+                    }
+                    last
+                  />
+                </Group>
+                {preferences.voiceIdentifier &&
+                  preferences.voiceIdentifier !== options.selectedVoiceIdentifier && (
+                    <Notice title="Saved voice unavailable">
+                      A downloaded voice may have been removed. Dialent is using the best available
+                      voice for this language.
+                    </Notice>
+                  )}
+                <AppText kind="caption" muted>
+                  All accents of this language are included. Choosing a voice also selects its
+                  accent.
+                </AppText>
+                <Button
+                  label={refreshing ? 'Checking installed voices…' : 'Refresh installed voices'}
+                  variant="secondary"
+                  busy={refreshing}
+                  disabled={refreshing}
+                  onPress={() => void refresh(true)}
                 />
-              ))}
-            </View>
+                {Boolean(refreshSummary) && (
+                  <AppText kind="caption" accessibilityLiveRegion="polite">
+                    {refreshSummary}
+                  </AppText>
+                )}
+                {voices.length === 0 && (
+                  <Notice title="No voices available for this language">
+                    Choose another voice language or download a voice in iPhone Settings, then
+                    refresh.
+                  </Notice>
+                )}
+                <View accessibilityRole="radiogroup" accessibilityLabel="Playback voice">
+                  <VoiceRadio
+                    label="Automatic · best available"
+                    detail="Prefer Premium, then Enhanced, for the selected language and accent."
+                    selected={preferences.voiceIdentifier === ''}
+                    disabled={inactive || inPractice}
+                    onPress={() => void save({ voiceIdentifier: '' })}
+                  />
+                  {voices.map((voice) => (
+                    <VoiceRadio
+                      key={voice.id}
+                      label={`${voice.name} · ${voice.quality[0]!.toUpperCase()}${voice.quality.slice(1)}`}
+                      detail={voice.languageName}
+                      selected={preferences.voiceIdentifier === voice.id}
+                      disabled={inactive || inPractice}
+                      onPress={() => void save(voicePreference(voice))}
+                    />
+                  ))}
+                </View>
+                <AppText kind="caption" muted>
+                  To add Enhanced or Premium voices, open iPhone Settings → Accessibility → Read &
+                  Speak → Voices. On older iOS versions, look for Spoken Content. Download a voice,
+                  then return here.
+                </AppText>
+                <AppText kind="caption" muted>
+                  Only voices available to apps are listed. Siri’s voice is managed separately by
+                  iOS.
+                </AppText>
+              </>
+            )}
             <ChoiceGroup
               label="Speaking speed"
               compact
@@ -474,18 +541,13 @@ function NativeSpeechSettings({ tab, bridge }: { tab: Tab; bridge: SpeechSetting
             <Button
               label={previewing ? 'Stop voice preview' : 'Preview selected voice'}
               disabled={
-                busy !== null || inPractice || dictation.state.phase !== 'idle' || !selectedVoice
+                busy !== null ||
+                inPractice ||
+                dictation.state.phase !== 'idle' ||
+                (!phononSelected && !selectedVoice)
               }
               onPress={() => void (previewing ? preview.stop() : preview.playSample())}
             />
-            <AppText kind="caption" muted>
-              To add Enhanced or Premium voices, open iPhone Settings → Accessibility → Read & Speak
-              → Voices. On older iOS versions, look for Spoken Content. Download a voice, then
-              return here.
-            </AppText>
-            <AppText kind="caption" muted>
-              Only voices available to apps are listed. Siri’s voice is managed separately by iOS.
-            </AppText>
           </>
         ))}
       {Boolean(error || dictation.state.error || playback.error) && (

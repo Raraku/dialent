@@ -44,7 +44,7 @@ Acceptance criteria:
 - Setup explains each intention in plain language.
 - A reviewed active agent is required. Build and Refresh need no additional required fields; Prepare needs a situation brief only if none is already saved on the agent.
 - Users can choose Refresh for their first session when they are already familiar with the agent's knowledge area.
-- Starting requires a usable selected inference connection, microphone/speech permission, and supported on-device recognition. Show the destination and transcript-saving choice before starting; no Repartee sign-in is required.
+- Starting requires a usable selected inference connection, microphone/speech permission, and supported on-device recognition. Show the destination and transcript-saving choice before starting; no Dialent sign-in is required.
 - Session duration and operating limits are communicated before starting; limits are defined centrally in [technical architecture](technical.md).
 
 ## 4. Spoken conversation
@@ -98,7 +98,7 @@ The MVP schedules one device-local notification for the next revisit. If ignored
 
 ## 7. AI connection and local data controls
 
-Use the app without a Repartee account. Saved agents, notes, recaps, memory, revisions, drafts, and history metadata live on-device. Users configure one OpenAI-compatible endpoint, API key, and model. OpenAI is the default URL; an advanced URL field preserves BYOK compatibility. Other provider adapters, account sign-in, model discovery, and multiple saved connections are deferred. See [Phase 1 decisions and sources](phase-1-decisions.md).
+Use the app without a Dialent account. Saved agents, notes, recaps, memory, revisions, drafts, and history metadata live on-device. Users configure one OpenAI-compatible endpoint, API key, and model. OpenAI is the default URL; an advanced URL field preserves BYOK compatibility. Other provider adapters, account sign-in, model discovery, and multiple saved connections are deferred. See [Phase 1 decisions and sources](phase-1-decisions.md).
 
 Acceptance criteria:
 

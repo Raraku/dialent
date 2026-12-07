@@ -10,8 +10,10 @@ function visualDescription(visual: PracticeVisual) {
   if (visual.kind === 'sketch') return visual.description;
   const values =
     visual.kind === 'bar'
-      ? visual.bars.map(({ label, value }) => `${label}, ${value}`)
-      : visual.points.map(({ x, y }) => `${x}, ${y}`);
+      ? visual.bars.map(
+          ({ label, value, emphasis }) => `${label}, ${value}${emphasis ? ', highlighted' : ''}`,
+        )
+      : visual.points.map(({ x, y, emphasis }) => `${x}, ${y}${emphasis ? ', highlighted' : ''}`);
   return `${visual.description} ${visual.xLabel}. ${visual.yLabel}. ${values.join('. ')}`;
 }
 

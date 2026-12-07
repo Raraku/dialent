@@ -117,6 +117,10 @@ public final class ReparteeVoiceModule: Module {
       self.experiment().setSpeechPreferences(engine: engine, recognitionLocale: recognitionLocale, voiceLocale: voiceLocale, voiceIdentifier: voiceIdentifier, rate: rate, promise: promise)
     }.runOnQueue(.main)
 
+    AsyncFunction("setPlaybackEngine") { (engine: String, operationId: String, promise: Promise) in
+      self.experiment().setPlaybackEngine(engine, id: operationId, promise: promise)
+    }.runOnQueue(.main)
+
     AsyncFunction("installRecognitionModel") { (promise: Promise) in
       self.experiment().installRecognitionModel(promise)
     }.runOnQueue(.main)
@@ -128,6 +132,7 @@ public final class ReparteeVoiceModule: Module {
     AsyncFunction("resetSpeechPreferences") {
       self.audio?.stopAll(reason: "reset")
       UserDefaults.standard.removeObject(forKey: SpeechPreferences.key)
+      self.audio?.releasePhonon()
     }.runOnQueue(.main)
 
     OnDestroy { [weak self] in
@@ -205,8 +210,11 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   private var installing: Task<Void, Never>?
   private var downloadProgress: Progress?
   private var phonon: Any?
+  private var phononLoad: Any?
   private var phononPreparation: Task<Void, Never>?
-  private var comparisonPlayback: VoiceComparisonPlayback?
+  private var phononWarmup: Task<Void, Never>?
+  private var playbackPreparation: Task<Void, Never>?
+  private var pcmPlayback: PCMVoicePlayback?
   private var comparisonCountdown: (() -> Void)?
   private var comparisonBackgroundTask = UIBackgroundTaskIdentifier.invalid
 
@@ -236,7 +244,9 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     cloudProgress?.invalidate()
     installing?.cancel()
     phononPreparation?.cancel()
-    comparisonPlayback?.stop()
+    phononWarmup?.cancel()
+    playbackPreparation?.cancel()
+    pcmPlayback?.stop()
     synthesizer.stopSpeaking(at: .immediate)
     if ownsSession { try? session.setActive(false, options: [.notifyOthersOnDeactivation]) }
   }
@@ -259,13 +269,14 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
       "recognizerAvailable": support.effectiveEngine == "advanced" || (support.effectiveEngine == "standard" && support.standardAvailable),
       "speechPermission": speechPermission,
       "microphonePermission": microphonePermission,
-      "playbackAvailable": preferences.selectedVoice != nil,
+      "playbackAvailable": preferences.effectivePlaybackEngine == .phonon || preferences.selectedVoice != nil,
+      "playbackEngine": preferences.effectivePlaybackEngine.rawValue,
       "recognitionEngine": support.effectiveEngine,
       "recognitionNeedsDownload": preferences.engine == "advanced" && support.advancedLocale != nil && !support.advancedInstalled,
       "simulator": simulator,
       "comparison": [
         "martha": (VoiceComparison.marthaVoice?.name as Any?) ?? NSNull(),
-        "phonon": VoiceComparison.modelURL == nil ? "unavailable" : phonon == nil ? "unprepared" : "ready"
+        "phonon": PhononVoice.modelURL == nil ? "unavailable" : phonon == nil ? "unprepared" : "ready"
       ]
     ]
   }
@@ -292,6 +303,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
         "preferences": preferences.dictionary, "recognition": support.dictionary,
         "recognitionLocales": choices, "voices": voices,
         "selectedVoiceIdentifier": preferences.selectedVoice?.identifier ?? "",
+        "phononAvailable": PhononVoice.modelURL != nil,
         "downloading": installing != nil,
         "downloadProgress": downloadProgress?.fractionCompleted ?? 0
       ])
@@ -301,13 +313,17 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
   func setSpeechPreferences(engine: String, recognitionLocale: String, voiceLocale: String, voiceIdentifier: String, rate: Double, promise: Promise) {
     do {
       try requireIdle()
+      let saved = SpeechPreferences.saved
       guard ["automatic", "advanced", "standard"].contains(engine), (0.75...1.25).contains(rate),
             !recognitionLocale.isEmpty, recognitionLocale.count <= 100,
             !voiceLocale.isEmpty, voiceLocale.count <= 100,
-            voiceIdentifier.isEmpty || SpeechPreferences.voices.contains(where: { $0.identifier == voiceIdentifier && SpeechPreferences.sameLocale($0.language, voiceLocale) }) else {
+            voiceIdentifier.isEmpty || (voiceIdentifier == saved.voiceIdentifier && voiceLocale == saved.voiceLocale) ||
+              SpeechPreferences.voices.contains(where: { $0.identifier == voiceIdentifier && SpeechPreferences.sameLocale($0.language, voiceLocale) }) else {
         throw failure("Choose an available language, voice, and speaking rate.")
       }
-      try SpeechPreferences(engine: engine, recognitionLocale: recognitionLocale, voiceLocale: voiceLocale, voiceIdentifier: voiceIdentifier, rate: rate).save()
+      try SpeechPreferences(engine: engine, recognitionLocale: recognitionLocale, voiceLocale: voiceLocale,
+                            voiceIdentifier: voiceIdentifier, rate: rate,
+                            playbackEngine: saved.playbackEngine).save()
       promise.resolve(nil)
     } catch { promise.reject("VOICE_SETTINGS", (error as? Exception)?.reason ?? error.localizedDescription) }
   }
@@ -430,6 +446,11 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     conversationDeadline = deadline
     // Give the app time to finish its bounded final-turn drain at the normal limit.
     DispatchQueue.main.asyncAfter(deadline: .now() + min(duration, 1200) + 2, execute: deadline)
+    #if canImport(PhononCore)
+    if #available(iOS 18.0, *), SpeechPreferences.saved.effectivePlaybackEngine == .phonon, phonon == nil {
+      phononWarmup = Task { @MainActor [weak self] in _ = try? await self?.loadPhonon() }
+    }
+    #endif
   }
 
   func stopConversationAudio(_ id: String) {
@@ -716,8 +737,10 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
 
   func play(_ id: String, text: String, conversationId: String?) throws {
     try requireIdle(conversation: conversationId)
-    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-          let voice = SpeechPreferences.saved.selectedVoice else {
+    let preferences = SpeechPreferences.saved
+    let usePhonon = preferences.effectivePlaybackEngine == .phonon
+    let appleVoice = usePhonon ? nil : preferences.selectedVoice
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, usePhonon || appleVoice != nil else {
       throw failure("An installed playback voice and a nonempty reply are needed.")
     }
     let op = Operation(id)
@@ -728,17 +751,50 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
       clear()
       throw failure("Could not start playback. Check your audio output and try again.")
     }
-    let utterance = AVSpeechUtterance(string: text)
-    utterance.voice = voice
-    utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * Float(SpeechPreferences.saved.rate)))
-    self.utterance = utterance
-    synthesizer.speak(utterance)
-    if operation === op { watchPlayback(op) }
+    watchPlayback(op)
+    if let appleVoice {
+      let utterance = AVSpeechUtterance(string: text)
+      utterance.voice = appleVoice
+      utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * Float(preferences.rate)))
+      self.utterance = utterance
+      synthesizer.speak(utterance)
+      return
+    }
+    #if canImport(PhononCore)
+    if #available(iOS 18.0, *) {
+      playPhonon(text, rate: Float(preferences.rate), op: op)
+      return
+    }
+    #endif
+    clear()
+    throw failure("Phonon is unavailable in this build.")
   }
 
-  func preparePhonon(_ id: String, promise: Promise) {
+  func setPlaybackEngine(_ engine: String, id: String, promise: Promise) {
+    do {
+      try requireIdle()
+      guard let engine = SpeechPlaybackEngine(rawValue: engine) else {
+        throw failure("Choose an available voice engine.")
+      }
+      if engine == .phonon {
+        preparePhonon(id, select: true, promise: promise)
+      } else {
+        try savePlaybackEngine(engine)
+        releasePhonon()
+        promise.resolve(nil)
+      }
+    } catch { promise.reject("VOICE_SETTINGS", (error as? Exception)?.reason ?? error.localizedDescription) }
+  }
+
+  private func savePlaybackEngine(_ engine: SpeechPlaybackEngine) throws {
+    var preferences = SpeechPreferences.saved
+    preferences.playbackEngine = engine
+    try preferences.save()
+  }
+
+  func preparePhonon(_ id: String, select: Bool = false, promise: Promise) {
     #if canImport(PhononCore)
-    if #available(iOS 18.0, *), let source = VoiceComparison.modelURL {
+    if #available(iOS 18.0, *), PhononVoice.modelURL != nil {
       do {
         try requireIdle()
         guard phononPreparation == nil else { throw failure("Wait for Phonon to finish preparing.") }
@@ -746,15 +802,14 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
         promise.reject("VOICE_UNAVAILABLE", (error as? Exception)?.reason ?? error.localizedDescription)
         return
       }
-      if phonon != nil { promise.resolve(nil); return }
       let op = Operation(id)
       operation = op
       phononPreparation = Task { @MainActor [self] in
         defer { phononPreparation = nil }
         do {
-          let model = try await VoiceComparison.preparePhonon(from: source)
+          _ = try await loadPhonon()
           guard operation === op, !Task.isCancelled else { throw CancellationError() }
-          phonon = model
+          if select { try savePlaybackEngine(.phonon) }
           operation = nil
           promise.resolve(nil)
         } catch {
@@ -765,11 +820,69 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
       return
     }
     #endif
-    promise.reject("VOICE_UNAVAILABLE", "Phonon requires a development build with the model on iOS 18 or later.")
+    promise.reject("VOICE_UNAVAILABLE", "Phonon requires an iPhone build with the model and iOS 18 or later.")
   }
 
   func releasePhonon() {
-    if operation == nil { phonon = nil }
+    if operation == nil, SpeechPreferences.saved.effectivePlaybackEngine != .phonon { phonon = nil }
+  }
+
+  #if canImport(PhononCore)
+  @MainActor @available(iOS 18.0, *)
+  private func loadPhonon() async throws -> Phonon {
+    if let model = phonon as? Phonon { return model }
+    if let pending = phononLoad as? Task<Phonon, Error> {
+      let model = try await pending.value
+      try Task.checkCancellation()
+      phonon = model
+      return model
+    }
+    guard let source = PhononVoice.modelURL else { throw failure("The Phonon model is unavailable.") }
+    let pending = Task { try await PhononVoice.load(from: source) }
+    phononLoad = pending
+    defer { phononLoad = nil }
+    let model = try await pending.value
+    try Task.checkCancellation()
+    phonon = model
+    return model
+  }
+
+  @available(iOS 18.0, *)
+  private func playPhonon(_ text: String, rate: Float, op: Operation) {
+    playbackPreparation = Task { @MainActor [weak self, weak op] in
+      guard let self, let op else { return }
+      do {
+        let model = try await loadPhonon()
+        guard operation === op, !Task.isCancelled else { return }
+        playbackPreparation = nil
+        let playback = PCMVoicePlayback(rate: rate, progress: { [weak self, weak op] offset in
+          guard let self, let op, operation === op else { return }
+          watchPlayback(op)
+          event(op, "playback.progress", fields: ["offset": offset])
+        }) { [weak self, weak op] _ in
+          guard let self, let op, operation === op else { return }
+          watchPlayback(op)
+          event(op, "playback.started")
+        } finished: { [weak self, weak op] error in
+          guard let self, let op, operation === op else { return }
+          finishPCMPlayback(op, error: error)
+        }
+        pcmPlayback = playback
+        playback.speakPhonon(text, model: model)
+      } catch {
+        guard operation === op, !Task.isCancelled else { return }
+        complete(op, kind: "error", detail: "Phonon could not load. Try again or choose Apple in Voice settings.")
+      }
+    }
+  }
+  #endif
+
+  private func finishPCMPlayback(_ op: Operation, error: String?) {
+    if let error { complete(op, kind: "error", detail: error) }
+    else {
+      clear()
+      event(op, "playback.finished")
+    }
   }
 
   func playComparison(_ id: String, text: String, voice: String, lockScreen: Bool) throws {
@@ -777,7 +890,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     guard let choice = VoiceComparison(rawValue: voice), !text.isEmpty, text.utf16.count <= 1_200 else {
       throw failure("Choose a comparison voice and a short sample.")
     }
-    let speak: (VoiceComparisonPlayback) -> Void
+    let speak: (PCMVoicePlayback) -> Void
     switch choice {
     case .martha:
       guard let installed = VoiceComparison.marthaVoice else {
@@ -808,7 +921,7 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
         complete(op, kind: "error", detail: "Lock the iPhone during the countdown and try again.")
         return
       }
-      let playback = VoiceComparisonPlayback { [weak self, weak op] milliseconds in
+      let playback = PCMVoicePlayback { [weak self, weak op] milliseconds in
         guard let self, let op, operation === op else { return }
         endComparisonBackgroundTask()
         let renderedInBackground = UIApplication.shared.applicationState == .background
@@ -822,13 +935,9 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
               voice, milliseconds, String(requestedInBackground), String(renderedInBackground))
       } finished: { [weak self, weak op] error in
         guard let self, let op, operation === op else { return }
-        if let error { complete(op, kind: "error", detail: error) }
-        else {
-          clear()
-          event(op, "playback.finished")
-        }
+        finishPCMPlayback(op, error: error)
       }
-      comparisonPlayback = playback
+      pcmPlayback = playback
       after(45, op: op) { $0.complete(op, kind: "error", detail: "The comparison did not finish in time.") }
       speak(playback)
     }
@@ -908,6 +1017,8 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     conversationId = nil
     conversationDeadline?.cancel()
     conversationDeadline = nil
+    phononWarmup?.cancel()
+    phononWarmup = nil
     if enabledProximity {
       enabledProximity = false
       UIDevice.current.isProximityMonitoringEnabled = false
@@ -954,8 +1065,10 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     draining = false
     lastPartial = ""
     phononPreparation?.cancel()
-    comparisonPlayback?.stop()
-    comparisonPlayback = nil
+    playbackPreparation?.cancel()
+    playbackPreparation = nil
+    pcmPlayback?.stop()
+    pcmPlayback = nil
     comparisonCountdown = nil
     endComparisonBackgroundTask()
     if utterance != nil {

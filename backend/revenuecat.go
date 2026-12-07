@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 )
 
@@ -72,48 +74,51 @@ func (l *ledger) applyPurchase(ctx context.Context, e purchaseEvent, p product) 
 		return err
 	}
 	defer tx.Rollback()
-	insert, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO revenuecat_events VALUES (?)", e.ID)
+	insert, err := tx.ExecContext(ctx, "INSERT INTO revenuecat_events VALUES ($1) ON CONFLICT (id) DO NOTHING", e.ID)
 	if err != nil {
 		return err
 	}
 	if changed, err := insert.RowsAffected(); err != nil || changed == 0 {
 		return err
 	}
-	var exists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?)", e.Account).Scan(&exists); err != nil {
-		return err
-	}
-	if !exists {
+	if err := l.lockAccount(ctx, tx, e.Account); errors.Is(err, sql.ErrNoRows) {
 		// The iOS app creates the account before configuring RevenueCat.
 		return tx.Commit()
+	} else if err != nil {
+		return err
 	}
 	id := e.Store + ":" + e.Environment + ":" + e.Transaction
-	if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO purchases(id,account,product) VALUES (?,?,?)", id, e.Account, p.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO purchases(id,account,product) VALUES ($1,$2,$3) ON CONFLICT (id) DO NOTHING", id, e.Account, p.ID); err != nil {
 		return err
 	}
 	var owner, productID string
-	if err := tx.QueryRowContext(ctx, "SELECT account,product FROM purchases WHERE id=?", id).Scan(&owner, &productID); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT account,product FROM purchases WHERE id=$1", id).Scan(&owner, &productID); err != nil {
 		return err
 	}
 	if owner != e.Account || productID != p.ID {
 		return tx.Commit()
 	}
 	if e.Type == "CANCELLATION" || e.Type == "REFUND_REVERSED" {
-		_, err = tx.ExecContext(ctx, "UPDATE purchases SET reversal_time=?,revoked=? WHERE id=? AND reversal_time<?", e.At, e.Type == "CANCELLATION", id, e.At)
+		revoked := 0
+		if e.Type == "CANCELLATION" {
+			revoked = 1
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE purchases SET reversal_time=$1,revoked=$2 WHERE id=$3 AND reversal_time<$4", e.At, revoked, id, e.At)
 		if err != nil {
 			return err
 		}
 	}
 	if e.grant(p) {
 		_, err = tx.ExecContext(ctx, `
-INSERT OR IGNORE INTO grants(id,account,kind,remaining,revoked)
-SELECT id,account,?,?,revoked FROM purchases WHERE id=?`, p.Kind, p.Credits, id)
+INSERT INTO grants(id,account,kind,remaining,revoked)
+SELECT id,account,$1,$2,revoked FROM purchases WHERE id=$3
+ON CONFLICT (id) DO NOTHING`, p.Kind, p.Credits, id)
 		if err != nil {
 			return err
 		}
 	}
 	_, err = tx.ExecContext(ctx, `
-UPDATE grants SET revoked=(SELECT revoked FROM purchases WHERE id=?) WHERE id=?`, id, id)
+UPDATE grants SET revoked=(SELECT revoked FROM purchases WHERE id=$1) WHERE id=$2`, id, id)
 	if err != nil {
 		return err
 	}

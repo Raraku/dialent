@@ -4,6 +4,7 @@ import {
   savedAttachmentTextLimit,
   type SavedAttachment,
 } from '@/domain/attachments';
+import { attachmentTextLimit, fileExtension } from './attachments';
 
 export const savedAttachmentTool = {
   type: 'function',
@@ -58,6 +59,70 @@ function locate(text: string, query: string, width: number) {
     if (score && (!best || score > best.score)) best = { offset, score };
   }
   return best?.offset;
+}
+
+export function referencedSavedAttachments(files: readonly SavedAttachment[], request: string) {
+  const words = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  const text = ` ${words(request)} `;
+  const refersToFile =
+    /\b(?:(?:attached|uploaded|saved) (?:[\p{L}\p{N}]+ ){0,3}(?:files?|documents?|pdfs?|handouts?|manuals?|spreadsheets?)|(?:this|that|the|my|our) (?:attachments?|files?|documents?|pdfs?|handouts?|manuals?|spreadsheets?))\b/u.test(
+      text,
+    );
+  const named = files.filter(({ name }) => {
+    const extension = fileExtension(name);
+    const stem = words(extension ? name.slice(0, -extension.length - 1) : name);
+    return (
+      (extension && text.includes(` ${words(name)} `)) ||
+      (refersToFile && stem.length >= 4 && text.includes(` ${stem} `))
+    );
+  });
+  if (named.length) return named;
+  return files.length === 1 && refersToFile ? files : [];
+}
+
+const commonQueryWords = new Set(
+  'about and are attached attachment can could document does file for from how the pdf read say show tell that this what when where which with would you'.split(
+    ' ',
+  ),
+);
+
+export function savedAttachmentExcerpts(
+  files: readonly SavedAttachment[],
+  request: string,
+  jsonBudget: number,
+) {
+  if (!files.length) return [];
+  const budgetPerFile = Math.floor((jsonBudget - 1) / files.length) - 1;
+  const query = (request.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+    .filter((word) => !commonQueryWords.has(word))
+    .join(' ');
+  return files.flatMap((file) => {
+    const overhead = JSON.stringify({ name: file.name, text: '', excerpt: false }).length;
+    const textBudget = budgetPerFile - overhead;
+    if (textBudget <= 0) return [];
+    const width = Math.min(textBudget, attachmentTextLimit);
+    const offset = (query && locate(file.text, query, width)) || 0;
+    const trimEnd = (text: string) => text.replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+    let text = trimEnd(file.text.slice(offset, offset + width));
+    let jsonLength = JSON.stringify(text).length - 2;
+    while (jsonLength > textBudget) {
+      text = trimEnd(text.slice(0, Math.floor((text.length * textBudget) / jsonLength)));
+      jsonLength = JSON.stringify(text).length - 2;
+    }
+    return text.trim()
+      ? [
+          {
+            name: file.name,
+            text,
+            excerpt: file.excerpt || offset > 0 || text.length < file.text.length,
+          },
+        ]
+      : [];
+  });
 }
 
 function parseArgs(value: string) {

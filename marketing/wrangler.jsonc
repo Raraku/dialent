@@ -1,0 +1,9 @@
+{
+  // Static-only Cloudflare Worker for the Dialent marketing site.
+  // Deploy from this directory: npx wrangler deploy
+  "name": "dialent-marketing",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": ".",
+  },
+}

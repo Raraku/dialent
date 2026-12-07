@@ -1,6 +1,6 @@
 # Creating an agent from a goal
 
-**Confirmed direction:** an agent primarily represents one area of knowledge with a related objective, and supports multiple conversations. The user starts by talking about their goal; Repartee helps flesh out the agent and generates its prompt. The flow below is the working specification. Phase 1 selects local storage and user-supplied inference; implementation is pending. Phase 2 now defines the [brief/drafting contract](creation-contract.md), [worked examples and walkthrough](creation-examples.md), and [screen layouts](design.md).
+**Confirmed direction:** an agent primarily represents one area of knowledge with a related objective, and supports multiple conversations. The user starts by talking about their goal; Dialent helps flesh out the agent and generates its prompt. The flow below is the working specification. Phase 1 selects local storage and user-supplied inference; implementation is pending. Phase 2 now defines the [brief/drafting contract](creation-contract.md), [worked examples and walkthrough](creation-examples.md), and [screen layouts](design.md).
 
 ## What an agent represents
 
@@ -106,7 +106,7 @@ The runtime context is composed in this order:
 
 | Layer | Content and authority |
 | --- | --- |
-| Application rules | Guided conversation, no scoring, uncertainty, privacy boundaries, and available capabilities. Controlled by Repartee. |
+| Application rules | Guided conversation, no scoring, uncertainty, privacy boundaries, and available capabilities. Controlled by Dialent. |
 | Agent configuration | Accepted area, objective, scope, role, approach, and preferences from a specific brief revision. |
 | Session brief | Today's intention, focus, scenario adjustments, and duration; does not rewrite the agent. |
 | Reference context | Notes and eligible agent memory, clearly marked as source material. |
@@ -130,7 +130,7 @@ For a materially different area or objective, suggest a new agent. If the user c
 
 ## Draft persistence and privacy
 
-Save structured drafts on-device so interrupted setup can resume from the current fields, constraints, and unanswered question. No Repartee account is required. With transcript saving off, the exact dialogue and unprocessed speech cannot be recovered after source loss. A draft is not a practice session and does not advance reminders or generate a practice recap.
+Save structured drafts on-device so interrupted setup can resume from the current fields, constraints, and unanswered question. No Dialent account is required. With transcript saving off, the exact dialogue and unprocessed speech cannot be recovered after source loss. A draft is not a practice session and does not advance reminders or generate a practice recap.
 
 Full transcript saving defaults off for creation as well as practice. When enabled before setup, finalized dialogue can be saved while the draft is active; purge it on activation, discard, or expiry. Otherwise keep raw messages in memory only for the current setup interaction. Store accepted fields and compact provenance without dialogue copies, quotations, or dangling message links. Inactive drafts expire after 30 days when local cleanup next runs.
 

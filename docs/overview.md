@@ -1,14 +1,14 @@
-# Repartee — product overview
+# Dialent — product overview
 
-Status: working specification. React Native with Expo, the three product goals, persistent agents created through goal discovery, optional pasted notes, guided conversation, and no MVP scoring are confirmed. Open-source development and on-device agents, notes, recaps, and memory with optional transcripts are also confirmed. Phase 1 selects user-supplied inference without a Repartee account/backend; details are in [decisions](decisions.md).
+Status: working specification. React Native with Expo, the three product goals, persistent agents created through goal discovery, optional pasted notes, guided conversation, and no MVP scoring are confirmed. Open-source development and on-device agents, notes, recaps, and memory with optional transcripts are also confirmed. Phase 1 selects user-supplied inference without a Dialent account/backend; details are in [decisions](decisions.md).
 
 ## What the app does
 
-Repartee helps users create a conversation partner around an area of knowledge and a related objective. Users begin by describing what they want to understand, keep fresh, or prepare to talk about. Repartee helps clarify that intention, drafts an agent, and generates the instructions that shape its conversations.
+Dialent helps users create a conversation partner around an area of knowledge and a related objective. Users begin by describing what they want to understand, keep fresh, or prepare to talk about. Dialent helps clarify that intention, drafts an agent, and generates the instructions that shape its conversations.
 
-Each agent has a lasting purpose and can support many spoken conversations. It asks relevant questions, explains when useful, and remembers appropriate context from previous sessions. Repartee is the working title.
+Each agent has a lasting purpose and can support many spoken conversations. It asks relevant questions, explains when useful, and remembers appropriate context from previous sessions.
 
-The app will use React Native with Expo. iOS first and English remain working defaults; Android is deferred. Users configure one OpenAI-compatible text endpoint and API key, with OpenAI as the default URL. Their saved content lives on the phone; the chosen inference provider receives the text context needed to respond. No Repartee account or hosted user database is required.
+The app will use React Native with Expo. iOS first and English remain working defaults; Android is deferred. Users configure one OpenAI-compatible text endpoint and API key, with OpenAI as the default URL. Their saved content lives on the phone; the chosen inference provider receives the text context needed to respond. No Dialent account or hosted user database is required.
 
 ## The three goals
 
@@ -26,7 +26,7 @@ An agent for explaining database performance in interviews might support a guide
 
 The user should not need to know how to write a good prompt. Creating the agent is itself a conversation: describe the goal, clarify the few details that matter, review a plain-language brief, and refine it until it fits.
 
-Repartee turns that brief into a consistent conversation approach, an opening focus, and a generated prompt. Returning to the agent preserves its purpose and relevant history. The product's value rests on making this goal-to-agent process useful, understandable, and repeatable.
+Dialent turns that brief into a consistent conversation approach, an opening focus, and a generated prompt. Returning to the agent preserves its purpose and relevant history. The product's value rests on making this goal-to-agent process useful, understandable, and repeatable.
 
 See [agent creation](agent-creation.md) for the proposed flow, a worked example, and the prompt-generation contract.
 
@@ -48,7 +48,7 @@ Two agents can cover the same knowledge area for different objectives. They do n
 
 1. Describe a goal in a creation conversation.
 2. Refine and review the proposed agent, including its area, objective, and approach.
-3. Create it; Repartee generates and saves its prompt configuration.
+3. Create it; Dialent generates and saves its prompt configuration.
 4. Start a spoken conversation using a suggested intention and focus, adjustable by the user.
 5. Read the recap and return to the same agent for further conversations.
 

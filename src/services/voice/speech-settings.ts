@@ -1,4 +1,4 @@
-import type { VoiceBridge, VoiceEvent } from './contracts';
+import type { PlaybackEngine, VoiceBridge, VoiceEvent } from './contracts';
 
 export type RecognitionEngine = 'automatic' | 'advanced' | 'standard';
 export type SpeechPreferences = {
@@ -7,6 +7,7 @@ export type SpeechPreferences = {
   voiceLocale: string;
   voiceIdentifier: string;
   rate: number;
+  playbackEngine?: PlaybackEngine;
 };
 export type AppleVoice = {
   id: string;
@@ -28,6 +29,7 @@ export type SpeechOptions = {
   recognitionLocales: { id: string; name: string }[];
   voices: AppleVoice[];
   selectedVoiceIdentifier: string;
+  phononAvailable?: boolean;
   downloading: boolean;
   downloadProgress: number;
 };
@@ -42,6 +44,7 @@ export interface SpeechSettingsBridge extends VoiceBridge {
     voiceIdentifier: string,
     rate: number,
   ): Promise<void>;
+  setPlaybackEngine?(engine: PlaybackEngine, operationId: string): Promise<void>;
   installRecognitionModel(): Promise<void>;
   cancelRecognitionDownload(): Promise<void>;
   resetSpeechPreferences(): Promise<void>;

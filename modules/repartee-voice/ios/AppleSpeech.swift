@@ -2,6 +2,10 @@ import AVFoundation
 import Foundation
 import Speech
 
+enum SpeechPlaybackEngine: String, Codable {
+  case apple, phonon
+}
+
 struct SpeechPreferences: Codable {
   static let key = "repartee.speech.preferences.v1"
   var engine = "automatic"
@@ -9,6 +13,7 @@ struct SpeechPreferences: Codable {
   var voiceLocale = "en-US"
   var voiceIdentifier = ""
   var rate = 1.0
+  var playbackEngine: SpeechPlaybackEngine? = nil
 
   static var saved: SpeechPreferences {
     guard let data = UserDefaults.standard.data(forKey: key),
@@ -25,7 +30,12 @@ struct SpeechPreferences: Codable {
 
   var dictionary: [String: Any] {
     ["engine": engine, "recognitionLocale": recognitionLocale, "voiceLocale": voiceLocale,
-     "voiceIdentifier": voiceIdentifier, "rate": rate]
+     "voiceIdentifier": voiceIdentifier, "rate": rate,
+     "playbackEngine": (playbackEngine ?? .apple).rawValue]
+  }
+
+  var effectivePlaybackEngine: SpeechPlaybackEngine {
+    playbackEngine == .phonon && PhononVoice.modelURL != nil ? .phonon : .apple
   }
 
   static func sameLocale(_ lhs: String, _ rhs: String) -> Bool {

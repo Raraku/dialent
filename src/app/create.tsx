@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { savedAttachmentsSchema } from '@/domain/attachments';
 import {
   blockingField,
   draftQuestion,
@@ -18,6 +19,10 @@ import { DraftGuidePanel } from '@/features/agents/draft-guide-panel';
 import { DraftDictationControls } from '@/features/agents/draft-dictation-controls';
 import { practiceIsOpen, useDraftDictation } from '@/features/agents/use-draft-dictation';
 import { useDraftGuide } from '@/features/agents/use-draft-guide';
+import {
+  ConversationAttachments,
+  type AttachmentDraft,
+} from '@/features/conversations/conversation-attachments';
 import { PathOffer, PathReview } from '@/features/paths/path-review';
 import { approachByIntention, quickGoals, suggestedDraft } from '@/fixtures/goals';
 import { fourierPath } from '@/fixtures/paths';
@@ -26,7 +31,15 @@ import { usePreview } from '@/preview/store';
 import { draftSpeechTextLimit, type DraftSpeechField } from '@/services/voice/draft-dictation';
 import { ToggleRow } from '@/ui/controls';
 import { AppText, Button, Field, Notice, Screen, Stack } from '@/ui/primitives';
-import { CircleButton, MissingRecord, PageHeader, Symbol, TextLink } from '@/ui/repartee';
+import {
+  CircleButton,
+  Group,
+  ListRow,
+  MissingRecord,
+  PageHeader,
+  Symbol,
+  TextLink,
+} from '@/ui/repartee';
 import { useTheme } from '@/ui/theme';
 
 export default function CreateScreen() {
@@ -53,6 +66,10 @@ export default function CreateScreen() {
     '';
   const [goal, setGoal] = useState(initialGoal);
   const [notes, setNotes] = useState(initial?.notes ?? '');
+  const [files, setFiles] = useState<AttachmentDraft[]>(() =>
+    (initial?.details?.attachments ?? []).map((file, index) => ({ ...file, id: index + 1 })),
+  );
+  const [pickingFile, setPickingFile] = useState(false);
   const [details, setDetails] = useState<DraftDetails>(
     initial?.details ?? { ...suggestedDraft(initialGoal), approach: '' },
   );
@@ -62,9 +79,10 @@ export default function CreateScreen() {
     initial?.transcript ? [...initial.transcript] : [],
   );
   const [includeNotes, setIncludeNotes] = useState(false);
+  const [includeAttachments, setIncludeAttachments] = useState(false);
   const guide = useDraftGuide(localStorage);
   const dictation = useDraftDictation(localStorage, getSnapshot);
-  const captureBusy = dictation.state.phase !== 'idle';
+  const captureBusy = dictation.state.phase !== 'idle' || pickingFile;
   const practiceOpen = practiceIsOpen(getSnapshot());
   const [savedDraftId, setSavedDraftId] = useState<string | undefined>(draftId);
   const [savedDraftRevision, setSavedDraftRevision] = useState(initial?.revision);
@@ -79,7 +97,7 @@ export default function CreateScreen() {
   const [pathReviewOpen, setPathReviewOpen] = useState(Boolean(initial?.details?.pathReview));
   const [refiningPath, setRefiningPath] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
-  const [showFields, setShowFields] = useState(false);
+  const [showBriefDetails, setShowBriefDetails] = useState(false);
   const [voiceMode, setVoiceMode] = useState(!initialGoal);
   const [started, setStarted] = useState(
     Boolean(initial?.details?.guidance || initial?.details?.pathReview),
@@ -113,6 +131,7 @@ export default function CreateScreen() {
     if (value === goal) return;
     update(() => {
       setGoal(value);
+      setShowBriefDetails(false);
       setThread([]);
       setAnswer('');
       setDetails((current) => {
@@ -154,17 +173,40 @@ export default function CreateScreen() {
   }
 
   function speak(target: DraftSpeechField) {
-    if (guide.isRunning() || practiceIsOpen(getSnapshot()) || review || pathReviewOpen) return;
+    if (
+      guide.isRunning() ||
+      pickingFile ||
+      practiceIsOpen(getSnapshot()) ||
+      review ||
+      pathReviewOpen
+    )
+      return;
     setCaptureStarted(true);
     void dictation.start(target, target === 'goal' ? editGoal : editAnswer);
   }
 
   const save = (nextDetails = details, message?: DraftMessage) => {
-    if (dictation.isBusy() || guide.isRunning()) return null;
-    const result = saveGoal(goal, notes, savedDraftId, nextDetails, savedDraftRevision, {
-      saveTranscript,
-      ...(message ? { message, reserveReply: true } : {}),
-    });
+    if (dictation.isBusy() || guide.isRunning() || pickingFile) return null;
+    const attachments = savedAttachmentsSchema.safeParse(
+      files.map(({ name, text, excerpt }) => ({ name, text, excerpt })),
+    );
+    if (!attachments.success) {
+      setShowNotes(true);
+      setError('Give each attachment some text or remove it.');
+      return null;
+    }
+    const { attachments: _previousAttachments, ...draftFields } = nextDetails;
+    const result = saveGoal(
+      goal,
+      notes,
+      savedDraftId,
+      { ...draftFields, ...(attachments.data.length ? { attachments: attachments.data } : {}) },
+      savedDraftRevision,
+      {
+        saveTranscript,
+        ...(message ? { message, reserveReply: true } : {}),
+      },
+    );
     if (!result.ok) {
       setError(result.error.message);
       return null;
@@ -240,8 +282,9 @@ export default function CreateScreen() {
       { id, revision },
       {
         openingGoal,
-        details,
+        details: snapshot.details ?? details,
         revision,
+        includeAttachments,
         ...(includeNotes ? { notes: savedNotes } : {}),
         ...(answer.trim() ? { answer } : {}),
       },
@@ -272,7 +315,7 @@ export default function CreateScreen() {
   }
   const refine = () => {
     setReview(null);
-    setShowFields(true);
+    setShowBriefDetails(false);
     setSaved(false);
     setError('');
   };
@@ -289,7 +332,6 @@ export default function CreateScreen() {
               ? 'Add a purpose of up to 2,000 characters.'
               : 'Add a knowledge area to give this agent a topic.',
       );
-      setShowFields(true);
       return;
     }
     const snapshot = save(nextDetails);
@@ -344,6 +386,7 @@ export default function CreateScreen() {
           <PathReview
             plan={details.pathReview}
             notes={Boolean(notes.trim())}
+            hasAttachments={files.length > 0}
             error={error}
             onChange={savePathReview}
             preview={!localStorage}
@@ -383,6 +426,10 @@ export default function CreateScreen() {
             saved={saved}
             localStorage={localStorage}
             onRefine={refine}
+            onEditBrief={() => {
+              refine();
+              setShowBriefDetails(true);
+            }}
             onSave={goHome}
             onCreate={() => {
               const result = publishDraft(review.id, review.revision);
@@ -408,6 +455,8 @@ export default function CreateScreen() {
           ? fourierPath
           : undefined))
       : undefined;
+  const canEditBrief =
+    started && !pathOffer && !refiningPath && (details.guidance || !guide.pending);
   const controls = (target: DraftSpeechField, prominent = false) => (
     <DraftDictationControls
       dictation={dictation}
@@ -487,37 +536,6 @@ export default function CreateScreen() {
   const footer = started ? (
     <SafeAreaView edges={['bottom']} style={{ backgroundColor: colors.canvas }}>
       <View style={{ paddingHorizontal: 20, paddingBottom: 12, gap: 10 }}>
-        {!pathOffer && !refiningPath && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Edit draft details"
-            onPress={() => setShowFields((value) => !value)}
-            style={{
-              borderRadius: 18,
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.surface,
-              padding: 16,
-              gap: 3,
-            }}
-          >
-            <AppText kind="caption" muted>
-              Your agent so far
-            </AppText>
-            <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-              <View style={{ flex: 1 }}>
-                <AppText kind="subheading">
-                  {candidate?.name || details.guidance?.candidate.name || area || 'Taking shape'}
-                </AppText>
-                <AppText kind="caption" muted>
-                  {area || 'Subject taking shape'} ·{' '}
-                  {candidate ? 'ready to review' : 'purpose taking shape'}
-                </AppText>
-              </View>
-              <Symbol name={showFields ? 'chevron-down' : 'chevron-up'} size={18} />
-            </View>
-          </Pressable>
-        )}
         {refiningPath && details.pathReview && (
           <Button
             label="Review path"
@@ -720,11 +738,6 @@ export default function CreateScreen() {
                 </AppText>
               </>
             )}
-            {(showFields || (!localStorage && !pathOffer)) && manualFields}
-            <TextLink
-              label={showFields ? 'Hide brief details' : 'Edit brief details'}
-              onPress={() => setShowFields((value) => !value)}
-            />
             {question && (
               <TextLink
                 label="Edit your original goal"
@@ -737,24 +750,67 @@ export default function CreateScreen() {
           </>
         )}
         {Boolean(goal.trim()) && (
-          <>
-            <TextLink
-              label={notes ? 'Edit notes' : 'Add notes'}
+          <Group>
+            {canEditBrief && (
+              <>
+                <ListRow
+                  label="Edit brief details"
+                  icon="pencil-outline"
+                  expanded={showBriefDetails}
+                  onPress={() => setShowBriefDetails((value) => !value)}
+                />
+                {showBriefDetails && (
+                  <View
+                    style={[
+                      styles.actionContent,
+                      { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+                    ]}
+                  >
+                    {manualFields}
+                  </View>
+                )}
+              </>
+            )}
+            <ListRow
+              label={notes || files.length ? 'Edit notes' : 'Add notes'}
+              icon="document-text-outline"
+              expanded={showNotes}
               onPress={() => {
                 void dictation.cancel();
                 setShowNotes((value) => !value);
               }}
+              last={!showNotes}
             />
             {showNotes && (
-              <Field
-                label="Notes"
-                value={notes}
-                onChangeText={(value) => update(() => setNotes(value))}
-                multiline
-                maxLength={20000}
-              />
+              <Stack style={styles.actionContent}>
+                <Field
+                  label="Notes"
+                  value={notes}
+                  onChangeText={(value) => update(() => setNotes(value))}
+                  multiline
+                  maxLength={20000}
+                />
+                <ConversationAttachments
+                  files={files}
+                  onChange={(next) => update(() => setFiles(next))}
+                  picking={pickingFile}
+                  onPicking={setPickingFile}
+                  disabled={dictation.state.phase !== 'idle' || guide.pending}
+                  preview={!localStorage}
+                  saved
+                />
+                {localStorage && files.length > 0 && (
+                  <ToggleRow
+                    label="Use attachments to draft"
+                    value={includeAttachments}
+                    onChange={setIncludeAttachments}
+                    disabled={captureBusy || guide.pending}
+                    detail="Sends reviewed text excerpts to your AI provider while drafting."
+                  />
+                )}
+              </Stack>
             )}
-          </>
+          </Group>
         )}
         {localStorage && !started && (
           <ToggleRow
@@ -771,6 +827,7 @@ export default function CreateScreen() {
   );
 }
 const styles = StyleSheet.create({
+  actionContent: { paddingHorizontal: 16, paddingVertical: 12 },
   microphone: {
     width: 84,
     height: 84,

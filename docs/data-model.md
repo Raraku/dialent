@@ -1,6 +1,6 @@
 # Local data model and service contracts
 
-Phase 1 replaces the proposed server API with local TypeScript services and SQLite repositories. There is no User/authentication table or Repartee account. One installation owns its local data; the inference configuration does not own agents. Exact schemas and migrations are implementation work.
+Phase 1 replaces the proposed server API with local TypeScript services and SQLite repositories. There is no User/authentication table or Dialent account. One installation owns its local data; the inference configuration does not own agents. Exact schemas and migrations are implementation work.
 
 ## Entities
 
@@ -61,7 +61,7 @@ Activated drafts purge raw messages even if saving was enabled. Discard/expiry d
 
 Material repurposing starts a new memory epoch after explicit review. Minor wording/approach changes can keep compatible memory. Existing history remains visible under its historical brief revision.
 
-An edit starts from the accepted brief. Saving the draft or opening review persists the structured candidate. An optional AI proposal sends the current candidate and the typed change request. The request stays in memory in Repartee. A draft tied to an older accepted revision must be discarded before starting another edit. Edit drafts expire after 30 inactive days on launch or return to the foreground.
+An edit starts from the accepted brief. Saving the draft or opening review persists the structured candidate. An optional AI proposal sends the current candidate and the typed change request. The request stays in memory in Dialent. A draft tied to an older accepted revision must be discarded before starting another edit. Edit drafts expire after 30 inactive days on launch or return to the foreground.
 
 ## Session lifecycle
 

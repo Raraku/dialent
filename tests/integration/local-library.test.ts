@@ -103,8 +103,15 @@ describe('SQLite library', () => {
         ...fourierPath,
         modules: [{ ...fourierPath.modules[0]!, skipped: true }, ...fourierPath.modules.slice(1)],
       };
+      const attachments = [
+        { name: 'Fourier notes.txt', text: 'Read after the first talk.', excerpt: false },
+      ];
       const draft = value(
-        store.saveGoal(plan.objective, 'Goal notes', undefined, { ...details, pathReview: plan }),
+        store.saveGoal(plan.objective, 'Goal notes', undefined, {
+          ...details,
+          pathReview: plan,
+          attachments,
+        }),
       );
       db.exec(
         "CREATE TRIGGER reject_path BEFORE INSERT ON paths BEGIN SELECT RAISE(ABORT, 'test rollback'); END;",
@@ -120,8 +127,9 @@ describe('SQLite library', () => {
       expect(value(store.publishPath(draft.id, draft.revision))).toEqual(path);
       const agents = store.getSnapshot().agents;
       expect(agents).toHaveLength(7);
-      expect(agents[1]).toMatchObject({ notes: 'Goal notes' });
+      expect(agents[1]).toMatchObject({ notes: 'Goal notes', attachments });
       expect(agents[2]).toMatchObject({ notes: '' });
+      expect(agents[2]?.attachments).toBeUndefined();
       expect(pathProgress(path)).toBe('1 of 6 done');
       expect(nextPathModule(path, agents)?.agent.brief.name).toBe('Integrals of sine and cosine');
 
@@ -2190,6 +2198,43 @@ describe('SQLite library', () => {
       expect(db.prepare('SELECT attachments FROM agents WHERE id = ?').get(agent.id)).toEqual({
         attachments: '[]',
       });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('publishes a resumed draft’s attachments with its agent for future practice', () => {
+    const { db, adapter } = sqlite();
+    const value = <T>(result: Result<T>) => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.value;
+    };
+    try {
+      let store = openLocalLibrary(adapter);
+      const attachments = [
+        { name: 'Field notes.txt', text: 'Identify three local rocks.', excerpt: false },
+      ];
+      const draft = value(
+        store.saveGoal('Discuss geology.', '', undefined, { ...details, attachments }),
+      );
+      store = openLocalLibrary(adapter);
+      expect(store.getSnapshot().drafts).toEqual([draft]);
+      const saved = value(store.publishDraft(draft.id, draft.revision));
+      store = openLocalLibrary(adapter);
+      const agent = store.getSnapshot().agents[0]!;
+      expect(agent).toEqual({ ...saved, attachments });
+      expect(store.getSnapshot().drafts).toEqual([]);
+      const session = value(
+        store.beginSession({
+          agent,
+          connection,
+          intention: 'build',
+          focus: 'How rocks form',
+          minutes: 5,
+          situation: '',
+        }),
+      );
+      expect(value(store.practiceContext(session)).savedAttachments).toEqual(attachments);
     } finally {
       db.close();
     }

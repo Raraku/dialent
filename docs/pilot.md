@@ -2,7 +2,7 @@
 
 ## Tester description
 
-Repartee helps you get familiar with a subject, keep it fresh, or rehearse an upcoming conversation. Describe a goal, review the agent’s brief, and return to that agent for multiple spoken sessions. Use Build to explore, Refresh to recall, or Prepare to rehearse.
+Dialent helps you get familiar with a subject, keep it fresh, or rehearse an upcoming conversation. Describe a goal, review the agent’s brief, and return to that agent for multiple spoken sessions. Use Build to explore, Refresh to recall, or Prepare to rehearse.
 
 The pilot uses English on iPhone. Bring one OpenAI-compatible Chat Completions endpoint, a model ID, and a key if your provider requires one. Your provider applies its own usage limits and charges.
 
@@ -10,9 +10,9 @@ The pilot uses English on iPhone. Bring one OpenAI-compatible Chat Completions e
 
 Open **Settings → Privacy and data** to read these data controls in the iPhone app.
 
-Repartee has no account or hosted library. It keeps agent briefs, goals, reference notes, drafts, session history, recaps, and conversation memory on your iPhone. The API key stays in the iOS Keychain. Repartee’s spoken practice uses on-device recognition and playback. Microphone audio is processed during your turn without an audio archive.
+Dialent has no account or hosted library. It keeps agent briefs, goals, reference notes, drafts, session history, recaps, and conversation memory on your iPhone. The API key stays in the iOS Keychain. Dialent’s spoken practice uses on-device recognition and playback. Microphone audio is processed during your turn without an audio archive.
 
-When you request AI help, Repartee sends the text needed for that request directly to your configured provider. It can include your goal, brief, selected reference notes, recent turns, or relevant conversation memory. The connection test sends a sample prompt. Your provider controls its handling and retention of text already sent. Review its policy and account settings before using private material.
+When you request AI help, Dialent sends the text needed for that request directly to your configured provider. It can include your goal, brief, selected reference notes, recent turns, or relevant conversation memory. The connection test sends a sample prompt. Your provider controls its handling and retention of text already sent. Review its policy and account settings before using private material.
 
 In **Settings → Manage AI connection**, review the saved destination and select **Allow sending my text** to enable draft help, practice, and recaps. **Stop sharing text** cancels active work and turns off future sharing while keeping your saved connection. Changing the endpoint requires a new approval.
 

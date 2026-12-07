@@ -10,7 +10,12 @@ import { generateReply } from '@/services/inference/generate-text';
 import { foregroundBusyMessage, reserveForeground } from '@/services/foreground';
 import type { TextGenerationPort } from '@/services/ports';
 import type { VoiceBridge, VoiceEvent } from '@/services/voice/contracts';
-import { maxPracticeUtterance, practiceMessages, type PracticePrompt } from './context';
+import {
+  includeReferencedAttachment,
+  maxPracticeUtterance,
+  practiceMessages,
+  type PracticePrompt,
+} from './context';
 import { isContextSaveRequest, webContextSaveRequest } from './context-tool';
 
 type Phase =
@@ -248,13 +253,15 @@ export function createPracticeController({
       const wrapUp = nearTarget()
         ? '\n\nThe session reached its target duration. Offer a brief wrap-up and one possible next angle.'
         : '';
-      const voiceOnly =
-        '\n\nReplies are spoken. Explain visuals aloud using words. Avoid charts, images, tables, and screen directions.';
+      const spokenReply =
+        '\n\nReplies are spoken. Explain the answer in words the user can follow.';
       const screenUnavailable =
-        !screenVisible() || covered ? ' The user cannot see the screen.' : '';
-      const prompt = {
+        !screenVisible() || covered
+          ? ' The user cannot see the screen. Make the narration self-contained and avoid screen directions.'
+          : '';
+      const basePrompt = {
         ...instructions,
-        text: instructions.text + voiceOnly + screenUnavailable + wrapUp,
+        text: instructions.text + spokenReply + screenUnavailable + wrapUp,
       };
       const latest = state.turns.at(-1);
       const webContextImport =
@@ -268,6 +275,10 @@ export function createPracticeController({
         latest?.role === 'user' &&
         isContextSaveRequest(latest.text);
       if (webContextImport === 'search') recentWebBlocks = [];
+      const prompt =
+        !opening && !offerContextTool && !webContextImport && latest?.role === 'user'
+          ? includeReferencedAttachment(basePrompt, latest.text)
+          : basePrompt;
       const reply = await generateReply(
         configured.value,
         {

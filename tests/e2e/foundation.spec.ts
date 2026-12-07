@@ -47,7 +47,9 @@ test('settings opens each speech provider chooser before Apple controls', async 
   await expect(page.getByRole('heading', { name: 'Apple voice', exact: true })).toBeVisible();
 });
 
-test('typed creation saves and resumes a private goal and notes', async ({ page }) => {
+test('typed creation saves and resumes a private goal, notes, and attachments', async ({
+  page,
+}) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New agent', exact: true }).click();
   await page.getByRole('button', { name: 'Type instead', exact: true }).click();
@@ -56,6 +58,18 @@ test('typed creation saves and resumes a private goal and notes', async ({ page 
     .fill('Discuss ecology with friends.');
   await page.getByRole('button', { name: 'Add notes', exact: true }).click();
   await page.getByRole('textbox', { name: 'Notes', exact: true }).fill('Explore local habitats.');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add attachment', exact: true }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: 'field-notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Recorded near the river.'),
+  });
+  const passage = page.getByRole('textbox', { name: 'Context from field-notes.txt' });
+  await expect(passage).toHaveValue('Recorded near the river.');
+  await passage.fill('Reviewed: north side of the river.');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page
     .getByRole('button', { name: 'Resume draft: Discuss ecology with friends.', exact: true })
@@ -67,7 +81,22 @@ test('typed creation saves and resumes a private goal and notes', async ({ page 
   await expect(page.getByRole('textbox', { name: 'Notes', exact: true })).toHaveValue(
     'Explore local habitats.',
   );
-  expect(page.url()).not.toContain('ecology');
+  await page.getByRole('button', { name: 'Review field-notes.txt' }).click();
+  await expect(passage).toHaveValue('Reviewed: north side of the river.');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  const area = page.getByRole('textbox', { name: 'Knowledge area', exact: true });
+  await expect(area).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit brief details', exact: true }).click();
+  await area.fill('Ecology');
+  await page.getByRole('button', { name: 'Review agent', exact: true }).click();
+  await page.getByRole('button', { name: 'More details', exact: true }).click();
+  await expect(page.getByText('field-notes.txt', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Create agent', exact: true }).click();
+  await page.getByRole('button', { name: /^Brief & notes/ }).click();
+  await page.getByRole('button', { name: /^Attachments/ }).click();
+  await page.getByRole('button', { name: 'Review field-notes.txt' }).click();
+  await expect(passage).toHaveValue('Reviewed: north side of the river.');
+  expect(page.url()).not.toContain('field-notes');
 });
 
 test('a starter goal can be refined, reviewed, named and published', async ({ page }) => {
@@ -76,16 +105,31 @@ test('a starter goal can be refined, reviewed, named and published', async ({ pa
     .getByRole('button', { name: 'Understand inflation for everyday conversations', exact: true })
     .click();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Everyday inflation');
+  const edit = page.getByRole('button', { name: 'Edit brief details', exact: true });
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  await expect(edit).toHaveAttribute('aria-expanded', 'false');
+  await expect(name).toHaveCount(0);
+  await edit.click();
+  await expect(edit).toHaveAttribute('aria-expanded', 'true');
+  await name.fill('Everyday inflation');
   await page
     .getByRole('textbox', { name: "How we'll talk", exact: true })
     .fill('Use examples from grocery shopping.');
-  await page.getByRole('button', { name: 'Review agent', exact: true }).click();
+  const review = page.getByRole('button', { name: 'Review agent', exact: true });
+  await edit.click();
+  await expect(name).toHaveCount(0);
+  await review.click();
   await expect(
     page.getByText('Use examples from grocery shopping.', { exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'More details', exact: false }).click();
-  await expect(page.getByText('No notes added.', { exact: true })).toBeVisible();
+  const more = page.getByRole('button', { name: 'More details', exact: true });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('Opening question', { exact: true })).toHaveCount(0);
+  await more.click();
+  await expect(page.getByText('Opening question', { exact: true })).toBeVisible();
+  await edit.click();
+  await expect(name).toHaveValue('Everyday inflation');
+  await review.click();
   await page.getByRole('button', { name: 'Create agent', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Everyday inflation', level: 1, exact: true }),

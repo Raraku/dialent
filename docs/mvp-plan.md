@@ -6,7 +6,7 @@ Status: Phases 01–03 are complete. Phases 05–12 are implemented and verified
 
 The MVP lets a user describe a goal, refine a persistent agent around one knowledge area and objective, and return for multiple guided voice conversations. It supports Build, Refresh, and Prepare, optional pasted notes, local session history, optional saved transcripts, recaps, and bounded agent memory. User scoring is excluded.
 
-The Phase 01 baseline is open source, iOS first, English, no Repartee account/backend, on-device SQLite, one user-configured OpenAI endpoint, and native speech. Full transcript saving and local reminders default off. Typed setup remains available; practice is spoken. Other integrations, account sign-in, model discovery, and multiple saved connections are deferred by the user. See [decisions](decisions.md).
+The Phase 01 baseline is open source, iOS first, English, no Dialent account/backend, on-device SQLite, one user-configured OpenAI endpoint, and native speech. Full transcript saving and local reminders default off. Typed setup remains available; practice is spoken. Other integrations, account sign-in, model discovery, and multiple saved connections are deferred by the user. See [decisions](decisions.md).
 
 Use stable task IDs when tracking work. Mark a decision/research item complete when its documented outcome and evidence exist; mark implementation items complete only when their behavior and relevant verification pass. Record the change reference and evidence beside completed items. If a decision changes scope, update the relevant specification and this checklist together; mark intentionally omitted items as deferred with a reason, rather than completed.
 
@@ -23,7 +23,7 @@ Prerequisites: current product documentation.
 - [x] **01.01** Preserve the confirmed goals, persistent agents, goal discovery, optional notes, guided explanations, and no scoring. Evidence: [Phase 1 product decisions](phase-1-decisions.md).
 - [x] **01.02** Record iOS first, English, local development builds then a private pilot as working delivery defaults; assign the exact supported device/OS range to the Phase 04 evidence gate. Evidence: [delivery decision](phase-1-decisions.md).
 - [x] **01.03** Set local saved agents/notes/recaps/memory, transcript saving off by default, resumable structured drafts, optional local reminders, and bounded sessions. Evidence: [retention and limits](phase-1-decisions.md).
-- [x] **01.04** Remove Repartee accounts/sign-in; define provider connect/disconnect separately, with one OpenAI-style API-key connection; other integrations are deferred by the latest user direction. Evidence: [provider connections](phase-1-decisions.md).
+- [x] **01.04** Remove Dialent accounts/sign-in; define provider connect/disconnect separately, with one OpenAI-style API-key connection; other integrations are deferred by the latest user direction. Evidence: [provider connections](phase-1-decisions.md).
 - [x] **01.05** Set a $0 recurring operator-infrastructure target and no app-funded inference; use mocks until a bounded user-funded live test is selected. Do not invent a paid-test allowance or promise a monetary cap. Evidence: [budget boundary](phase-1-decisions.md).
 - [x] **01.06** Select local recognition → text inference → native TTS as the first voice candidate; require explicit interruption, honest delivery tracking, and no silent cloud transcription fallback. Evidence: [voice gate](phase-1-decisions.md).
 - [x] **01.07** Record research and select the OpenAI-compatible text endpoint for this MVP; retain other connection research as deferred and separate provider retention from local storage. Actual model prices and device results remain Phase 04 work. Evidence: [linked primary sources](phase-1-decisions.md).
@@ -303,11 +303,11 @@ Completion gate: the selected audience can install/use the MVP with their own in
 - [ ] Audio controls, interruptions, reconnection, and session limits work on supported physical devices.
 - [ ] The revisit loop works with notifications disabled as well as enabled.
 - [ ] Model outputs and product screens contain no user grades, hidden mastery scores, or readiness judgments.
-- [ ] The user-configured OpenAI endpoint, credential removal, local diagnostics/reset, usage bounds, and distribution work without a Repartee backend.
+- [ ] The user-configured OpenAI endpoint, credential removal, local diagnostics/reset, usage bounds, and distribution work without a Dialent backend.
 - [ ] Accepted tests and pilot checks pass; remaining limitations and any explicitly deferred items are documented.
 
 ## Outside this implementation plan
 
-Android release; multilingual support; fully typed practice; Repartee accounts or hosted storage/sync/recovery; hosted inference/speech credits; cloud transcription fallback; realtime speech-to-speech; ChatGPT/Claude account login; Anthropic or other provider adapters; model discovery and multiple saved connections; raw prompt editing; agent sharing/marketplaces; autonomous tasks; file/URL ingestion; web research; audio replay; background voice; bundled offline inference; scoring; curricula/flashcards; code execution; multiplayer; billing; and full debate/presentation simulation.
+Android release; multilingual support; fully typed practice; Dialent accounts or hosted storage/sync/recovery; hosted inference/speech credits; cloud transcription fallback; realtime speech-to-speech; ChatGPT/Claude account login; Anthropic or other provider adapters; model discovery and multiple saved connections; raw prompt editing; agent sharing/marketplaces; autonomous tasks; file/URL ingestion; web research; audio replay; background voice; bundled offline inference; scoring; curricula/flashcards; code execution; multiplayer; billing; and full debate/presentation simulation.
 
 These require separate scope decisions. They must not enter the MVP implicitly while implementing an adjacent feature.

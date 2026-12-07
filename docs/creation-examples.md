@@ -90,7 +90,7 @@ Do not blend biology questions into economics or save a second agent in the back
 
 The guide can propose **Kubernetes refresh**, with area Kubernetes fundamentals, objective keeping those ideas fresh through conversation, and default Refresh. Starting point is exactly that the user used Kubernetes at work last year. It is not “advanced,” “rusty,” or a hidden numerical level.
 
-Suggested approach: invite recall, give a concise reminder when useful, and follow up with an application. A possible opening is “Which part of working with Kubernetes would you like to revisit first?” No previous Repartee session is invented. A weekly reminder can be offered after a conversation, off by default; “occasional” does not authorize enabling one during creation.
+Suggested approach: invite recall, give a concise reminder when useful, and follow up with an application. A possible opening is “Which part of working with Kubernetes would you like to revisit first?” No previous Dialent session is invented. A weekly reminder can be offered after a conversation, off by default; “occasional” does not authorize enabling one during creation.
 
 **Walkthrough check:** Refresh is available on the first session, explanations remain allowed, and reminder configuration is optional.
 

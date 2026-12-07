@@ -59,7 +59,7 @@ export const practiceVisualSchema = z.discriminatedUnion('kind', [
       ...heading,
       ...axes,
       bars: z
-        .array(z.strictObject({ label, value: chartValue }))
+        .array(z.strictObject({ label, value: chartValue, ...emphasis }))
         .min(1)
         .max(7),
     })
@@ -70,7 +70,7 @@ export const practiceVisualSchema = z.discriminatedUnion('kind', [
       ...heading,
       ...axes,
       points: z
-        .array(z.strictObject({ x: chartValue, y: chartValue }))
+        .array(z.strictObject({ x: chartValue, y: chartValue, ...emphasis }))
         .min(2)
         .max(24),
     })

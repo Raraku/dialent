@@ -1,0 +1,56 @@
+services:
+  api:
+    image: dialent-api:${DIALENT_IMAGE_TAG:-local}
+    build: ./backend
+    environment:
+      LISTEN_ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgres://postgres:5432/dialent?sslmode=disable&connect_timeout=5
+      PGUSER: dialent
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-com.eriastudios.dialent}
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      REVENUECAT_APP_ID: ${REVENUECAT_APP_ID:-}
+      REVENUECAT_WEBHOOK_SECRET: ${REVENUECAT_WEBHOOK_SECRET:-}
+      REVENUECAT_ENVIRONMENT: ${REVENUECAT_ENVIRONMENT:-SANDBOX}
+      REVENUECAT_PRODUCTS: ${REVENUECAT_PRODUCTS:-[]}
+      STARTER_CREDITS: ${STARTER_CREDITS:-0}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      HAIKU_CREDITS: ${HAIKU_CREDITS:-3}
+      GEMMA_CREDITS: ${GEMMA_CREDITS:-1}
+      SONNET_CREDITS: ${SONNET_CREDITS:-8}
+      OPENROUTER_STT_MODEL: ${OPENROUTER_STT_MODEL:-openai/whisper-large-v3-turbo}
+      STT_CREDITS: ${STT_CREDITS:-2}
+      OPENROUTER_TTS_MODEL: ${OPENROUTER_TTS_MODEL:-hexgrad/kokoro-82m}
+      OPENROUTER_TTS_VOICE: ${OPENROUTER_TTS_VOICE:-}
+      TTS_CREDITS: ${TTS_CREDITS:-2}
+    expose:
+      - '8080'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:8080/healthz']
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 25s
+    restart: unless-stopped
+    stop_grace_period: 90s
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: dialent
+      POSTGRES_USER: dialent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

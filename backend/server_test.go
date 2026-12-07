@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -53,10 +56,41 @@ func (p *testProviders) synthesize(_ context.Context, _ string) ([]byte, error) 
 	return []byte("audio"), nil
 }
 
-func newTestServer(t *testing.T) (*server, string) {
+func testLedgerOpener(t *testing.T) func() (*ledger, error) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "credits.db")
-	l, err := openLedger(path)
+	raw := os.Getenv("DIALENT_TEST_DATABASE_URL")
+	if raw == "" {
+		path := filepath.Join(t.TempDir(), "credits.db")
+		return func() (*ledger, error) { return openLedger(path) }
+	}
+	dsn, err := url.Parse(raw)
+	if err != nil || (dsn.Scheme != "postgres" && dsn.Scheme != "postgresql") {
+		t.Fatal("DIALENT_TEST_DATABASE_URL must be a PostgreSQL URL")
+	}
+	admin, err := sql.Open("postgres", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { admin.Close() })
+	schema := "dialent_test_" + strings.ReplaceAll(randomUUID(), "-", "")
+	if _, err := admin.Exec("CREATE SCHEMA " + schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := admin.Exec("DROP SCHEMA " + schema + " CASCADE"); err != nil {
+			t.Error(err)
+		}
+	})
+	query := dsn.Query()
+	query.Set("search_path", schema)
+	dsn.RawQuery = query.Encode()
+	return func() (*ledger, error) { return openPostgres(dsn.String()) }
+}
+
+func newTestServer(t *testing.T) (*server, func() (*ledger, error)) {
+	t.Helper()
+	reopen := testLedgerOpener(t)
+	l, err := reopen()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +115,7 @@ func newTestServer(t *testing.T) (*server, string) {
 			return "apple-subject", nil
 		},
 	}
-	return s, path
+	return s, reopen
 }
 
 func request(h http.Handler, method, path, auth, id string, body []byte) *httptest.ResponseRecorder {
@@ -187,7 +221,7 @@ func TestManagedServicesAndAccount(t *testing.T) {
 }
 
 func TestRevenueCatGrantRenewalRefundOrderingAndFailure(t *testing.T) {
-	s, path := newTestServer(t)
+	s, reopen := newTestServer(t)
 	h := s.routes()
 	account, _ := testSignIn(t, h)
 	now := s.now()
@@ -247,13 +281,43 @@ func TestRevenueCatGrantRenewalRefundOrderingAndFailure(t *testing.T) {
 	send(event, s.config.webhookSecret, 200)
 	expectBalance(t, h, account, 78)
 
-	reopened, err := openLedger(path)
+	reopened, err := reopen()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reopened.db.Close()
 	if b, err := reopened.balance(context.Background(), account.Account); err != nil || b.Total != 78 {
 		t.Fatalf("persisted balance = %+v, %v", b, err)
+	}
+}
+
+func TestConcurrentSignInGrantsStarterCreditsOnce(t *testing.T) {
+	s, _ := newTestServer(t)
+	accounts := make(chan string, 12)
+	var requests sync.WaitGroup
+	now := time.Now()
+	for range cap(accounts) {
+		requests.Add(1)
+		go func() {
+			defer requests.Done()
+			account, _, err := s.ledger.signIn(context.Background(), "same-subject", randomUUID(), now.Add(time.Minute), now, 10)
+			if err != nil {
+				t.Errorf("sign in: %v", err)
+				return
+			}
+			accounts <- account
+		}()
+	}
+	requests.Wait()
+	close(accounts)
+	first := <-accounts
+	for account := range accounts {
+		if account != first {
+			t.Fatalf("multiple billing accounts for the same Apple subject")
+		}
+	}
+	if b, err := s.ledger.balance(context.Background(), first); err != nil || b.Starter != 10 {
+		t.Fatalf("starter balance = %+v, %v", b, err)
 	}
 }
 

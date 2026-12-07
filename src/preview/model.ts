@@ -240,13 +240,14 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
   let activeAttachments: readonly ContextAttachment[] = [];
   let closingBoundary: { id: SessionId; at: number; activeSeconds: number } | undefined;
   const listeners = new Set<() => void>();
-  function newAgent(brief: AgentBrief, notes = '') {
+  function newAgent(brief: AgentBrief, notes = '', attachments?: Agent['attachments']) {
     return agentSchema.parse({
       id: `agent-preview-${++nextId}`,
       revision: 1,
       brief,
       notes,
       notes_revision: 1,
+      ...(attachments?.length ? { attachments } : {}),
       archived: false,
       memory_epoch: 0,
       last_discussed_at: null,
@@ -1044,7 +1045,7 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
             message: 'Add a knowledge area and a purpose before creating the agent.',
           },
         };
-      const agent = newAgent(brief, draft.notes);
+      const agent = newAgent(brief, draft.notes, draft.details.attachments);
       return commit(
         {
           ...state,
@@ -1073,14 +1074,18 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
       if (existing?.draftRevision === expectedRevision) return { ok: true, value: existing };
       const draft = state.drafts.find((item) => item.id === draftId);
       if (!draft || draft.revision !== expectedRevision) return pathChanged;
-      const plan = draft.details?.pathReview;
+      const { pathReview: plan, attachments } = draft.details ?? {};
       if (!plan)
         return {
           ok: false,
           error: { code: 'invalid_input', message: 'Review the modules before creating the path.' },
         };
       const agents = plan.modules.map((module, index) =>
-        newAgent(moduleBrief(module, plan.area), index === 0 ? draft.notes : ''),
+        newAgent(
+          moduleBrief(module, plan.area),
+          index === 0 ? draft.notes : '',
+          index === 0 ? attachments : undefined,
+        ),
       );
       const path = pathSchema.parse({
         id,

@@ -137,12 +137,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	ledger, err := openLedger(environment("DATABASE_PATH", "repartee.db"))
+	var ledger *ledger
+	if dsn := strings.TrimSpace(os.Getenv("DATABASE_URL")); dsn != "" {
+		ledger, err = openPostgres(dsn)
+	} else {
+		ledger, err = openLedger(environment("DATABASE_PATH", "repartee.db"))
+	}
 	if err != nil {
 		return err
 	}
 	defer ledger.db.Close()
-	if err := ledger.markInterruptedSpends(); err != nil {
+	if err := ledger.markInterruptedSpends(time.Now()); err != nil {
 		return err
 	}
 	client := &http.Client{
@@ -187,7 +192,7 @@ type accountHandler func(http.ResponseWriter, *http.Request, string)
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /v1/catalog", func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, http.StatusOK, s.config.catalog) })
 	mux.HandleFunc("GET /v1/auth/challenge", s.challenge)
 	mux.HandleFunc("POST /v1/auth/apple", s.signIn)
@@ -202,6 +207,16 @@ func (s *server) routes() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		mux.ServeHTTP(w, r)
 	})
+}
+
+func (s *server) health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.ledger.db.PingContext(ctx); err != nil {
+		fail(w, http.StatusServiceUnavailable, "database_unavailable")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func bearer(r *http.Request) string {
@@ -230,7 +245,7 @@ func (s *server) authorized(next accountHandler) http.HandlerFunc {
 }
 
 func (s *server) signOut(w http.ResponseWriter, r *http.Request, _ string) {
-	if _, err := s.ledger.db.ExecContext(r.Context(), "DELETE FROM sessions WHERE token_hash=?", digest(bearer(r))); err != nil {
+	if _, err := s.ledger.db.ExecContext(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", digest(bearer(r))); err != nil {
 		s.internal(w, err)
 		return
 	}

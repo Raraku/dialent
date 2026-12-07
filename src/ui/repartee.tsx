@@ -160,6 +160,7 @@ export function ListRow({
   icon,
   onPress,
   children,
+  expanded,
   last = false,
   danger = false,
 }: PropsWithChildren<{
@@ -167,6 +168,7 @@ export function ListRow({
   value?: string;
   icon?: SymbolName;
   onPress?: () => void;
+  expanded?: boolean;
   last?: boolean;
   danger?: boolean;
 }>) {
@@ -185,7 +187,15 @@ export function ListRow({
         </AppText>
       )}
       {children}
-      {onPress && <Symbol name="chevron-forward" color={colors.secondary} size={16} />}
+      {onPress && (
+        <Symbol
+          name={
+            expanded === undefined ? 'chevron-forward' : expanded ? 'chevron-up' : 'chevron-down'
+          }
+          color={colors.secondary}
+          size={16}
+        />
+      )}
     </>
   );
   const style = [
@@ -195,6 +205,7 @@ export function ListRow({
   return onPress ? (
     <Pressable
       accessibilityRole="button"
+      aria-expanded={expanded}
       onPress={onPress}
       style={({ pressed }) => [...style, { opacity: pressed ? 0.6 : 1 }]}
     >

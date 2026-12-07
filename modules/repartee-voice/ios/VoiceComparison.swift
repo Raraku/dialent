@@ -18,7 +18,9 @@ enum VoiceComparison: String {
     return english.first { $0.identifier == "com.apple.ttsbundle.siri_Martha_en-GB_premium" }
       ?? english.filter { $0.quality != .default }.max { $0.quality.rawValue < $1.quality.rawValue }
   }
+}
 
+enum PhononVoice {
   static var modelURL: URL? {
     #if canImport(PhononCore)
     if #available(iOS 18.0, *) {
@@ -31,7 +33,7 @@ enum VoiceComparison: String {
 
   #if canImport(PhononCore)
   @available(iOS 18.0, *)
-  static func preparePhonon(from source: URL) async throws -> Phonon {
+  static func load(from source: URL) async throws -> Phonon {
     let install = Task.detached(priority: .userInitiated) {
       let target = URL.applicationSupportDirectory.appendingPathComponent("ReparteePhonon")
       return try PhononModels.install(bundled: source, to: target)
@@ -47,20 +49,22 @@ enum VoiceComparison: String {
   #endif
 }
 
-struct VoiceComparisonError: LocalizedError {
+struct LocalPlaybackError: LocalizedError {
   let errorDescription: String?
   init(_ message: String) { errorDescription = message }
 }
 
 // Both synthesizers feed the same player and mixer. Observe their first non-silent
 // output on the audio render callback, rather than comparing engine-specific events.
-final class VoiceComparisonPlayback: @unchecked Sendable {
+final class PCMVoicePlayback: @unchecked Sendable {
   private let apple = AVSpeechSynthesizer()
   private let player = AVAudioPlayerNode()
   private let firstRender = OSAllocatedUnfairLock(initialState: false)
   private let requested = AVAudioTime.seconds(forHostTime: mach_absolute_time())
   private let started: (Double) -> Void
   private let finished: (String?) -> Void
+  private let progress: ((Int) -> Void)?
+  private let rate: Float
   private var engine: AVAudioEngine?
   private var appleConverter: AVAudioConverter?
   private var producer: Task<Void, Never>?
@@ -69,9 +73,12 @@ final class VoiceComparisonPlayback: @unchecked Sendable {
   private var inputFinished = false
   private var renderedSpeech = false
 
-  init(started: @escaping (Double) -> Void, finished: @escaping (String?) -> Void) {
+  init(rate: Float = 1, progress: ((Int) -> Void)? = nil,
+       started: @escaping (Double) -> Void, finished: @escaping (String?) -> Void) {
     self.started = started
     self.finished = finished
+    self.progress = progress
+    self.rate = rate
     apple.usesApplicationAudioSession = true
   }
 
@@ -98,18 +105,25 @@ final class VoiceComparisonPlayback: @unchecked Sendable {
     }
     producer = Task { @MainActor [weak self] in
       do {
-        for try await frame in model.stream(text) {
+        for (sentence, end) in Self.sections(text, followSentences: self?.progress != nil) {
+          var last: AVAudioPCMBuffer?
+          for try await frame in model.stream(sentence) {
+            guard let self, active, !Task.isCancelled else { return }
+            if frame.isEmpty { continue }
+            if let last { enqueue(last) }
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frame.count)),
+                  let samples = buffer.floatChannelData?[0] else {
+              throw LocalPlaybackError("Could not buffer Phonon audio.")
+            }
+            buffer.frameLength = buffer.frameCapacity
+            frame.withUnsafeBufferPointer { source in
+              if let address = source.baseAddress { samples.update(from: address, count: source.count) }
+            }
+            if end != nil { last = buffer }
+            else { enqueue(buffer) }
+          }
           guard let self, active, !Task.isCancelled else { return }
-          guard !frame.isEmpty else { continue }
-          guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frame.count)),
-                let samples = buffer.floatChannelData?[0] else {
-            throw VoiceComparisonError("Could not buffer Phonon audio.")
-          }
-          buffer.frameLength = buffer.frameCapacity
-          frame.withUnsafeBufferPointer { source in
-            if let address = source.baseAddress { samples.update(from: address, count: source.count) }
-          }
-          enqueue(buffer)
+          if let last { enqueue(last, spokenThrough: end) }
         }
         self?.finishInput()
       } catch {
@@ -119,6 +133,17 @@ final class VoiceComparisonPlayback: @unchecked Sendable {
     }
   }
   #endif
+
+  static func sections(_ text: String, followSentences: Bool) -> [(String, Int?)] {
+    if !followSentences { return [(text, nil)] }
+    var sections: [(String, Int?)] = []
+    text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .bySentences) { sentence, range, _, _ in
+      if let sentence, !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        sections.append((sentence, range.upperBound.utf16Offset(in: text)))
+      }
+    }
+    return sections.isEmpty ? [(text, text.utf16.count)] : sections
+  }
 
   func stop() {
     active = false
@@ -153,7 +178,7 @@ final class VoiceComparisonPlayback: @unchecked Sendable {
     }
   }
 
-  private func enqueue(_ buffer: AVAudioPCMBuffer) {
+  private func enqueue(_ buffer: AVAudioPCMBuffer, spokenThrough: Int? = nil) {
     guard active else { return }
     do {
       if engine == nil { try startEngine(format: buffer.format) }
@@ -162,12 +187,13 @@ final class VoiceComparisonPlayback: @unchecked Sendable {
         DispatchQueue.main.async {
           guard let self, self.active else { return }
           self.pendingBuffers -= 1
+          if let spokenThrough { self.progress?(spokenThrough) }
           self.finishIfDrained()
         }
       }
       if !player.isPlaying { player.play() }
     } catch {
-      finished("Could not start comparison playback. Check your audio output and try again.")
+      finished("Could not start playback. Check your audio output and try again.")
     }
   }
 
@@ -175,7 +201,15 @@ final class VoiceComparisonPlayback: @unchecked Sendable {
     let engine = AVAudioEngine()
     engine.attach(player)
     let mixer = engine.mainMixerNode
-    engine.connect(player, to: mixer, format: format)
+    if rate == 1 {
+      engine.connect(player, to: mixer, format: format)
+    } else {
+      let speed = AVAudioUnitTimePitch()
+      speed.rate = rate
+      engine.attach(speed)
+      engine.connect(player, to: speed, format: format)
+      engine.connect(speed, to: mixer, format: format)
+    }
     mixer.installTap(onBus: 0, bufferSize: 256, format: nil) { [weak self] buffer, time in
       self?.detectFirstSpeech(buffer, at: time)
     }
@@ -207,6 +241,6 @@ final class VoiceComparisonPlayback: @unchecked Sendable {
 
   private func finishIfDrained() {
     guard active, inputFinished, pendingBuffers == 0 else { return }
-    finished(renderedSpeech ? nil : "The comparison voice produced no audible sample.")
+    finished(renderedSpeech ? nil : "The voice produced no audible speech.")
   }
 }

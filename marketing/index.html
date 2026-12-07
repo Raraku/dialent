@@ -1,0 +1,1123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dialent — open-source conversation practice for what you want to know</title>
+    <meta
+      name="description"
+      content="Dialent is an open-source app for spoken conversations that help you keep what you know fresh, learn new concepts, and prepare for interviews, questions, and exams."
+    />
+    <meta name="theme-color" content="#F7F6F2" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121917" media="(prefers-color-scheme: dark)" />
+    <meta property="og:title" content="Dialent — talk it through until it sticks" />
+    <meta
+      property="og:description"
+      content="Open-source spoken practice for retaining what you know, learning new concepts, and preparing for interviews and exams."
+    />
+    <meta property="og:type" content="website" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23255D4B'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' text-anchor='middle' fill='%23F7F6F2'%3Ed%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="preload" href="fonts/Newsreader.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="fonts/Inter.ttf" as="font" type="font/ttf" crossorigin />
+    <!-- Source link: replace REPO_URL below (all occurrences of https://github.com/YOUR-ORG/dialent) -->
+    <style>
+      @font-face {
+        font-family: 'Newsreader';
+        src: url('fonts/Newsreader.ttf') format('truetype');
+        font-weight: 400;
+        font-style: normal;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: 'Newsreader';
+        src: url('fonts/Newsreader-Italic.ttf') format('truetype');
+        font-weight: 400;
+        font-style: italic;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: 'Inter';
+        src: url('fonts/Inter.ttf') format('truetype');
+        font-weight: 400;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: 'Inter';
+        src: url('fonts/Inter-Semibold.ttf') format('truetype');
+        font-weight: 600;
+        font-display: swap;
+      }
+
+      :root {
+        --paper: #f7f6f2;
+        --paper-2: #efede7;
+        --card: #ffffff;
+        --ink: #1f2933;
+        --ink-2: #52606d;
+        --line: #d8dfdb;
+        --line-soft: #e5e9e6;
+        --green: #255d4b;
+        --green-ink: #ffffff;
+        --green-soft: #e4eee9;
+        --mint: #99d1ba;
+        --rust: #9c2f2f;
+        --serif: 'Newsreader', 'Iowan Old Style', Georgia, serif;
+        --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+        --max: 1120px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #121917;
+          --paper-2: #17201c;
+          --card: #1c2722;
+          --ink: #e8edea;
+          --ink-2: #a9b6af;
+          --line: #2c3a34;
+          --line-soft: #22302a;
+          --green: #99d1ba;
+          --green-ink: #0f1f18;
+          --green-soft: #1f3029;
+          --mint: #255d4b;
+          --rust: #f2a8a5;
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html {
+        -webkit-text-size-adjust: 100%;
+        scroll-behavior: smooth;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font: 400 17px/1.6 var(--sans);
+        letter-spacing: -0.01em;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: inherit;
+      }
+      img,
+      svg {
+        display: block;
+      }
+      .wrap {
+        width: min(var(--max), 100% - 48px);
+        margin-inline: auto;
+      }
+      .skip {
+        position: absolute;
+        left: -999px;
+        top: 8px;
+        background: var(--ink);
+        color: var(--paper);
+        padding: 8px 14px;
+        border-radius: 8px;
+        z-index: 10;
+      }
+      .skip:focus {
+        left: 8px;
+      }
+      :focus-visible {
+        outline: 2px solid var(--green);
+        outline-offset: 3px;
+        border-radius: 6px;
+      }
+
+      h1,
+      h2,
+      h3 {
+        font-family: var(--serif);
+        font-weight: 400;
+        margin: 0;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+      }
+      p {
+        margin: 0;
+        text-wrap: pretty;
+      }
+      .eyebrow {
+        font: 600 13px/1 var(--sans);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--ink-2);
+      }
+
+      /* Nav */
+      header.nav {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        background: color-mix(in srgb, var(--paper) 88%, transparent);
+        backdrop-filter: saturate(1.2) blur(10px);
+        -webkit-backdrop-filter: saturate(1.2) blur(10px);
+        border-bottom: 1px solid transparent;
+      }
+      header.nav.scrolled {
+        border-bottom-color: var(--line-soft);
+      }
+      .nav .wrap {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 64px;
+      }
+      .wordmark {
+        font: 400 26px/1 var(--serif);
+        letter-spacing: -0.03em;
+        text-decoration: none;
+        display: flex;
+        align-items: baseline;
+        gap: 2px;
+      }
+      .wordmark span {
+        color: var(--green);
+        font-style: italic;
+      }
+      .nav ul {
+        list-style: none;
+        display: flex;
+        gap: 28px;
+        margin: 0;
+        padding: 0;
+        align-items: center;
+      }
+      .nav ul a {
+        text-decoration: none;
+        font-size: 15px;
+        color: var(--ink-2);
+      }
+      .nav ul a:hover {
+        color: var(--ink);
+      }
+      @media (max-width: 720px) {
+        .nav ul li.hide-sm {
+          display: none;
+        }
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font: 600 15px/1 var(--sans);
+        padding: 14px 20px;
+        border-radius: 999px;
+        text-decoration: none;
+        border: 1px solid transparent;
+        transition:
+          transform 0.15s ease,
+          background 0.15s ease;
+      }
+      .btn:hover {
+        transform: translateY(-1px);
+      }
+      .btn-primary {
+        background: var(--green);
+        color: var(--green-ink);
+      }
+      .btn-ghost {
+        border-color: var(--line);
+        color: var(--ink);
+        background: var(--card);
+      }
+      .btn-sm {
+        padding: 10px 14px;
+        font-size: 14px;
+      }
+      .btn svg {
+        width: 18px;
+        height: 18px;
+      }
+
+      /* Hero */
+      .hero {
+        padding: 72px 0 96px;
+      }
+      .hero .wrap {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 64px;
+        align-items: center;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px 6px 8px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--card);
+        font-size: 14px;
+        color: var(--ink-2);
+        text-decoration: none;
+      }
+      .badge b {
+        background: var(--green-soft);
+        color: var(--green);
+        font-weight: 600;
+        font-size: 12px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        letter-spacing: 0.02em;
+      }
+      .hero h1 {
+        font-size: clamp(44px, 6.4vw, 76px);
+        line-height: 1.02;
+        margin: 24px 0 24px;
+      }
+      .hero h1 em {
+        color: var(--green);
+      }
+      .lede {
+        font-size: 20px;
+        line-height: 1.55;
+        color: var(--ink-2);
+        max-width: 34em;
+      }
+      .cta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 36px;
+      }
+      .fine {
+        margin-top: 20px;
+        font-size: 14px;
+        color: var(--ink-2);
+      }
+
+      /* Phone */
+      .phone {
+        justify-self: center;
+        width: 340px;
+        max-width: 100%;
+        aspect-ratio: 9 / 18.5;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 44px;
+        padding: 14px;
+        box-shadow:
+          0 1px 0 var(--line-soft),
+          0 30px 60px -30px rgba(20, 36, 29, 0.35);
+        position: relative;
+      }
+      .screen {
+        height: 100%;
+        border-radius: 32px;
+        background: var(--paper);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        padding: 22px 18px 18px;
+      }
+      .screen .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 12px;
+        color: var(--ink-2);
+      }
+      .screen .pill {
+        background: var(--green-soft);
+        color: var(--green);
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-weight: 600;
+      }
+      .screen h4 {
+        font: 400 22px/1.2 var(--serif);
+        margin: 14px 0 4px;
+        letter-spacing: -0.02em;
+      }
+      .screen .sub {
+        font-size: 12px;
+        color: var(--ink-2);
+      }
+      .turns {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-top: 18px;
+        flex: 1;
+      }
+      .turn {
+        font-size: 13.5px;
+        line-height: 1.45;
+        padding: 10px 12px;
+        border-radius: 16px;
+        max-width: 88%;
+      }
+      .turn.ai {
+        background: var(--card);
+        border: 1px solid var(--line-soft);
+        align-self: flex-start;
+        border-bottom-left-radius: 6px;
+        font-family: var(--serif);
+        font-size: 15px;
+      }
+      .turn.me {
+        background: var(--green);
+        color: var(--green-ink);
+        align-self: flex-end;
+        border-bottom-right-radius: 6px;
+      }
+      .wave {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        height: 56px;
+        margin-top: 8px;
+      }
+      .wave i {
+        width: 4px;
+        border-radius: 4px;
+        background: var(--green);
+        opacity: 0.85;
+        animation: wave 1.2s ease-in-out infinite;
+      }
+      .wave i:nth-child(odd) {
+        animation-delay: -0.4s;
+      }
+      .wave i:nth-child(3n) {
+        animation-delay: -0.8s;
+      }
+      @keyframes wave {
+        0%,
+        100% {
+          height: 8px;
+        }
+        50% {
+          height: 34px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .wave i {
+          animation: none;
+          height: 18px;
+        }
+      }
+      .screen .timer {
+        text-align: center;
+        font-size: 12px;
+        color: var(--ink-2);
+        font-variant-numeric: tabular-nums;
+      }
+
+      @media (max-width: 900px) {
+        .hero {
+          padding: 40px 0 72px;
+        }
+        .hero .wrap {
+          grid-template-columns: 1fr;
+          gap: 56px;
+        }
+      }
+
+      /* Sections */
+      section {
+        padding: 96px 0;
+      }
+      .rule {
+        border-top: 1px solid var(--line-soft);
+      }
+      .section-head {
+        max-width: 40em;
+        margin-bottom: 56px;
+      }
+      .section-head h2 {
+        font-size: clamp(34px, 4.4vw, 50px);
+        line-height: 1.08;
+        margin-top: 14px;
+      }
+      .section-head p {
+        margin-top: 18px;
+        font-size: 19px;
+        color: var(--ink-2);
+      }
+
+      /* Uses */
+      .uses {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 20px;
+      }
+      .use {
+        background: var(--card);
+        border: 1px solid var(--line-soft);
+        border-radius: 24px;
+        padding: 32px 28px 28px;
+        display: flex;
+        flex-direction: column;
+      }
+      .use .mode {
+        display: inline-flex;
+        align-self: flex-start;
+        font: 600 12px/1 var(--sans);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--green);
+        background: var(--green-soft);
+        padding: 6px 10px;
+        border-radius: 999px;
+      }
+      .use h3 {
+        font-size: 30px;
+        line-height: 1.12;
+        margin: 22px 0 12px;
+      }
+      .use p {
+        color: var(--ink-2);
+      }
+      .use ul {
+        list-style: none;
+        margin: 22px 0 0;
+        padding: 18px 0 0;
+        border-top: 1px solid var(--line-soft);
+        display: grid;
+        gap: 10px;
+        font-size: 15px;
+      }
+      .use li {
+        display: flex;
+        gap: 10px;
+      }
+      .use li::before {
+        content: '“';
+        font: 400 24px/1 var(--serif);
+        color: var(--green);
+        margin-top: 2px;
+      }
+      .use li span {
+        font-family: var(--serif);
+        font-size: 17px;
+        font-style: italic;
+      }
+      @media (max-width: 900px) {
+        .uses {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      /* Prep strip */
+      .prep {
+        margin-top: 20px;
+        background: var(--green);
+        color: var(--green-ink);
+        border-radius: 24px;
+        padding: 36px 32px;
+        display: grid;
+        grid-template-columns: 1fr 1.4fr;
+        gap: 32px;
+        align-items: center;
+      }
+      .prep h3 {
+        font-size: 32px;
+        line-height: 1.1;
+      }
+      .prep-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .prep-list span {
+        border: 1px solid color-mix(in srgb, var(--green-ink) 35%, transparent);
+        border-radius: 999px;
+        padding: 8px 14px;
+        font-size: 15px;
+      }
+      @media (max-width: 900px) {
+        .prep {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      /* How */
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 32px;
+        counter-reset: step;
+      }
+      .step {
+        counter-increment: step;
+        border-top: 1px solid var(--ink);
+        padding-top: 20px;
+      }
+      .step::before {
+        content: counter(step, decimal-leading-zero);
+        font: 400 15px/1 var(--mono);
+        color: var(--ink-2);
+      }
+      .step h3 {
+        font-size: 24px;
+        line-height: 1.2;
+        margin: 16px 0 10px;
+      }
+      .step p {
+        color: var(--ink-2);
+        font-size: 16px;
+      }
+      @media (max-width: 900px) {
+        .steps {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+      @media (max-width: 560px) {
+        .steps {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      /* Open source */
+      .oss {
+        background: var(--paper-2);
+      }
+      .oss .wrap {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 64px;
+        align-items: start;
+      }
+      .oss .section-head {
+        margin-bottom: 0;
+      }
+      .facts {
+        display: grid;
+        gap: 0;
+        border-top: 1px solid var(--line);
+      }
+      .fact {
+        display: grid;
+        grid-template-columns: 44px 1fr;
+        gap: 16px;
+        padding: 22px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .fact svg {
+        width: 26px;
+        height: 26px;
+        color: var(--green);
+        margin-top: 2px;
+      }
+      .fact h3 {
+        font: 600 17px/1.3 var(--sans);
+        letter-spacing: -0.01em;
+      }
+      .fact p {
+        color: var(--ink-2);
+        font-size: 16px;
+        margin-top: 4px;
+      }
+      .terminal {
+        margin-top: 36px;
+        background: #14241d;
+        color: #dde7e1;
+        border-radius: 16px;
+        padding: 20px 22px;
+        font: 400 14px/1.7 var(--mono);
+        overflow-x: auto;
+      }
+      .terminal .c {
+        color: #7f9a8d;
+      }
+      .terminal .p {
+        color: #99d1ba;
+        user-select: none;
+      }
+      @media (max-width: 900px) {
+        .oss .wrap {
+          grid-template-columns: 1fr;
+          gap: 40px;
+        }
+      }
+
+      /* Principles */
+      .principles {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 20px;
+      }
+      .principle {
+        padding: 28px;
+        border: 1px solid var(--line-soft);
+        border-radius: 20px;
+      }
+      .principle h3 {
+        font-size: 24px;
+        margin-bottom: 10px;
+      }
+      .principle p {
+        color: var(--ink-2);
+        font-size: 16px;
+      }
+      @media (max-width: 900px) {
+        .principles {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      /* Closing */
+      .closing {
+        text-align: center;
+        padding: 120px 0;
+      }
+      .closing h2 {
+        font-size: clamp(40px, 5.6vw, 64px);
+        line-height: 1.05;
+        max-width: 14em;
+        margin: 0 auto;
+      }
+      .closing h2 em {
+        color: var(--green);
+      }
+      .closing p {
+        margin: 20px auto 0;
+        color: var(--ink-2);
+        font-size: 19px;
+        max-width: 32em;
+      }
+      .closing .cta {
+        justify-content: center;
+      }
+
+      footer {
+        border-top: 1px solid var(--line-soft);
+        padding: 32px 0 48px;
+        font-size: 14px;
+        color: var(--ink-2);
+      }
+      footer .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px 32px;
+        justify-content: space-between;
+        align-items: center;
+      }
+      footer nav {
+        display: flex;
+        gap: 24px;
+      }
+      footer a {
+        text-decoration: none;
+      }
+      footer a:hover {
+        color: var(--ink);
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="nav" id="top">
+      <div class="wrap">
+        <a class="wordmark" href="#top" aria-label="Dialent home">dial<span>ent</span></a>
+        <nav aria-label="Primary">
+          <ul>
+            <li class="hide-sm"><a href="#uses">What it’s for</a></li>
+            <li class="hide-sm"><a href="#how">How it works</a></li>
+            <li class="hide-sm"><a href="#open-source">Open source</a></li>
+            <li>
+              <a class="btn btn-ghost btn-sm" href="https://github.com/YOUR-ORG/dialent">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path
+                    d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"
+                  />
+                </svg>
+                Source</a
+              >
+            </li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- Hero -->
+      <section class="hero">
+        <div class="wrap">
+          <div>
+            <a class="badge" href="#open-source"><b>MIT</b> Free and open source, end to end</a>
+            <h1>Talk it through until it <em>sticks.</em></h1>
+            <p class="lede">
+              Dialent is a spoken conversation partner for the things you want to know. Keep what
+              you’ve learned from fading, get your head around something new, or rehearse before the
+              interview, the exam, or the hard question.
+            </p>
+            <div class="cta">
+              <a class="btn btn-primary" href="https://github.com/YOUR-ORG/dialent">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path
+                    d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"
+                  />
+                </svg>
+                View on GitHub
+              </a>
+              <a class="btn btn-ghost" href="#uses">See what it’s for</a>
+            </div>
+            <p class="fine">For iPhone. No account. Bring any OpenAI-compatible model.</p>
+          </div>
+
+          <div
+            class="phone"
+            role="img"
+            aria-label="Dialent conversation screen: a Prepare session for a system design interview, with the AI asking a follow-up question and the user answering aloud."
+          >
+            <div class="screen" aria-hidden="true">
+              <div class="top">
+                <span class="pill">Prepare</span><span>Interview rehearsal</span>
+              </div>
+              <h4>System design interview</h4>
+              <div class="sub">Audience: senior engineer · 10 min</div>
+              <div class="turns">
+                <div class="turn ai">
+                  You’d put a cache in front of the feed service. What happens when a celebrity
+                  posts?
+                </div>
+                <div class="turn me">
+                  Their followers all miss the cache at once, so I’d fan out on read for big
+                  accounts…
+                </div>
+                <div class="turn ai">
+                  Good. Now defend that to someone who cares about tail latency.
+                </div>
+              </div>
+              <div class="wave">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i
+                ><i></i>
+              </div>
+              <div class="timer">Listening · 4:12 of 10:00</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Uses -->
+      <section id="uses" class="rule">
+        <div class="wrap">
+          <div class="section-head">
+            <div class="eyebrow">What it’s for</div>
+            <h2>Three reasons to talk something through.</h2>
+            <p>
+              Reading feels like knowing. Saying it out loud shows you what you actually know. Each
+              Dialent partner is shaped around one subject and what you want from it.
+            </p>
+          </div>
+
+          <div class="uses">
+            <article class="use">
+              <span class="mode">Refresh</span>
+              <h3>Keep what you already know</h3>
+              <p>
+                Hold onto what you’ve already learned. Dialent asks you to recall before it fills in
+                the gaps, then comes back from a new angle next time so nothing quietly fades.
+              </p>
+              <ul>
+                <li><span>Keep my statistics sharp since I left school.</span></li>
+                <li><span>Refresh B-tree splits and write locks.</span></li>
+              </ul>
+            </article>
+            <article class="use">
+              <span class="mode">Build</span>
+              <h3>Learn new concepts</h3>
+              <p>
+                Start from wherever you are. It explains with examples, then asks you to put ideas
+                in your own words, which is where understanding really happens.
+              </p>
+              <ul>
+                <li><span>Help me understand how central banks set rates.</span></li>
+                <li><span>Build any wave out of sines.</span></li>
+              </ul>
+            </article>
+            <article class="use">
+              <span class="mode">Prepare</span>
+              <h3>Rehearse for the moment</h3>
+              <p>
+                Describe the situation in a sentence. Dialent takes the other side of the table,
+                with the follow-ups, objections, and curveballs you’d rather meet now.
+              </p>
+              <ul>
+                <li><span>Prepare for a system design interview.</span></li>
+                <li><span>Help me defend remote work in a team debate.</span></li>
+              </ul>
+            </article>
+          </div>
+
+          <div class="prep">
+            <h3>Prep for whatever’s coming.</h3>
+            <div class="prep-list" aria-label="Examples">
+              <span>Job interviews</span><span>Oral exams</span><span>Thesis defences</span
+              ><span>Certification exams</span><span>Client questions</span
+              ><span>Q&amp;A after a talk</span><span>Debates</span><span>Board reviews</span
+              ><span>Presentations</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- How -->
+      <section id="how" class="rule">
+        <div class="wrap">
+          <div class="section-head">
+            <div class="eyebrow">How it works</div>
+            <h2>Say what you want. Then just talk.</h2>
+          </div>
+          <div class="steps">
+            <div class="step">
+              <h3>Describe your goal</h3>
+              <p>
+                Speak or type what you want to understand, keep fresh, or prepare for. Add notes or
+                files if you have them.
+              </p>
+            </div>
+            <div class="step">
+              <h3>Review its brief</h3>
+              <p>
+                Dialent drafts a partner for that subject and shows you its purpose and approach.
+                Edit anything before it’s saved.
+              </p>
+            </div>
+            <div class="step">
+              <h3>Have a conversation</h3>
+              <p>
+                Pick 5, 10, or 15 minutes and talk. It responds to what you actually said, not to a
+                script.
+              </p>
+            </div>
+            <div class="step">
+              <h3>Pick up where you left off</h3>
+              <p>
+                A short recap suggests your next focus. Your partner remembers, so each session
+                builds on the last.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Open source -->
+      <section id="open-source" class="oss">
+        <div class="wrap">
+          <div>
+            <div class="section-head">
+              <div class="eyebrow">Open source</div>
+              <h2>Yours to read, run, and change.</h2>
+              <p>
+                Every line of Dialent is public under the MIT license. No company sits between you
+                and your notes. You can see exactly what is sent, and to whom.
+              </p>
+            </div>
+            <div class="terminal" aria-label="Commands to run Dialent locally">
+              <div><span class="c"># clone and run on an iOS simulator</span></div>
+              <div><span class="p">$ </span>git clone https://github.com/YOUR-ORG/dialent</div>
+              <div><span class="p">$ </span>cd dialent &amp;&amp; npm ci</div>
+              <div><span class="p">$ </span>npm run ios</div>
+            </div>
+            <div class="cta">
+              <a class="btn btn-primary" href="https://github.com/YOUR-ORG/dialent"
+                >Read the source</a
+              >
+              <a
+                class="btn btn-ghost"
+                href="https://github.com/YOUR-ORG/dialent/blob/main/CONTRIBUTING.md"
+                >Contribute</a
+              >
+            </div>
+          </div>
+
+          <div class="facts">
+            <div class="fact">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" />
+              </svg>
+              <div>
+                <h3>MIT licensed</h3>
+                <p>
+                  Fork it, self-build it, adapt it for your class or team. The full app, not a demo.
+                </p>
+              </div>
+            </div>
+            <div class="fact">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="6" y="2.5" width="12" height="19" rx="3" />
+                <path d="M10.5 18.5h3" />
+              </svg>
+              <div>
+                <h3>Your data stays on your phone</h3>
+                <p>
+                  Partners, notes, recaps, and memory live on your device. There’s no Dialent server
+                  or user database.
+                </p>
+              </div>
+            </div>
+            <div class="fact">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M7 15a4 4 0 0 1-.5-7.97A6 6 0 0 1 18 8.5a3.5 3.5 0 0 1-.5 6.5" />
+                <path d="M12 12v9M9 18l3 3 3-3" />
+              </svg>
+              <div>
+                <h3>Bring your own model</h3>
+                <p>
+                  Connect any OpenAI-compatible endpoint: OpenAI, OpenRouter, or one you host
+                  yourself. Only that provider sees the conversation text.
+                </p>
+              </div>
+            </div>
+            <div class="fact">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" />
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+              </svg>
+              <div>
+                <h3>On-device speech</h3>
+                <p>
+                  Recognition and playback run on your iPhone. Saving transcripts is your choice,
+                  every time.
+                </p>
+              </div>
+            </div>
+            <div class="fact">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path d="M8 12h8" />
+              </svg>
+              <div>
+                <h3>No account, no subscription</h3>
+                <p>
+                  Install, connect a model, start talking. You only pay your model provider for what
+                  you use.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Principles -->
+      <section class="rule">
+        <div class="wrap">
+          <div class="section-head">
+            <div class="eyebrow">Made to be quiet</div>
+            <h2>A study partner, not a game.</h2>
+          </div>
+          <div class="principles">
+            <div class="principle">
+              <h3>No scores</h3>
+              <p>
+                No streaks, points, or grades. Timers set the pace, they’re not tests. You practise
+                because it helps.
+              </p>
+            </div>
+            <div class="principle">
+              <h3>It remembers</h3>
+              <p>
+                Each partner keeps its own memory of what you’ve covered and what to revisit, so
+                session five builds on session four.
+              </p>
+            </div>
+            <div class="principle">
+              <h3>Grounded when you need it</h3>
+              <p>
+                Paste notes, attach files, or turn on web search so your partner can check what’s
+                current and save useful sources.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Closing -->
+      <section class="closing rule">
+        <div class="wrap">
+          <h2>The best way to know something is to <em>say it.</em></h2>
+          <p>
+            Dialent is free, open source, and built in the open. Star it, try it, or help shape what
+            comes next.
+          </p>
+          <div class="cta">
+            <a class="btn btn-primary" href="https://github.com/YOUR-ORG/dialent"
+              >Get Dialent on GitHub</a
+            >
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div>
+          <span class="wordmark" style="font-size: 20px">dial<span>ent</span></span>
+        </div>
+        <nav aria-label="Footer">
+          <a href="https://github.com/YOUR-ORG/dialent">GitHub</a>
+          <a href="https://github.com/YOUR-ORG/dialent/blob/main/LICENSE">MIT License</a>
+          <a href="https://github.com/YOUR-ORG/dialent/blob/main/SECURITY.md">Security</a>
+        </nav>
+        <div>© 2026 Dialent contributors</div>
+      </div>
+    </footer>
+
+    <script>
+      const nav = document.querySelector('header.nav');
+      const onScroll = () => nav.classList.toggle('scrolled', window.scrollY > 8);
+      addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+    </script>
+  </body>
+</html>
