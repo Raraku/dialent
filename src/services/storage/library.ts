@@ -217,6 +217,7 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
       {
         activation,
         pathActivation,
+        pathSource,
         pathRevisions,
         revision,
         turn,
@@ -249,6 +250,15 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
             'SELECT revision FROM drafts WHERE id = ?',
             pathActivation.id,
           )?.revision !== pathActivation.revision
+        )
+          throw new PathRevisionConflict();
+        if (
+          pathSource &&
+          !db.getFirstSync(
+            'SELECT id FROM agents WHERE id = ? AND revision = ? AND archived = 0',
+            pathSource.id,
+            pathSource.revision,
+          )
         )
           throw new PathRevisionConflict();
         db.runSync(
@@ -314,6 +324,12 @@ export function openLocalLibrary(db: LocalDatabase, now = new Date()) {
         for (const agent of next.agents) {
           const before = previous.agents.find(({ id }) => id === agent.id);
           if (before === agent) continue;
+          if (
+            pathSource &&
+            !before &&
+            db.getFirstSync('SELECT id FROM agents WHERE id = ?', agent.id)
+          )
+            throw new PathRevisionConflict();
           if (before) requireNotesRevision(db, agent.id, before.notes_revision);
           const changedNotes = before?.notes_revision !== agent.notes_revision;
           if (before && (before.revision !== agent.revision || changedNotes)) prune.add(agent.id);

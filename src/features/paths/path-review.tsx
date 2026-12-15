@@ -86,7 +86,8 @@ export function PathReview({
   onChange,
   onCreate,
   onRefine,
-  preview,
+  refineLabel,
+  startsWithExistingAgent = false,
 }: {
   plan: PathPlan;
   notes: boolean;
@@ -95,7 +96,8 @@ export function PathReview({
   onChange: (plan: PathPlan) => boolean;
   onCreate: () => void;
   onRefine: () => void;
-  preview: boolean;
+  refineLabel: string;
+  startsWithExistingAgent?: boolean;
 }) {
   const { colors } = useTheme();
   const [reorder, setReorder] = useState(false);
@@ -112,6 +114,7 @@ export function PathReview({
     }
     return onChange(parsed.data);
   };
+  const firstEditable = startsWithExistingAgent ? 1 : 0;
   const move = (from: number, to: number) => {
     const modules = [...plan.modules];
     const [module] = modules.splice(from, 1);
@@ -132,44 +135,55 @@ export function PathReview({
           <AppText kind="caption" muted>
             {plan.modules.length} modules
           </AppText>
-          <TextLink
-            label={reorder ? 'Done reordering' : 'Reorder'}
-            onPress={() => setReorder(!reorder)}
-          />
+          {plan.modules.length - firstEditable > 1 && (
+            <TextLink
+              label={reorder ? 'Done reordering' : 'Reorder'}
+              onPress={() => setReorder(!reorder)}
+            />
+          )}
         </View>
         {plan.modules.map((module, index) => (
           <View key={index} style={[styles.row, { borderColor: colors.border }]}>
             <AppText kind="caption" muted style={{ minWidth: 20 }}>
               {index + 1}
             </AppText>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Edit ${module.name}`}
-              style={({ pressed }) => ({
-                flex: 1,
-                paddingVertical: 7,
-                gap: 2,
-                opacity: pressed ? 0.6 : 1,
-              })}
-              onPress={() => {
-                setEditError('');
-                setEdit({ index, module });
-              }}
-            >
-              <AppText style={{ fontFamily: fonts.medium }}>{module.name}</AppText>
-              <AppText kind="caption" muted>
-                {module.skipped
-                  ? 'Skipped'
-                  : module.optional
-                    ? module.intention === 'refresh'
-                      ? 'Refresh · you may know this'
-                      : 'Optional'
-                    : module.objective}
-              </AppText>
-            </Pressable>
-            {reorder ? (
+            {index < firstEditable ? (
+              <View style={{ flex: 1, paddingVertical: 7, gap: 2 }}>
+                <AppText style={{ fontFamily: fonts.medium }}>{module.name}</AppText>
+                <AppText kind="caption" muted>
+                  Existing agent
+                </AppText>
+              </View>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Edit ${module.name}`}
+                style={({ pressed }) => ({
+                  flex: 1,
+                  paddingVertical: 7,
+                  gap: 2,
+                  opacity: pressed ? 0.6 : 1,
+                })}
+                onPress={() => {
+                  setEditError('');
+                  setEdit({ index, module });
+                }}
+              >
+                <AppText style={{ fontFamily: fonts.medium }}>{module.name}</AppText>
+                <AppText kind="caption" muted>
+                  {module.skipped
+                    ? 'Skipped'
+                    : module.optional
+                      ? module.intention === 'refresh'
+                        ? 'Refresh · you may know this'
+                        : 'Optional'
+                      : module.objective}
+                </AppText>
+              </Pressable>
+            )}
+            {index < firstEditable ? null : reorder ? (
               <View style={{ flexDirection: 'row' }}>
-                {index > 0 && (
+                {index > firstEditable && (
                   <CircleButton
                     icon="chevron-up"
                     label={`Move ${module.name} up`}
@@ -203,11 +217,7 @@ export function PathReview({
       {Boolean(error) && <Notice title="Could not save the path">{error}</Notice>}
       <Stack>
         <Button label="Create path" onPress={onCreate} />
-        <Button
-          label={preview ? 'Back to goal' : 'Refine by talking'}
-          variant="secondary"
-          onPress={onRefine}
-        />
+        <Button label={refineLabel} variant="secondary" onPress={onRefine} />
       </Stack>
       <BottomSheet label="module editor" visible={Boolean(edit)} onClose={() => setEdit(null)}>
         {edit && (

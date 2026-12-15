@@ -317,10 +317,12 @@ function PracticeControls({
             ? 'Listening · sends after a 1.5s pause'
             : 'Your turn · listening'
           : phaseLabels[state.phase];
-  const replying = state.reply !== null;
-  const previous = replying ? lastUser : lastPartner;
+  const retainedReply =
+    state.turns.at(-1)?.role === 'assistant' && !state.caption?.text ? lastPartner : undefined;
+  const partnerText = state.reply?.text ?? retainedReply?.text;
+  const previous = partnerText ? lastUser : lastPartner;
   const mainText =
-    state.reply?.text ??
+    partnerText ??
     (listening
       ? state.caption?.text || 'Go ahead, I’m listening.'
       : state.phase === 'responding'
@@ -347,9 +349,9 @@ function PracticeControls({
             }
           : undefined
       }
-      mainLabel={replying ? 'Partner' : listening || state.phase === 'responding' ? 'You' : ''}
+      mainLabel={partnerText ? 'Partner' : listening || state.phase === 'responding' ? 'You' : ''}
       mainText={mainText}
-      spokenOffset={state.reply?.offset}
+      spokenOffset={state.reply?.offset ?? retainedReply?.text.length}
       visual={state.visual}
       primaryLabel={
         paused ? 'Resume' : listening ? 'Send now' : canInterrupt ? 'Interrupt' : 'Speak'

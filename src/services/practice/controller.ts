@@ -251,7 +251,7 @@ export function createPracticeController({
         return;
       }
       const wrapUp = nearTarget()
-        ? '\n\nThe session reached its target duration. Offer a brief wrap-up and one possible next angle.'
+        ? '\n\nThe session reached its target duration. Briefly sum up the most useful point and leave a natural place to stop.'
         : '';
       const spokenReply =
         '\n\nReplies are spoken. Explain the answer in words the user can follow.';

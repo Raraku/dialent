@@ -446,6 +446,27 @@ test('a path is optional, editable, and progresses by an explicit recap choice',
   await expect(page.getByRole('button', { name: 'Open Fourier transforms path' })).toHaveCount(1);
 });
 
+test('a standalone agent can become the first module of a new path', async ({ page }) => {
+  await page.goto('/agents/agent-indexes');
+  await page.getByRole('button', { name: /^Build a path/ }).click();
+  await page.getByRole('button', { name: 'Suggest modules' }).click();
+  await expect(page.getByText('Existing agent', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit Index tradeoffs' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reorder', exact: true }).click();
+  await page.getByRole('button', { name: 'Move Review and apply up' }).click();
+  await page.getByRole('button', { name: 'Done reordering' }).click();
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await page.getByRole('button', { name: 'Create path' }).click();
+  await expect(page.getByText(/Path · 1 of 3 done/)).toBeVisible();
+  await page.getByRole('button', { name: 'Open Index tradeoffs, Up next', exact: true }).click();
+  await expect(page).toHaveURL(/\/agents\/agent-indexes$/);
+  await expect(
+    page.getByText('Module 1 of 3', { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Conversations 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Build a path/ })).toHaveCount(0);
+});
+
 test('a path change previews only affected modules at a narrow dark viewport', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.setViewportSize({ width: 320, height: 740 });

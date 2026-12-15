@@ -201,8 +201,21 @@ export default function AgentDetailScreen() {
             icon="document-text-outline"
             label="Brief & notes"
             onPress={() => open('brief')}
-            last
+            last={agent.archived || Boolean(entry)}
           />
+          {!entry && !agent.archived && (
+            <ListRow
+              icon="list-outline"
+              label="Build a path"
+              onPress={() =>
+                router.push({
+                  pathname: '/agents/[agentId]/build-path',
+                  params: { agentId: agent.id },
+                })
+              }
+              last
+            />
+          )}
         </Group>
         {Boolean(error) && <Notice title="Could not update agent">{error}</Notice>}
       </Screen>

@@ -389,7 +389,7 @@ export default function CreateScreen() {
             hasAttachments={files.length > 0}
             error={error}
             onChange={savePathReview}
-            preview={!localStorage}
+            refineLabel={localStorage ? 'Refine by talking' : 'Back to goal'}
             onRefine={() => {
               setPathReviewOpen(false);
               setRefiningPath(localStorage);

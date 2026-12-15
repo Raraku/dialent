@@ -1,6 +1,6 @@
-import { useCallback, useLayoutEffect, useRef, type ComponentRef } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, View, type ScrollViewProps, type TextLayoutEvent } from 'react-native';
-import { createScrollIdleGuard, lineAtSpokenOffset, spokenScrollTarget } from './spoken-scroll';
+import { lineAtSpokenOffset, spokenScrollTarget } from './spoken-scroll';
 
 export function useSpokenScroll({
   text,
@@ -14,87 +14,81 @@ export function useSpokenScroll({
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const textRef = useRef<ComponentRef<typeof View>>(null);
   const layout = useRef<{ text: string; lines: TextLayoutEvent['nativeEvent']['lines'] }>(null);
-  const scrollY = useRef(0);
-  const contentHeight = useRef(0);
+  const viewport = useRef({ scrollY: 0, viewportHeight: 0, contentHeight: 0 });
   const measurement = useRef(0);
-  const lastTarget = useRef<number | null>(null);
   const latest = useRef({ text, offset, enabled });
-  const guard = useRef<ReturnType<typeof createScrollIdleGuard>>(null);
+  const manual = useRef(false);
+  const [following, setFollowing] = useState(true);
 
   const follow = useCallback(() => {
-    const current = latest.current;
     const request = ++measurement.current;
+    const current = latest.current;
     if (
+      manual.current ||
       !current.enabled ||
       current.offset === undefined ||
-      !guard.current?.canFollow() ||
+      current.offset >= current.text.length ||
       layout.current?.text !== current.text
     )
       return;
     const line = lineAtSpokenOffset(layout.current.lines, current.offset);
-    if (!line) return;
-    scrollRef.current?.measureInWindow((_x, viewportY, _width, viewportHeight) => {
-      textRef.current?.measureInWindow((_textX, textY) => {
-        if (
-          request !== measurement.current ||
-          !latest.current.enabled ||
-          !guard.current?.canFollow()
-        )
-          return;
-        const target = spokenScrollTarget({
-          lineBottom: textY - viewportY + scrollY.current + line.y + line.height,
-          scrollY: scrollY.current,
-          viewportHeight,
-          contentHeight: contentHeight.current,
-        });
-        if (
-          target === null ||
-          (lastTarget.current !== null && Math.abs(target - lastTarget.current) < 2)
-        )
-          return;
-        lastTarget.current = target;
-        scrollRef.current?.scrollTo({ y: target, animated: true });
+    const container = scrollRef.current?.getInnerViewRef();
+    if (!line || !container) return;
+    textRef.current?.measureLayout(container, (_x, textY) => {
+      if (request !== measurement.current || manual.current) return;
+      const lineTop = textY + line.y;
+      const target = spokenScrollTarget({
+        ...viewport.current,
+        lineTop,
+        lineBottom: lineTop + line.height,
       });
+      if (target === null) return;
+      viewport.current.scrollY = target;
+      // A native scroll animation could keep moving after the user starts a drag.
+      scrollRef.current?.scrollTo({ y: target, animated: false });
     });
   }, []);
-  useLayoutEffect(() => {
-    const idleGuard = createScrollIdleGuard(follow);
-    const pendingMeasurement = measurement;
-    guard.current = idleGuard;
-    return () => {
-      idleGuard.dispose();
-      pendingMeasurement.current++;
-    };
-  }, [follow]);
+
   useLayoutEffect(() => {
     latest.current = { text, offset, enabled };
     follow();
+    const pending = measurement;
+    return () => {
+      pending.current++;
+    };
   }, [enabled, text, offset, follow]);
 
-  const begin = (gesture: 'touch' | 'drag') => {
-    guard.current?.begin(gesture);
+  const stopFollowing = () => {
+    if (manual.current) return;
+    manual.current = true;
     measurement.current++;
-    lastTarget.current = null;
+    setFollowing(false);
+  };
+  const resumeFollowing = () => {
+    manual.current = false;
+    setFollowing(true);
+    follow();
   };
   const scrollViewProps: ScrollViewProps = {
     scrollEventThrottle: 16,
-    onLayout: follow,
+    onLayout: (event) => {
+      viewport.current.viewportHeight = event.nativeEvent.layout.height;
+      follow();
+    },
     onContentSizeChange: (_width, height) => {
-      contentHeight.current = height;
+      viewport.current.contentHeight = height;
       follow();
     },
     onScroll: (event) => {
-      scrollY.current = event.nativeEvent.contentOffset.y;
-      guard.current?.scrolled();
+      viewport.current.scrollY = event.nativeEvent.contentOffset.y;
     },
-    onTouchStart: () => begin('touch'),
-    onTouchEnd: () => guard.current?.end('touch'),
-    onTouchCancel: () => guard.current?.end('touch'),
-    onScrollBeginDrag: () => begin('drag'),
-    onScrollEndDrag: () => guard.current?.end('drag'),
-    onMomentumScrollEnd: () => guard.current?.scrolled(),
+    onTouchMove: stopFollowing,
+    onScrollBeginDrag: stopFollowing,
+    onMomentumScrollBegin: stopFollowing,
   };
   return {
+    following,
+    resumeFollowing,
     scrollRef,
     scrollViewProps,
     textRef,

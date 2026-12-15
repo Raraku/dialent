@@ -160,6 +160,59 @@ describe('SQLite library', () => {
     }
   });
 
+  it('adds a path to a saved agent and preserves its history, brief and attachments', () => {
+    const { db, adapter } = sqlite();
+    const value = <T>(result: Result<T>) => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.value;
+    };
+    try {
+      const store = openLocalLibrary(adapter);
+      const draft = value(
+        store.saveGoal('Discuss erosion.', 'Keep this note.', undefined, {
+          ...details,
+          attachments: [{ name: 'Shorelines.txt', text: 'Original reference', excerpt: false }],
+        }),
+      );
+      const agent = value(store.publishDraft(draft.id, draft.revision));
+      const session = value(
+        store.beginSession({
+          agent,
+          connection,
+          intention: 'build',
+          focus: 'Shorelines',
+          minutes: 5,
+          situation: '',
+        }),
+      );
+      value(
+        store.recordPracticeTurn(session, {
+          sequence: 1,
+          role: 'user',
+          text: 'How do cliffs erode?',
+          delivery: 'final',
+        }),
+      );
+      value(store.endSession(session));
+      const before = store.getSnapshot();
+      const modules = [{ ...fourierPath.modules[0]!, skipped: true }, fourierPath.modules[1]!];
+      const otherView = openLocalLibrary(adapter);
+      const path = value(store.createPathFromAgent(agent, modules, 'fixture/model'));
+      expect(path.modules[0]).toMatchObject({ agentId: agent.id, status: 'pending' });
+      expect(path.modules[1]?.status).toBe('skipped');
+      expect(store.createPathFromAgent(agent, modules)).toMatchObject({ ok: false });
+      expect(otherView.createPathFromAgent(agent, modules)).toMatchObject({ ok: false });
+      const reopened = openLocalLibrary(adapter).getSnapshot();
+      expect(reopened.paths).toEqual([path]);
+      expect(reopened.agents[0]).toEqual(before.agents[0]);
+      expect(reopened.agents).toHaveLength(3);
+      expect(reopened.sessions).toEqual(before.sessions);
+      expect(reopened.agents[1]?.attachments).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+
   it('carries only earlier module recap points and stops practice when their source is removed', () => {
     const { db, adapter } = sqlite();
     const value = <T>(result: Result<T>) => {
@@ -1114,10 +1167,9 @@ describe('SQLite library', () => {
       db.exec(`${dropRevisionMetadata} PRAGMA user_version = 8;`);
       const original =
         'An earlier template: preserve cafés and 🌊 in the exact saved instructions.';
-      db.prepare('UPDATE brief_revisions SET compiled_prompt = ? WHERE agent_id = ?').run(
-        original,
-        agent.id,
-      );
+      db.prepare(
+        'UPDATE brief_revisions SET compiled_prompt = ?, template_version = 1 WHERE agent_id = ?',
+      ).run(original, agent.id);
       store = openLocalLibrary(adapter);
       expect(value(store.briefConfiguration(agent.id, 1))).toMatchObject({
         revision: 1,

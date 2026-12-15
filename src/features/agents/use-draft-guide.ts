@@ -64,7 +64,10 @@ export function useDraftRequest(enabled: boolean) {
     apply: (result: T, modelId: string) => void,
   ) {
     if (!endpoint || active.current || AppState.currentState !== 'active') return;
-    const changed = 'This draft changed. Reopen it to work from the latest version.';
+    const changed =
+      source.kind === 'agent-path'
+        ? 'This agent changed. Reopen it to work from the latest version.'
+        : 'This draft changed. Reopen it to work from the latest version.';
     const current = () => draftSourceIsCurrent(getSnapshot(), source);
     if (!current()) {
       setError(changed);
@@ -105,7 +108,11 @@ export function useDraftRequest(enabled: boolean) {
       else setError(result.error.message);
     } catch {
       if (active.current === controller)
-        setError('Could not request draft help. Your saved draft is available.');
+        setError(
+          source.kind === 'agent-path'
+            ? 'Could not suggest modules. Try again.'
+            : 'Could not request draft help. Your saved draft is available.',
+        );
     } finally {
       detach();
       release();

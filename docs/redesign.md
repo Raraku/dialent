@@ -518,3 +518,27 @@ voice selection, attachment and draft fixes, visual updates, and the OpenRouter
 speech providers. Type checking, lint, formatting, 267 application tests, 21
 browser tests, SQLite and PostgreSQL race tests, iOS Swift type checking, and
 both bundle exports passed.
+
+### Practice playback and paths from saved agents
+
+Practice follows the measured line at the current playback offset. Scrolling
+manually pauses following until the user taps **Follow speech**. The last
+reply stays in place while Practice waits for the user to speak. Apple supplies
+word positions, Phonon reports completed sentences, and cloud voice estimates
+position from elapsed playback.
+
+Practice opens by framing the topic and offering a concrete starting point.
+The prompt leaves room for a complete thought and uses questions when they
+help clarify something or advance the exercise. Existing agents pick up the
+new guidance when they enter Practice.
+
+**Build a path** appears on standalone agent pages. The connected model
+suggests follow-on modules even when creation never offered a path. The user
+reviews, edits, reorders, or skips optional suggestions before saving. The
+existing agent becomes the first module and retains its conversations, notes,
+and attachments.
+
+Type checking, lint, formatting, 267 application tests, 22 browser flows, and
+the iOS and web exports passed. The path checks cover review and local
+persistence, including retaining the original agent ID, history, and
+attachments. Live speech tracking on a physical iPhone remains to be verified.

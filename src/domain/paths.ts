@@ -44,6 +44,28 @@ export const pathPlanSchema = z.strictObject({
 });
 export type PathPlan = z.infer<typeof pathPlanSchema>;
 
+export function planFromAgent(brief: AgentBrief, additionalModules: readonly PlannedModule[]) {
+  const startingModule: PlannedModule = {
+    name: brief.name,
+    objective: brief.primary_objective.slice(0, 500).trimEnd(),
+    focus: brief.first_conversation.focus,
+    opening_question: brief.first_conversation.opening_question,
+    intention: brief.default_intention,
+    situation:
+      brief.scenario?.situation ??
+      (brief.default_intention === 'prepare' ? brief.first_conversation.focus : null),
+    minutes: 10,
+    optional: false,
+  };
+  const plan = pathPlanSchema.safeParse({
+    name: brief.name,
+    area: brief.knowledge_area,
+    objective: brief.primary_objective,
+    modules: [startingModule, ...additionalModules],
+  });
+  return plan.success ? plan.data : null;
+}
+
 const moduleStatus = z.enum(['pending', 'done', 'skipped']);
 const pathModuleSchema = z.strictObject({ agentId: agentIdSchema, status: moduleStatus, minutes });
 export type PathModule = z.infer<typeof pathModuleSchema>;

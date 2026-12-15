@@ -12,6 +12,7 @@ import { createAppStore, emptySnapshot } from '@/preview/model';
 import { draftTokenLimit, generateDraft } from '@/services/drafting/draft-guide';
 import { createOpenAICompatibleProvider } from '@/services/inference/openai-compatible';
 import { draftSourceIsCurrent, type DraftRequestSource } from '@/services/drafting/source';
+import { generateAgentPath } from '@/services/drafting/agent-path';
 import { generatePathRevision } from '@/services/drafting/path-revision';
 
 const details: DraftDetails = { area: '', intention: 'build', approach: '' };
@@ -199,6 +200,28 @@ describe('goal discovery', () => {
     ]);
     expect(JSON.stringify(excerpts).length).toBeLessThanOrEqual(4000);
     expect(messages[0].content).not.toContain('BASALT-71');
+  });
+
+  it('requires follow-on modules when the user builds a path from a single agent', async () => {
+    const brief = { ...candidate, schema_version: 1, default_intention: 'prepare' } as const;
+    const module = fourierPath.modules[0]!;
+    const generate = (reply: unknown) =>
+      generateAgentPath(fixture(reply).provider, brief, new AbortController().signal);
+    expect(await generate({ modules: [] })).toMatchObject({ ok: false });
+    expect(await generate({ modules: [{ ...module, name: brief.name }] })).toMatchObject({
+      ok: false,
+    });
+    expect(await generate({ modules: [{ ...module, skipped: true }] })).toMatchObject({
+      ok: true,
+      value: {
+        name: brief.name,
+        objective: brief.primary_objective,
+        modules: [
+          { name: brief.name, optional: false },
+          { ...module, skipped: false },
+        ],
+      },
+    });
   });
 
   it('validates path changes against the reviewed modules and leaves applying them to the user', async () => {

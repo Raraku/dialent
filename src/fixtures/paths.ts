@@ -1,5 +1,5 @@
-import type { Agent } from '@/domain/contracts';
-import type { Path, PathChange, PathPlan } from '@/domain/paths';
+import type { Agent, AgentBrief } from '@/domain/contracts';
+import { planFromAgent, type Path, type PathChange, type PathPlan } from '@/domain/paths';
 
 export const fourierPath: PathPlan = {
   name: 'Fourier transforms',
@@ -116,4 +116,33 @@ export function previewPathChanges(
         ]
       : []),
   ];
+}
+
+export function previewAgentPath(brief: AgentBrief) {
+  const name = brief.name.toLowerCase();
+  return planFromAgent(brief, [
+    {
+      name:
+        name === 'work through an example'
+          ? 'Explore a concrete example'
+          : 'Work through an example',
+      objective: 'Connect the first discussion to a concrete example.',
+      focus: 'Work through one case and explain how the main idea applies.',
+      opening_question: 'What stands out about this example?',
+      intention: 'build',
+      minutes: 10,
+      situation: null,
+      optional: false,
+    },
+    {
+      name: name === 'review and apply' ? 'Try a fresh example' : 'Review and apply',
+      objective: 'Bring the main ideas together and apply them to a new case.',
+      focus: 'Compare what carries over to a new example and what changes.',
+      opening_question: 'Which idea would you use first in this case?',
+      intention: 'refresh',
+      minutes: 5,
+      situation: null,
+      optional: true,
+    },
+  ]);
 }

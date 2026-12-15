@@ -68,10 +68,12 @@ import {
   pathChanges,
   pathForAgent,
   pathSchema,
+  planFromAgent,
   rewordModule,
   type Path,
   type PathChange,
   type PathModule,
+  type PlannedModule,
   type PathVersion,
 } from '@/domain/paths';
 import {
@@ -171,6 +173,7 @@ type Activation = {
 type RevisionWrite = { agentId: AgentId; fieldOrigins: FieldOrigins; draftingModel: string | null };
 type PracticeWrite = {
   activation?: Activation;
+  pathSource?: Pick<Agent, 'id' | 'revision'>;
   pathActivation?: Pick<DraftSummary, 'id' | 'revision'>;
   revision?: RevisionWrite;
   pathRevisions?: RevisionWrite[];
@@ -1120,6 +1123,70 @@ export function createAppStore(initial: PreviewSnapshot, persistence?: StorePers
               leafPaths(agent.brief).map((key) => [key, 'accepted']),
             ),
             draftingModel: draft.details?.draftingModel ?? null,
+          })),
+        },
+      );
+    },
+    createPathFromAgent(
+      source: Pick<Agent, 'id' | 'revision'>,
+      modules: readonly PlannedModule[],
+      draftingModel?: string,
+    ): Result<Path> {
+      const agent = state.agents.find(({ id }) => id === source.id);
+      if (
+        !agent ||
+        agent.archived ||
+        agent.revision !== source.revision ||
+        pathForAgent(state.paths, agent.id)
+      )
+        return pathChanged;
+      if (busy())
+        return {
+          ok: false,
+          error: {
+            code: 'interaction_busy',
+            message: 'End the current conversation before creating a path.',
+          },
+        };
+      const plan = planFromAgent(agent.brief, modules);
+      if (!plan)
+        return {
+          ok: false,
+          error: { code: 'invalid_input', message: 'Review the modules before creating the path.' },
+        };
+      const newAgents = plan.modules
+        .slice(1)
+        .map((module) => newAgent(moduleBrief(module, plan.area)));
+      const path = pathSchema.parse({
+        id: `path-for-${agent.id}`,
+        revision: 1,
+        draftRevision: 1,
+        name: plan.name,
+        area: plan.area,
+        objective: plan.objective,
+        modules: [agent, ...newAgents].map(({ id }, index) => ({
+          agentId: id,
+          status: plan.modules[index]!.skipped ? 'skipped' : 'pending',
+          minutes: plan.modules[index]!.minutes,
+        })),
+      });
+      return commit(
+        {
+          ...state,
+          paths: [...state.paths, path],
+          agents: [...state.agents, ...newAgents],
+          briefRevisions: {
+            ...state.briefRevisions,
+            ...Object.fromEntries(newAgents.map((item) => [`${item.id}:1`, item.brief])),
+          },
+        },
+        path,
+        {
+          pathSource: source,
+          pathRevisions: newAgents.map((item) => ({
+            agentId: item.id,
+            fieldOrigins: Object.fromEntries(leafPaths(item.brief).map((key) => [key, 'accepted'])),
+            draftingModel: draftingModel ?? null,
           })),
         },
       );

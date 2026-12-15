@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { PracticeTurn } from '@/domain/contracts';
 import type { PracticeVisual } from '@/domain/practice-visual';
@@ -45,11 +45,12 @@ export function ConversationStage(props: ConversationStageProps) {
   const { colors } = useTheme();
   const [transcript, setTranscript] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const { scrollRef, scrollViewProps, textRef, onTextLayout } = useSpokenScroll({
-    text: props.mainText,
-    offset: props.spokenOffset,
-    enabled: props.speaking && !props.paused && !props.ending && !transcript && !confirm,
-  });
+  const { following, resumeFollowing, scrollRef, scrollViewProps, textRef, onTextLayout } =
+    useSpokenScroll({
+      text: props.mainText,
+      offset: props.spokenOffset,
+      enabled: props.speaking && !props.paused && !props.ending && !transcript && !confirm,
+    });
   const control = (
     icon: SymbolName,
     label: string,
@@ -94,6 +95,7 @@ export function ConversationStage(props: ConversationStageProps) {
       </AppText>
     </View>
   );
+  const showFollow = !following && props.spokenOffset !== undefined && !props.ending;
   const footer = (
     <SafeAreaView edges={['bottom']} style={{ backgroundColor: colors.canvas }}>
       <View
@@ -108,34 +110,45 @@ export function ConversationStage(props: ConversationStageProps) {
         }}
       >
         <View
-          accessibilityLiveRegion="polite"
           style={{
-            alignSelf: 'center',
-            backgroundColor: props.speaking && !props.paused ? colors.accent : colors.surface,
-            borderWidth: 1,
-            borderColor: props.speaking ? colors.accent : colors.outline,
-            borderRadius: 18,
-            paddingHorizontal: 12,
-            paddingVertical: 7,
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 7,
+            justifyContent: 'center',
+            flexWrap: 'wrap',
+            gap: 10,
           }}
         >
-          <Symbol
-            name={props.paused ? 'pause' : props.speaking ? 'volume-high' : 'ellipse'}
-            size={props.paused || props.speaking ? 14 : 7}
-            color={props.speaking && !props.paused ? colors.onAccent : colors.accent}
-          />
-          <AppText
-            kind="caption"
+          <View
+            accessibilityLiveRegion="polite"
             style={{
-              fontFamily: fonts.semibold,
-              color: props.speaking && !props.paused ? colors.onAccent : colors.accent,
+              alignSelf: 'center',
+              backgroundColor: props.speaking && !props.paused ? colors.accent : colors.surface,
+              borderWidth: 1,
+              borderColor: props.speaking ? colors.accent : colors.outline,
+              borderRadius: 18,
+              paddingHorizontal: 12,
+              paddingVertical: 7,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 7,
             }}
           >
-            {props.status}
-          </AppText>
+            <Symbol
+              name={props.paused ? 'pause' : props.speaking ? 'volume-high' : 'ellipse'}
+              size={props.paused || props.speaking ? 14 : 7}
+              color={props.speaking && !props.paused ? colors.onAccent : colors.accent}
+            />
+            <AppText
+              kind="caption"
+              style={{
+                fontFamily: fonts.semibold,
+                color: props.speaking && !props.paused ? colors.onAccent : colors.accent,
+              }}
+            >
+              {props.status}
+            </AppText>
+          </View>
+          {showFollow && <TextLink label="Follow speech" onPress={resumeFollowing} />}
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
           {control(
@@ -163,10 +176,8 @@ export function ConversationStage(props: ConversationStageProps) {
       </View>
     </SafeAreaView>
   );
-  const heard =
-    props.spokenOffset === undefined ? props.mainText : props.mainText.slice(0, props.spokenOffset);
-  const remaining =
-    props.spokenOffset === undefined ? '' : props.mainText.slice(props.spokenOffset);
+  const offset = props.spokenOffset ?? props.mainText.length;
+  const textBoundary = (props.mainText.codePointAt(offset - 1) ?? 0) > 0xffff ? offset - 1 : offset;
   return (
     <>
       <PageHeader
@@ -260,17 +271,8 @@ export function ConversationStage(props: ConversationStageProps) {
                   letterSpacing: -0.4,
                 }}
               >
-                {heard}
-                <AppText
-                  style={{
-                    fontFamily: fonts.serifRegular,
-                    fontSize: 32,
-                    lineHeight: 40,
-                    color: colors.dim,
-                  }}
-                >
-                  {remaining}
-                </AppText>
+                {props.mainText.slice(0, textBoundary)}
+                <Text style={{ color: colors.dim }}>{props.mainText.slice(textBoundary)}</Text>
               </AppText>
             </View>
           </Stack>

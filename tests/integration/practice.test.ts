@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { compileAgentPrompt } from '@/domain/agent-prompt';
+import { fixtureAgents } from '@/fixtures/data';
 import { practiceTurnSchema, sessionIdSchema, type PracticeTurn } from '@/domain/contracts';
 import { FixtureTextProvider } from '@/fixtures/text-provider';
 import { fixturePracticeVisuals } from '@/fixtures/practice-visuals';
@@ -425,7 +427,7 @@ describe('spoken practice runtime', () => {
     if (!context.ok) throw new Error(context.error.message);
     const { reference, text } = context.value;
     const wrapUp =
-      '\n\nThe session reached its target duration. Offer a brief wrap-up and one possible next angle.';
+      '\n\nThe session reached its target duration. Briefly sum up the most useful point and leave a natural place to stop.';
     const latest = 'x'.repeat(maxPracticeUtterance);
     const messages = practiceMessages(
       [
@@ -650,12 +652,42 @@ describe('spoken practice runtime', () => {
       vi.useRealTimers();
     }
   });
+  it('updates the legacy question rule for saved agents and gives ordinary turns room to land', () => {
+    const brief = fixtureAgents[0]!.brief;
+    const compiled = compileAgentPrompt(brief);
+    const legacy = compiled.replace(
+      /Respond directly.*routine closing questions and check-ins\./,
+      'Use short spoken replies and ask one relevant question at a time.',
+    );
+    expect(legacy).not.toBe(compiled);
+    const context = practiceInstructions(
+      {
+        intention: 'build',
+        focus: brief.first_conversation.focus,
+        scenario: null,
+        target_minutes: 5,
+      },
+      { compiledPrompt: legacy, notes: '' },
+    );
+    if (!context.ok) throw new Error(context.error.message);
+    expect(context.value.text).toContain('Let a complete thought be a stopping point');
+    expect(context.value.text).toContain(
+      'when clarification is necessary or a question advances the agreed exercise',
+    );
+    expect(context.value.text).not.toContain('ask one relevant question at a time');
+    expect(context.value.text).toContain(JSON.stringify(brief));
+  });
+
   it('opens the discussion and sends only finalized speech plus the delivered assistant prefix', async () => {
     const { controller, bridge, emit, requests, recorded, disconnect, resolveProvider } = runtime();
     await controller.open();
     expect(requests[0]?.messages).toEqual([
       { role: 'user', content: reference },
-      { role: 'user', content: 'Open today’s conversation with one short question.' },
+      {
+        role: 'user',
+        content:
+          'Open by briefly framing today’s topic and focus, then offer a concrete starting point.',
+      },
     ]);
     const opening = bridge.play.mock.calls[0]![0];
     emit({ kind: 'playback.started', operationId: opening, sequence: 1 });
