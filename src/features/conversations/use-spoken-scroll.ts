@@ -3,20 +3,29 @@ import { ScrollView, View, type ScrollViewProps, type TextLayoutEvent } from 're
 import { lineAtSpokenOffset, spokenScrollTarget } from './spoken-scroll';
 
 export function useSpokenScroll({
+  sequence,
+  fontSize,
   text,
   offset,
   enabled,
 }: {
+  sequence: number | undefined;
+  fontSize: number;
   text: string;
-  offset: number | undefined;
+  offset: number;
   enabled: boolean;
 }) {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const textRef = useRef<ComponentRef<typeof View>>(null);
-  const layout = useRef<{ text: string; lines: TextLayoutEvent['nativeEvent']['lines'] }>(null);
+  const layout = useRef<{
+    sequence: number | undefined;
+    fontSize: number;
+    text: string;
+    lines: TextLayoutEvent['nativeEvent']['lines'];
+  }>(null);
   const viewport = useRef({ scrollY: 0, viewportHeight: 0, contentHeight: 0 });
   const measurement = useRef(0);
-  const latest = useRef({ text, offset, enabled });
+  const latest = useRef({ sequence, fontSize, text, offset, enabled });
   const manual = useRef(false);
   const [following, setFollowing] = useState(true);
 
@@ -26,9 +35,10 @@ export function useSpokenScroll({
     if (
       manual.current ||
       !current.enabled ||
-      current.offset === undefined ||
       current.offset >= current.text.length ||
-      layout.current?.text !== current.text
+      layout.current?.text !== current.text ||
+      layout.current.sequence !== current.sequence ||
+      layout.current.fontSize !== current.fontSize
     )
       return;
     const line = lineAtSpokenOffset(layout.current.lines, current.offset);
@@ -50,13 +60,13 @@ export function useSpokenScroll({
   }, []);
 
   useLayoutEffect(() => {
-    latest.current = { text, offset, enabled };
+    latest.current = { sequence, fontSize, text, offset, enabled };
     follow();
     const pending = measurement;
     return () => {
       pending.current++;
     };
-  }, [enabled, text, offset, follow]);
+  }, [enabled, sequence, fontSize, text, offset, follow]);
 
   const stopFollowing = () => {
     if (manual.current) return;
@@ -93,7 +103,7 @@ export function useSpokenScroll({
     scrollViewProps,
     textRef,
     onTextLayout: (event: TextLayoutEvent) => {
-      layout.current = { text, lines: event.nativeEvent.lines };
+      layout.current = { sequence, fontSize, text, lines: event.nativeEvent.lines };
       follow();
     },
   };

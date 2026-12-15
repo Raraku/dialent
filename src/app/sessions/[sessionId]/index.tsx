@@ -90,6 +90,7 @@ function PreviewConversation({ sessionId }: { sessionId: string }) {
     agent.id === 'agent-indexes'
       ? indexDialogue.partner
       : agent.brief.first_conversation.opening_question;
+  const visual = fixturePracticeVisuals[agent.id];
   return (
     <ConversationStage
       name={agent.brief.name}
@@ -106,16 +107,7 @@ function PreviewConversation({ sessionId }: { sessionId: string }) {
       speaking={!paused && !interrupted}
       paused={paused}
       muted={muted}
-      previous={
-        interrupted
-          ? { label: 'Partner', text: partner }
-          : { label: 'You · example', text: indexDialogue.user }
-      }
-      mainLabel={interrupted ? 'You' : 'Partner'}
-      mainText={
-        interrupted ? 'Your words will appear here when speaking in the iPhone app.' : partner
-      }
-      visual={fixturePracticeVisuals[agent.id] ?? null}
+      turnVisuals={visual ? { 2: visual } : {}}
       primaryIcon={paused ? 'play' : interrupted ? 'arrow-up' : 'mic'}
       primaryLabel={paused ? 'Resume' : interrupted ? 'Done speaking' : 'Interrupt'}
       primaryDisabled={false}
@@ -136,7 +128,10 @@ function PreviewConversation({ sessionId }: { sessionId: string }) {
             params: { sessionId: session.id },
           });
       }}
-      turns={[{ sequence: 1, role: 'assistant', text: partner, delivery: 'spoken' }]}
+      turns={[
+        { sequence: 1, role: 'user', text: indexDialogue.user, delivery: 'final' },
+        { sequence: 2, role: 'assistant', text: partner, delivery: 'spoken' },
+      ]}
       hasUserSpeech={false}
     />
   );

@@ -542,3 +542,15 @@ Type checking, lint, formatting, 267 application tests, 22 browser flows, and
 the iOS and web exports passed. The path checks cover review and local
 persistence, including retaining the original agent ID, history, and
 attachments. Live speech tracking on a physical iPhone remains to be verified.
+
+### In-conversation transcript and text size
+
+Practice shows the conversation in one chronological scroll. A spoken or
+dictated turn keeps the same place and typography when it finishes, and
+visuals stay beside the replies that introduced them. Manual scrolling still
+pauses speech following. **Text size** in the header adjusts all conversation
+text immediately, including earlier turns, while Practice continues.
+
+Type checking, lint, formatting, 267 application tests, 23 browser flows,
+and the iOS and web exports passed. The narrow-screen browser check covers
+consistent turn size, live resizing and scrolling back through the transcript.

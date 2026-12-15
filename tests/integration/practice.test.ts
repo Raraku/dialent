@@ -182,7 +182,7 @@ describe('spoken practice runtime', () => {
     },
   );
 
-  it('publishes a visual alongside speech and replaces it on a follow-up without recording JSON', async () => {
+  it('keeps each visual with its spoken turn and uses the latest visual for a follow-up', async () => {
     const requests: ModelRequest[] = [];
     const first = fixturePracticeVisuals['agent-indexes']!;
     if (first.kind !== 'bar') throw new Error('Expected a bar chart fixture');
@@ -219,13 +219,21 @@ describe('spoken practice runtime', () => {
         await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(index + 1));
         const [playback, spoken] = bridge.play.mock.calls[index]!;
         expect(spoken).toBe(narration);
+        const sequence = (index + 1) * 2;
+        expect(controller.getSnapshot().reply).toMatchObject({
+          sequence,
+          visual: responses[index],
+        });
         expect(controller.getSnapshot().visual).toEqual(responses[index]);
         emit({ operationId: playback, sequence: 1, kind: 'playback.finished' });
+        expect(controller.getSnapshot().turns.at(-1)).toMatchObject({ sequence, text: narration });
+        expect(controller.getSnapshot().turnVisuals[sequence]).toEqual(responses[index]);
       }
       expect(requests.every(({ instructions }) => !instructions.includes('Avoid charts'))).toBe(
         true,
       );
       expect(requests.map((request) => request.practiceVisual)).toEqual([{}, { previous: first }]);
+      expect(controller.getSnapshot().turnVisuals).toEqual({ 2: first, 4: second });
       expect(recorded.filter(({ role }) => role === 'assistant').map(({ text }) => text)).toEqual([
         narration,
         narration,

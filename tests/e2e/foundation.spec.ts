@@ -1,4 +1,5 @@
 import { expect, test as base } from '@playwright/test';
+import { indexDialogue } from '../../src/fixtures/data';
 const test = base.extend<{ browserErrors: string[] }>({
   browserErrors: [
     async ({ page }, use) => {
@@ -154,9 +155,6 @@ test('setup is a sheet and Prepare requires a situation before rehearsal', async
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(page.getByText('Paused · audio off · timer stopped', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Resume', exact: true }).click();
-  await page.getByRole('button', { name: 'Open conversation transcript', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'This conversation', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Close transcript', exact: true }).click();
   await page.getByRole('button', { name: 'End conversation', exact: true }).click();
   await page.getByRole('button', { name: 'End conversation', exact: true }).last().click();
   await expect(
@@ -200,6 +198,42 @@ test('direct Start bypasses setup and leaves an honest preview', async ({ page }
   await page.getByRole('button', { name: 'Start conversation', exact: true }).click();
   await expect(page.getByText('Sample reply · microphone off', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Configure conversation' })).toHaveCount(0);
+});
+
+test('Practice keeps earlier turns in the main scroll and resizes them during conversation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/agents/agent-indexes');
+  await page.getByRole('button', { name: 'Start conversation', exact: true }).click();
+  const partner = page.getByText(indexDialogue.partner, { exact: true });
+  const earlier = page.getByText(indexDialogue.user, { exact: true });
+  await expect(partner).toHaveCSS('font-size', '22px');
+  await page.getByRole('button', { name: 'Interrupt', exact: true }).click();
+  await expect(page.getByText('Your turn · preview only', { exact: true })).toBeVisible();
+  await expect(partner).toHaveCSS('font-size', '22px');
+  await expect(earlier).toHaveCSS('font-size', '22px');
+  const size = page.getByRole('button', { name: 'Text size', exact: true });
+  await expect(page.getByRole('button', { name: 'Open conversation transcript' })).toHaveCount(0);
+  await size.click();
+  await expect(size).toHaveAttribute('aria-expanded', 'true');
+  const larger = page.getByRole('button', { name: 'Larger text', exact: true });
+  const smaller = page.getByRole('button', { name: 'Smaller text', exact: true });
+  await larger.click();
+  await larger.click();
+  await expect(larger).toBeDisabled();
+  await expect(partner).toHaveCSS('font-size', '30px');
+  await expect(earlier).toHaveCSS('font-size', '30px');
+  await smaller.click();
+  await size.click();
+  await expect(size).toHaveAttribute('aria-expanded', 'false');
+  await expect(partner).toHaveCSS('font-size', '26px');
+  const visual = page.getByTestId('practice-visual-bar');
+  await visual.scrollIntoViewIfNeeded();
+  await expect(visual).toBeInViewport();
+  await earlier.scrollIntoViewIfNeeded();
+  await expect(earlier).toBeInViewport();
+  await expect(page.getByText('Your turn · preview only', { exact: true })).toBeVisible();
 });
 
 for (const { agent, kind, title, mark, count, dark } of [

@@ -39,10 +39,12 @@ export function Symbol({
 export function CircleButton({
   icon,
   label,
+  expanded,
   onPress,
 }: {
   icon: SymbolName;
   label: string;
+  expanded?: boolean;
   onPress: () => void;
 }) {
   const { colors } = useTheme();
@@ -50,6 +52,7 @@ export function CircleButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      aria-expanded={expanded}
       onPress={onPress}
       style={({ pressed }) => [styles.circleTarget, { opacity: pressed ? 0.6 : 1 }]}
     >

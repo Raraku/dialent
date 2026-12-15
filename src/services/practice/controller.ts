@@ -26,13 +26,14 @@ type Operation = {
   kind: 'capture' | 'playback';
   release: () => void;
 };
-type Reply = { text: string; offset: number };
+type Reply = { sequence: number; text: string; offset: number; visual?: PracticeVisual };
 type Snapshot = {
   phase: Phase;
   muted: boolean;
   caption: { text: string; final: boolean } | null;
   reply: Reply | null;
   visual: PracticeVisual | null;
+  turnVisuals: Readonly<Partial<Record<number, PracticeVisual>>>;
   turns: readonly PracticeTurn[];
   opened: boolean;
   closing: 'end' | 'expiry' | null;
@@ -82,6 +83,7 @@ export function createPracticeController({
     caption: null,
     reply: null,
     visual: null,
+    turnVisuals: {},
     turns: [],
     opened: false,
     closing: null,
@@ -126,7 +128,12 @@ export function createPracticeController({
     operation?.release();
   }
 
-  function append(role: PracticeTurn['role'], text: string, delivery: PracticeTurn['delivery']) {
+  function append(
+    role: PracticeTurn['role'],
+    text: string,
+    delivery: PracticeTurn['delivery'],
+    visual?: PracticeVisual,
+  ) {
     const turn = { sequence: sequence + 1, role, text, delivery };
     const result = record(turn);
     if (!result.ok) {
@@ -136,7 +143,10 @@ export function createPracticeController({
     }
     sequence = turn.sequence;
     if (role === 'user') userTurns++;
-    update({ turns: [...state.turns, turn] });
+    update({
+      turns: [...state.turns, turn],
+      ...(visual ? { turnVisuals: { ...state.turnVisuals, [turn.sequence]: visual } } : {}),
+    });
     return true;
   }
 
@@ -144,7 +154,7 @@ export function createPracticeController({
     const reply = state.reply;
     if (!reply) return;
     const text = reply.text.slice(0, finished ? undefined : reply.offset).trim();
-    if (text) append('assistant', text, finished ? 'spoken' : 'interrupted');
+    if (text) append('assistant', text, finished ? 'spoken' : 'interrupted', reply.visual);
     update({ reply: null, ...(text ? { opened: true } : {}) });
   }
 
@@ -366,7 +376,7 @@ export function createPracticeController({
       const visual = reply.ok && 'text' in reply.value ? reply.value.visual : undefined;
       update({
         phase: 'starting',
-        reply: { text: spoken, offset: 0 },
+        reply: { sequence: sequence + 1, text: spoken, offset: 0, ...(visual ? { visual } : {}) },
         ...(visual ? { visual } : {}),
       });
       try {

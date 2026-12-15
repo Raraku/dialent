@@ -295,8 +295,6 @@ function PracticeControls({
   const listening = state.phase === 'listening';
   const automaticTurns = typeof voice.startConversationCapture === 'function';
   const canInterrupt = state.phase === 'responding' || state.phase === 'speaking';
-  const lastPartner = [...state.turns].reverse().find((turn) => turn.role === 'assistant');
-  const lastUser = [...state.turns].reverse().find((turn) => turn.role === 'user');
   const primaryDisabled =
     ending ||
     state.closing !== null ||
@@ -317,19 +315,21 @@ function PracticeControls({
             ? 'Listening · sends after a 1.5s pause'
             : 'Your turn · listening'
           : phaseLabels[state.phase];
-  const retainedReply =
-    state.turns.at(-1)?.role === 'assistant' && !state.caption?.text ? lastPartner : undefined;
-  const partnerText = state.reply?.text ?? retainedReply?.text;
-  const previous = partnerText ? lastUser : lastPartner;
-  const mainText =
-    partnerText ??
-    (listening
-      ? state.caption?.text || 'Go ahead, I’m listening.'
-      : state.phase === 'responding'
-        ? lastUser?.text || 'Preparing a response…'
-        : state.phase === 'idle'
-          ? 'Tap to speak when you’re ready.'
-          : phaseLabels[state.phase]);
+  const liveTurn = state.reply
+    ? {
+        sequence: state.reply.sequence,
+        role: 'assistant' as const,
+        text: state.reply.text,
+        spokenOffset: state.reply.offset,
+        visual: state.reply.visual,
+      }
+    : state.caption && !state.caption.final && state.caption.text
+      ? {
+          sequence: (state.turns.at(-1)?.sequence ?? 0) + 1,
+          role: 'user' as const,
+          text: state.caption.text,
+        }
+      : undefined;
   return (
     <ConversationStage
       name={brief?.name ?? 'Conversation'}
@@ -338,21 +338,15 @@ function PracticeControls({
       speaking={state.phase === 'speaking'}
       paused={paused}
       muted={state.muted}
-      previous={
-        previous
-          ? {
-              label:
-                previous.role === 'user'
-                  ? 'You'
-                  : `Partner${previous.delivery === 'interrupted' ? ' · interrupted' : ''}`,
-              text: previous.text,
-            }
-          : undefined
+      liveTurn={liveTurn}
+      emptyText={
+        listening
+          ? 'Go ahead, I’m listening.'
+          : state.phase === 'idle'
+            ? 'Tap to speak when you’re ready.'
+            : undefined
       }
-      mainLabel={partnerText ? 'Partner' : listening || state.phase === 'responding' ? 'You' : ''}
-      mainText={mainText}
-      spokenOffset={state.reply?.offset ?? retainedReply?.text.length}
-      visual={state.visual}
+      turnVisuals={state.turnVisuals}
       primaryLabel={
         paused ? 'Resume' : listening ? 'Send now' : canInterrupt ? 'Interrupt' : 'Speak'
       }
