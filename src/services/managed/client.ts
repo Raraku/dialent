@@ -115,6 +115,37 @@ export async function signIn() {
   return value;
 }
 
+export async function deleteAccount(current: ManagedSession) {
+  if (!accountBridge?.confirmAccountDeletion || !managedBaseURL)
+    throw new Error('Account deletion requires a current iPhone build.');
+  try {
+    const { nonce } = await json('/auth/challenge', z.object({ nonce: z.string().max(256) }));
+    const credential = await accountBridge.confirmAccountDeletion(nonce);
+    if (!credential) return false;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    try {
+      await request('/account/delete', {
+        method: 'POST',
+        signal: controller.signal,
+        body: JSON.stringify({
+          account_id: current.account_id,
+          nonce,
+          identity_token: credential.identityToken,
+          authorization_code: credential.authorizationCode,
+        }),
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (cause) {
+    if (cause instanceof ManagedServiceError && cause.status === 403)
+      throw new Error('Confirm deletion with the Apple account you used to sign in to Dialent.');
+    throw new Error('Could not confirm account deletion. Try again.');
+  }
+  return true;
+}
+
 export async function signOut() {
   const current = await readSession();
   if (current) {

@@ -117,7 +117,9 @@ func (l *ledger) settle(ctx context.Context, account, request string, used bool)
 		return err
 	}
 	defer tx.Rollback()
-	if err := l.lockAccount(ctx, tx, account); err != nil {
+	if err := l.lockAccount(ctx, tx, account); errors.Is(err, sql.ErrNoRows) {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	state := "charged"
@@ -167,20 +169,10 @@ func (l *ledger) signIn(ctx context.Context, subject, nonce string, nonceExpiry 
 		return "", "", err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "DELETE FROM apple_nonces WHERE expires<=$1", now.UnixMilli()); err != nil {
+	if err := useAppleNonce(ctx, tx, nonce, nonceExpiry, now); err != nil {
 		return "", "", err
 	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO apple_nonces VALUES ($1,$2) ON CONFLICT (nonce) DO NOTHING", nonce, nonceExpiry.UnixMilli())
-	if err != nil {
-		return "", "", err
-	}
-	if changed, err := result.RowsAffected(); err != nil || changed != 1 {
-		if err != nil {
-			return "", "", err
-		}
-		return "", "", errReplay
-	}
-	result, err = tx.ExecContext(ctx, "INSERT INTO accounts VALUES ($1,$2) ON CONFLICT (apple_subject) DO NOTHING", randomUUID(), subject)
+	result, err := tx.ExecContext(ctx, "INSERT INTO accounts VALUES ($1,$2) ON CONFLICT (apple_subject) DO NOTHING", randomUUID(), subject)
 	if err != nil {
 		return "", "", err
 	}
@@ -205,4 +197,19 @@ func (l *ledger) signIn(ctx context.Context, subject, nonce string, nonceExpiry 
 		return "", "", fmt.Errorf("save session: %w", err)
 	}
 	return account, token, tx.Commit()
+}
+
+func useAppleNonce(ctx context.Context, tx *sql.Tx, nonce string, expires, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM apple_nonces WHERE expires<=$1", now.UnixMilli()); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "INSERT INTO apple_nonces VALUES ($1,$2) ON CONFLICT (nonce) DO NOTHING", nonce, expires.UnixMilli())
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err == nil && changed != 1 {
+		return errReplay
+	}
+	return err
 }

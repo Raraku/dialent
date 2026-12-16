@@ -800,7 +800,7 @@ describe('spoken practice runtime', () => {
     result.disconnect();
   });
 
-  it('resumes after a failed reply with a new generation and waits for a new finalized turn', async () => {
+  it('retries a failed credit-gated reply using the existing finalized turn', async () => {
     const requests: ModelRequest[] = [];
     const { controller, bridge, emit, recorded, disconnect } = runtime({
       async *stream(request) {
@@ -810,7 +810,7 @@ describe('spoken practice runtime', () => {
           yield {
             ...frame,
             sequence: 0,
-            payload: { type: 'response.failed', code: 'endpoint_unavailable' },
+            payload: { type: 'response.failed', code: 'insufficient_credits' },
           };
           return;
         }
@@ -833,6 +833,10 @@ describe('spoken practice runtime', () => {
       text: 'My finalized first answer.',
     });
     await vi.waitFor(() => expect(controller.getSnapshot().recoveryRequired).toBe(true));
+    expect(controller.getSnapshot()).toMatchObject({
+      recoveryAction: 'credits',
+      retryAvailable: true,
+    });
     await controller.listen();
     expect(bridge.startConversationCapture).toHaveBeenCalledTimes(1);
     await controller.waitForAudioStop();
@@ -844,20 +848,51 @@ describe('spoken practice runtime', () => {
     expect(requests).toHaveLength(2);
     expect(controller.getSnapshot()).toMatchObject({ error: '', recoveryRequired: false });
 
-    await controller.listen();
-    const after = bridge.startConversationCapture.mock.calls[1]![0];
     emit({ kind: 'capture.final', operationId: before, sequence: 2, text: 'Late recognition.' });
-    emit({ kind: 'capture.final', operationId: after, sequence: 1, text: 'My next answer.' });
+    await Promise.all([controller.retryReply(), controller.retryReply()]);
     await vi.waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(2));
+    expect(requests).toHaveLength(3);
     expect(requests[2]!.generation).toBeGreaterThan(requests[1]!.generation);
     expect(requests[2]!.instructions).toMatch(/^Revalidated erosion instructions\./u);
     expect(requests[2]!.messages).toEqual([
       { role: 'user', content: 'Updated context.' },
       { role: 'assistant', content: 'One question about erosion.' },
       { role: 'user', content: 'My finalized first answer.' },
-      { role: 'user', content: 'My next answer.' },
     ]);
-    expect(recorded.map((turn) => turn.sequence)).toEqual([1, 2, 3]);
+    expect(recorded.map((turn) => turn.sequence)).toEqual([1, 2]);
+    controller.toggleMute();
+    emit({ kind: 'playback.finished', operationId: bridge.play.mock.calls[1]![0], sequence: 1 });
+    expect(await controller.finishForRecap()).toMatchObject({ partial: false });
     disconnect();
+  });
+
+  it('retries unplayed cloud speech after sign-in without generating another reply', async () => {
+    const { controller, bridge, emit, requests, recorded, disconnect } = runtime();
+    try {
+      await controller.open();
+      const [operationId, text] = bridge.play.mock.calls[0]!;
+      emit({
+        kind: 'error',
+        operationId,
+        sequence: 1,
+        detail: 'Sign in again.',
+        code: 'managed_account_required',
+      });
+      expect(controller.getSnapshot()).toMatchObject({
+        recoveryAction: 'signIn',
+        retryAvailable: true,
+      });
+      controller.resumeWith({ text: 'Practice geology.', reference });
+      await controller.retryReply();
+      expect(requests).toHaveLength(1);
+      expect(bridge.play.mock.calls[1]?.[1]).toBe(text);
+      const playback = bridge.play.mock.calls[1]![0];
+      controller.toggleMute();
+      emit({ kind: 'playback.finished', operationId: playback, sequence: 1 });
+      expect(recorded).toEqual([{ sequence: 1, role: 'assistant', text, delivery: 'spoken' }]);
+      expect(await controller.finishForRecap()).toMatchObject({ partial: false });
+    } finally {
+      disconnect();
+    }
   });
 });

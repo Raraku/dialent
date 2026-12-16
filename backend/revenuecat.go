@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 )
 
 type product struct {
@@ -91,6 +92,14 @@ func (l *ledger) applyPurchase(ctx context.Context, e purchaseEvent, p product) 
 	if _, err := tx.ExecContext(ctx, "INSERT INTO purchases(id,account,product) VALUES ($1,$2,$3) ON CONFLICT (id) DO NOTHING", id, e.Account, p.ID); err != nil {
 		return err
 	}
+	var deleted bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM deleted_purchase_transactions WHERE transaction_hash=$1)", digest(id)).Scan(&deleted); err != nil {
+		return err
+	}
+	if deleted {
+		// Roll back any insert that waited for deletion of the old purchase row.
+		return nil
+	}
 	var owner, productID string
 	if err := tx.QueryRowContext(ctx, "SELECT account,product FROM purchases WHERE id=$1", id).Scan(&owner, &productID); err != nil {
 		return err
@@ -123,4 +132,23 @@ UPDATE grants SET revoked=(SELECT revoked FROM purchases WHERE id=$1) WHERE id=$
 		return err
 	}
 	return tx.Commit()
+}
+
+func revenueCatDeletion(client *http.Client, key string) func(context.Context, string) error {
+	return func(ctx context.Context, account string) error {
+		request, err := http.NewRequestWithContext(ctx, http.MethodDelete, "https://api.revenuecat.com/v1/subscribers/"+url.PathEscape(account), nil)
+		if err != nil {
+			return errBillingDelete
+		}
+		request.Header.Set("Authorization", "Bearer "+key)
+		response, err := client.Do(request)
+		if err != nil {
+			return errBillingDelete
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusNotFound {
+			return errBillingDelete
+		}
+		return nil
+	}
 }

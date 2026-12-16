@@ -49,6 +49,7 @@ export type ConversationStageProps = {
   ending?: boolean;
   turns: readonly PracticeTurn[];
   hasUserSpeech: boolean;
+  recovery?: { label: string; onPress: () => void } | undefined;
   children?: ReactNode;
 };
 export function ConversationStage(props: ConversationStageProps) {
@@ -171,6 +172,7 @@ export function ConversationStage(props: ConversationStageProps) {
             </AppText>
           </View>
           {showFollow && <TextLink label="Follow speech" onPress={resumeFollowing} />}
+          {props.recovery && <TextLink {...props.recovery} />}
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
           {control(

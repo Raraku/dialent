@@ -1,5 +1,6 @@
 import {
   requestIdSchema,
+  type AppErrorCode,
   type PracticeTurn,
   type Result,
   type SessionId,
@@ -27,6 +28,8 @@ type Operation = {
   release: () => void;
 };
 type Reply = { sequence: number; text: string; offset: number; visual?: PracticeVisual };
+type PendingReply = { opening: boolean } | { text: string; visual?: PracticeVisual };
+type RecoveryAction = 'credits' | 'signIn' | 'connection' | 'microphone';
 type Snapshot = {
   phase: Phase;
   muted: boolean;
@@ -39,6 +42,8 @@ type Snapshot = {
   closing: 'end' | 'expiry' | null;
   error: string;
   recoveryRequired: boolean;
+  recoveryAction: RecoveryAction | null;
+  retryAvailable: boolean;
   unsavedSpeech: boolean;
 };
 
@@ -61,6 +66,24 @@ type Dependencies = {
 let nextOperation = 0;
 export const practiceUserTurnLimit = 40;
 const audioPaused = 'Audio paused. Check your audio route before resuming.';
+const retryableReplies = new Set<AppErrorCode>([
+  'insufficient_credits',
+  'managed_account_required',
+  'credential_unavailable',
+  'text_sharing_required',
+  'endpoint_unavailable',
+  'provider_timeout',
+  'rate_limited',
+  'quota_exceeded',
+  'invalid_response',
+  'incomplete_reply',
+]);
+
+function recoveryFor(code?: AppErrorCode): RecoveryAction | undefined {
+  if (code === 'insufficient_credits') return 'credits';
+  if (code === 'managed_account_required') return 'signIn';
+  if (code === 'credential_unavailable' || code === 'text_sharing_required') return 'connection';
+}
 
 export function createPracticeController({
   sessionId,
@@ -89,6 +112,8 @@ export function createPracticeController({
     closing: null,
     error: '',
     recoveryRequired: false,
+    recoveryAction: null,
+    retryAvailable: false,
     unsavedSpeech: false,
   };
   let instructions = initialInstructions;
@@ -108,6 +133,7 @@ export function createPracticeController({
   let resolveDrain: ((complete: boolean) => void) | undefined;
   let frozen: Promise<{ turns: readonly PracticeTurn[]; partial: boolean }> | undefined;
   let sourceIncomplete = false;
+  let pendingReply: PendingReply | undefined;
   const listeners = new Set<() => void>();
 
   function update(patch: Partial<Snapshot>) {
@@ -188,11 +214,18 @@ export function createPracticeController({
     return pending;
   }
 
-  function pauseWithError(message: string) {
-    sourceIncomplete = true;
+  function pauseWithError(message: string, action?: RecoveryAction, retry?: PendingReply) {
+    pendingReply = retry;
+    if (!retry) sourceIncomplete = true;
+    else if ('text' in retry && state.reply?.offset === 0) settleReply(false);
     void stop();
     const result = pause();
-    update({ error: result.ok ? message : result.error.message, recoveryRequired: true });
+    update({
+      error: result.ok ? message : result.error.message,
+      recoveryRequired: true,
+      recoveryAction: action ?? null,
+      retryAvailable: Boolean(retry),
+    });
   }
 
   function prepareAudio() {
@@ -231,6 +264,36 @@ export function createPracticeController({
     await Promise.all([cancel(), releaseAudio()]);
   }
 
+  function unplayedReply(): PendingReply | undefined {
+    const reply = state.reply;
+    if (reply?.offset !== 0 || state.phase === 'speaking') return;
+    return { text: reply.text, ...(reply.visual ? { visual: reply.visual } : {}) };
+  }
+
+  async function speak(reply: { text: string; visual?: PracticeVisual }) {
+    const id = begin('playback');
+    if (!id) {
+      pauseWithError(foregroundBusyMessage, undefined, reply);
+      return;
+    }
+    update({
+      phase: 'starting',
+      reply: { ...reply, sequence: sequence + 1, offset: 0 },
+      ...(reply.visual ? { visual: reply.visual } : {}),
+    });
+    try {
+      if (audio) await voice.play(id, reply.text, audio.id);
+      else await voice.play(id, reply.text);
+    } catch {
+      if (current?.id === id)
+        pauseWithError(
+          'Could not play the reply. Check the audio output before resuming.',
+          undefined,
+          unplayedReply(),
+        );
+    }
+  }
+
   async function respond(opening: boolean) {
     if (frozen || !connected || !canRun() || state.phase !== 'idle') return;
     const release = reserveForeground(() => void stop());
@@ -250,14 +313,21 @@ export function createPracticeController({
       try {
         await prepared.audio?.ready;
       } catch {
-        if (live()) pauseWithError('Could not start conversation audio. Check the audio route.');
+        if (live()) {
+          request = null;
+          pauseWithError('Could not start conversation audio. Check the audio route.', undefined, {
+            opening,
+          });
+        }
         return;
       }
       const selectProvider = await prepared.providers;
       if (!live()) return;
       const configured = selectProvider(!opening);
       if (!configured.ok) {
-        pauseWithError(configured.error.message);
+        request = null;
+        release();
+        pauseWithError(configured.error.message, recoveryFor(configured.error.code), { opening });
         return;
       }
       const wrapUp = nearTarget()
@@ -320,7 +390,7 @@ export function createPracticeController({
       if (reply.ok && 'webBlocks' in reply.value && reply.value.webBlocks)
         recentWebBlocks = reply.value.webBlocks;
       if (!reply.ok) {
-        if (webContextImport) {
+        if (webContextImport && !recoveryFor(reply.error.code)) {
           spoken = `I couldn’t save the source excerpts. ${reply.error.message}`;
         } else if (
           offerContextTool &&
@@ -333,10 +403,13 @@ export function createPracticeController({
               ? 'I couldn’t save that note. You can add it under Brief and notes.'
               : 'I couldn’t save that note. You can add it later.';
         } else {
+          const code = reply.error.code;
           pauseWithError(
-            reply.error.code === 'context_limit'
+            code === 'context_limit'
               ? 'The model’s context limit was reached. End this session and try a shorter brief, fewer notes, or a model with a larger context window.'
               : reply.error.message,
+            recoveryFor(code),
+            retryableReplies.has(code) ? { opening } : undefined,
           );
           return;
         }
@@ -368,26 +441,15 @@ export function createPracticeController({
           ? 'I didn’t save a note from that request. Tell me what you’d like to keep.'
           : reply.value.text;
       }
-      const id = begin('playback');
-      if (!id) {
-        pauseWithError(foregroundBusyMessage);
-        return;
-      }
       const visual = reply.ok && 'text' in reply.value ? reply.value.visual : undefined;
-      update({
-        phase: 'starting',
-        reply: { sequence: sequence + 1, text: spoken, offset: 0, ...(visual ? { visual } : {}) },
-        ...(visual ? { visual } : {}),
-      });
-      try {
-        if (audio) await voice.play(id, spoken, audio.id);
-        else await voice.play(id, spoken);
-      } catch {
-        if (current?.id === id)
-          pauseWithError('Could not play the reply. Check the audio output before resuming.');
-      }
+      await speak({ text: spoken, ...(visual ? { visual } : {}) });
     } catch {
-      if (live()) pauseWithError('Could not get a reply. Check the connection before resuming.');
+      if (live()) {
+        request = null;
+        pauseWithError('Could not get a reply. Check the connection before resuming.', undefined, {
+          opening,
+        });
+      }
     } finally {
       release();
       if (request === controller) request = null;
@@ -412,14 +474,22 @@ export function createPracticeController({
       return;
     current.sequence = event.sequence;
     if (event.kind === 'stopped' || event.kind === 'error') {
-      if (current.kind === 'capture') sourceIncomplete = true;
+      const retry = unplayedReply();
+      if (current.kind === 'capture') {
+        sourceIncomplete = true;
+        if (event.code) update({ unsavedSpeech: true });
+      }
       finishOperation();
       settleReply(false);
       if (resolveDrain) {
         resolveDrain(false);
         return;
       }
-      pauseWithError(event.kind === 'stopped' ? audioPaused : event.detail);
+      pauseWithError(
+        event.kind === 'stopped' ? audioPaused : event.detail,
+        recoveryFor(event.code),
+        retry,
+      );
       return;
     }
     if (frozen && !resolveDrain) return;
@@ -527,6 +597,7 @@ export function createPracticeController({
       if (current?.id === id)
         pauseWithError(
           'Could not start local recognition. Check permissions and the microphone route.',
+          'microphone',
         );
     }
   }
@@ -561,10 +632,27 @@ export function createPracticeController({
       instructions = context;
       generation++;
       openingAttempted = true;
-      update({ error: '', recoveryRequired: false });
+      update({ error: '', recoveryRequired: false, recoveryAction: null, retryAvailable: false });
     },
-    resumeFailed(message: string) {
-      update({ error: message, recoveryRequired: true });
+    resumeFailed(message: string, action?: RecoveryAction) {
+      update({ error: message, recoveryRequired: true, recoveryAction: action ?? null });
+    },
+    async retryReply() {
+      const reply = pendingReply;
+      if (!reply || frozen || !connected || !canRun() || state.phase !== 'idle') return;
+      pendingReply = undefined;
+      if ('opening' in reply) await respond(reply.opening);
+      else {
+        const version = generation;
+        update({ phase: 'starting' });
+        try {
+          await prepareAudio().audio?.ready;
+        } catch {
+          if (version === generation && canRun()) pauseWithError(audioPaused, undefined, reply);
+          return;
+        }
+        if (version === generation && !frozen && connected && canRun()) await speak(reply);
+      }
     },
     listen,
     async finish() {
@@ -611,7 +699,7 @@ export function createPracticeController({
           if (!(await drained)) sourceIncomplete = true;
         }
         await stop();
-        return { turns: [...state.turns], partial: sourceIncomplete };
+        return { turns: [...state.turns], partial: sourceIncomplete || Boolean(pendingReply) };
       })();
       update({ closing: expired ? 'expiry' : 'end' });
       return frozen;

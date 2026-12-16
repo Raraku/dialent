@@ -119,7 +119,7 @@ func (a *appleVerifier) verify(ctx context.Context, token, nonce string, now tim
 		return a.key(ctx, id, now)
 	}, jwt.WithValidMethods([]string{"RS256"}), jwt.WithIssuer(appleIssuer), jwt.WithAudience(a.audience),
 		jwt.WithExpirationRequired(), jwt.WithIssuedAt(), jwt.WithTimeFunc(func() time.Time { return now }))
-	if err != nil || claims.Subject == "" || len(claims.Subject) > 255 || !matches(claims.Nonce, nonce) {
+	if err != nil || claims.Subject == "" || len(claims.Subject) > 255 || (nonce != "" && !matches(claims.Nonce, nonce)) {
 		return "", errors.New("invalid Apple identity")
 	}
 	return claims.Subject, nil
@@ -138,27 +138,37 @@ func (s *server) challenge(w http.ResponseWriter, _ *http.Request) {
 	}{value + "." + challengeSignature(s.config.authSecret, value)})
 }
 
-func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Nonce    string `json:"nonce"`
-		Identity string `json:"identity_token"`
-	}
-	if !readJSON(w, r, 24<<10, &body) {
-		return
-	}
-	now := s.now()
-	data, signature, ok := strings.Cut(body.Nonce, ".")
+type appleProof struct {
+	Nonce    string `json:"nonce"`
+	Identity string `json:"identity_token"`
+}
+
+func (s *server) verifyProof(w http.ResponseWriter, r *http.Request, proof appleProof, now time.Time) (string, time.Time, bool) {
+	data, signature, ok := strings.Cut(proof.Nonce, ".")
 	expRaw, signature, hasSignature := strings.Cut(signature, ".")
 	exp, err := strconv.ParseInt(expRaw, 10, 64)
 	expires := time.Unix(exp, 0)
 	if !ok || !hasSignature || len(data) != 43 || err != nil || !now.Before(expires) ||
 		!matches(signature, challengeSignature(s.config.authSecret, data+"."+expRaw)) {
 		fail(w, http.StatusUnauthorized, "invalid_apple_challenge")
-		return
+		return "", expires, false
 	}
-	subject, err := s.verifyApple(r.Context(), body.Identity, digest(body.Nonce), now)
+	subject, err := s.verifyApple(r.Context(), proof.Identity, digest(proof.Nonce), now)
 	if err != nil {
 		fail(w, http.StatusUnauthorized, "invalid_apple_identity")
+		return "", expires, false
+	}
+	return subject, expires, true
+}
+
+func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
+	var body appleProof
+	if !readJSON(w, r, 24<<10, &body) {
+		return
+	}
+	now := s.now()
+	subject, expires, ok := s.verifyProof(w, r, body, now)
+	if !ok {
 		return
 	}
 	account, token, err := s.ledger.signIn(r.Context(), subject, body.Nonce, expires, now, s.config.starterCredits)

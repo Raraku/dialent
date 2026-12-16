@@ -81,3 +81,13 @@ export async function clearServices() {
   if (deviceServicesAvailable) await writePrivate(preferencesKey, null);
   preferences = defaultServices;
 }
+
+export async function disableManagedServices() {
+  const current = await readServices();
+  await saveServices({
+    ...current,
+    model: null,
+    recognition: current.recognition === 'managed' ? 'apple' : current.recognition,
+    synthesis: current.synthesis === 'managed' ? 'apple' : current.synthesis,
+  });
+}

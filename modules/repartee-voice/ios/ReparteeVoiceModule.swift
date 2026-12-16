@@ -646,7 +646,8 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
         else { self.event(op, "capture.final", fields: ["text": transcript]) }
       } catch {
         guard let self, let op, self.operation === op else { return }
-        self.complete(op, kind: "error", detail: (error as? CloudSpeechError)?.message ?? "Cloud recognition failed. Try another short turn.")
+        let failure = error as? CloudSpeechError
+        self.complete(op, kind: "error", detail: failure?.message ?? "Cloud recognition failed. Try another short turn.", code: failure?.code)
       }
     }
   }
@@ -686,7 +687,8 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
         }
       } catch {
         guard let self, let op, self.operation === op else { return }
-        self.complete(op, kind: "error", detail: (error as? CloudSpeechError)?.message ?? "Cloud playback failed. Try again.")
+        let failure = error as? CloudSpeechError
+        self.complete(op, kind: "error", detail: failure?.message ?? "Cloud playback failed. Try again.", code: failure?.code)
       }
     }
   }
@@ -1031,9 +1033,11 @@ private final class VoiceExperiment: NSObject, AVSpeechSynthesizerDelegate, @unc
     Exception(name: "VoiceExperimentError", description: description, code: "VOICE_UNAVAILABLE")
   }
 
-  private func complete(_ op: Operation, kind: String, detail: String) {
+  private func complete(_ op: Operation, kind: String, detail: String, code: String? = nil) {
     clear()
-    event(op, kind, fields: ["detail": detail])
+    var fields = ["detail": detail]
+    fields["code"] = code
+    event(op, kind, fields: fields)
   }
 
   private func clear() {

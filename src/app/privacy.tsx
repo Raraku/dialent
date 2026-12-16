@@ -6,6 +6,7 @@ import { cancelForeground } from '@/services/foreground';
 import { recapJobs } from '@/features/conversations/recap-runtime';
 import { releasePracticeRuntime } from '@/features/conversations/practice-runtime';
 import { finishLocalRemoval } from '@/features/conversations/local-removal';
+import { managedBaseURL } from '@/services/managed/client';
 import { AppText, Button, Notice, Screen } from '@/ui/primitives';
 import { BottomSheet, Group, ListRow, Symbol, TextLink } from '@/ui/repartee';
 export default function PrivacyScreen() {
@@ -123,6 +124,12 @@ export default function PrivacyScreen() {
           credit records. Apple and RevenueCat process App Store purchases.
         </AppText>
         <TextLink label="Manage AI connection" onPress={() => router.push('/connection')} />
+        {managedBaseURL && (
+          <TextLink
+            label="Manage Dialent account"
+            onPress={() => router.push('/settings/services')}
+          />
+        )}
         <TextLink label="Delete data…" danger onPress={() => setDeleting(true)} />
         {Boolean(error) && <Notice title="Could not delete data">{error}</Notice>}
       </Screen>

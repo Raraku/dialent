@@ -3,7 +3,11 @@ import Foundation
 
 struct CloudSpeechError: LocalizedError {
   let message: String
-  init(_ message: String) { self.message = message }
+  let code: String?
+  init(_ message: String, code: String? = nil) {
+    self.message = message
+    self.code = code
+  }
   var errorDescription: String? { message }
 }
 
@@ -178,11 +182,11 @@ private final class SpeechHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sen
           (200..<300).contains(response.statusCode), data.count <= 4 * 1024 * 1024 else {
       switch (response as? HTTPURLResponse)?.statusCode {
       case 402 where managed:
-        throw CloudSpeechError("You’re out of credits. Open Credits & providers in Settings to refill.")
+        throw CloudSpeechError("You’re out of credits.", code: "insufficient_credits")
       case 402 where url.host == "openrouter.ai":
         throw CloudSpeechError("Your OpenRouter account has insufficient credits for this request.")
       case 401 where managed:
-        throw CloudSpeechError("Sign in to Dialent again under Credits & providers.")
+        throw CloudSpeechError("Sign in to Dialent again to continue.", code: "managed_account_required")
       case 401, 403:
         throw CloudSpeechError("The speech provider rejected access. Check your provider key.")
       case 400 where url.host == "openrouter.ai", 404 where url.host == "openrouter.ai":

@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Linking } from 'react-native';
 import type { Session } from '@/domain/contracts';
 import { usePreview } from '@/preview/store';
 import { getEndpointIdentity } from '@/services/inference/configured-provider';
@@ -8,7 +8,7 @@ import { practiceUserTurnLimit } from '@/services/practice/controller';
 import { practiceLimitReached } from '@/services/practice/limits';
 import type { VoiceBridge } from '@/services/voice/contracts';
 import { configuredVoice } from '@/services/voice/configured';
-import { voiceReadiness } from '@/services/voice/readiness';
+import { recognitionPermissions, voiceReadiness } from '@/services/voice/readiness';
 import { Action } from '@/ui/editorial';
 import { PageHeader, MissingRecord, Symbol } from '@/ui/repartee';
 import { ConversationStage } from './conversation-stage';
@@ -253,13 +253,21 @@ function PracticeControls({
       if (attempt.signal.aborted || !active.current || AppState.currentState !== 'active') return;
       const current = getSnapshot().activeSession;
       if (current?.id !== id || current.status !== 'paused') return;
-      const voiceIssue = voiceReadiness(capabilities);
-      if (voiceIssue) {
-        controller.resumeFailed(voiceIssue);
+      if (!identity.ok) {
+        controller.resumeFailed(
+          identity.error.message,
+          identity.error.code === 'managed_account_required' ? 'signIn' : 'connection',
+        );
         return;
       }
-      if (!identity.ok) {
-        controller.resumeFailed(identity.error.message);
+      const voiceIssue = voiceReadiness(capabilities);
+      if (voiceIssue) {
+        controller.resumeFailed(
+          voiceIssue,
+          capabilities && recognitionPermissions(capabilities).some((item) => item !== 'granted')
+            ? 'microphone'
+            : undefined,
+        );
         return;
       }
       if (
@@ -269,6 +277,7 @@ function PracticeControls({
       ) {
         controller.resumeFailed(
           'This session uses its original endpoint and model. Restore that connection or end the session.',
+          'connection',
         );
         return;
       }
@@ -279,8 +288,10 @@ function PracticeControls({
       }
       const result = resumePractice(id);
       if (result.ok) {
+        const retry = controller.getSnapshot().retryAvailable;
         controller.resumeWith(context.value);
-        if (!controller.getSnapshot().muted && !maxTurns) void controller.listen();
+        if (retry) void controller.retryReply();
+        else if (!controller.getSnapshot().muted && !maxTurns) void controller.listen();
       } else if (result.error.code === 'source_lost') await finishSession(true);
       else if (result.error.code === 'interaction_busy') setError(result.error.message);
       else controller.resumeFailed(result.error.message);
@@ -289,6 +300,29 @@ function PracticeControls({
         resumeAttempt.current = null;
         if (active.current) setResuming(false);
       }
+    }
+  }
+
+  async function fixMicrophone() {
+    if (AppState.currentState !== 'active') return;
+    try {
+      const capabilities = await voice.capabilities();
+      if (!active.current || endPending.current) return;
+      const permissions = recognitionPermissions(capabilities);
+      if (
+        permissions.includes('undetermined') &&
+        permissions.every((item) => item === 'granted' || item === 'undetermined')
+      ) {
+        const updated = await voice.requestPermissions();
+        if (!active.current || endPending.current) return;
+        if (recognitionPermissions(updated).every((item) => item === 'granted')) {
+          setError('Microphone access is ready. Resume when you’re ready to continue.');
+          return;
+        }
+      }
+      await Linking.openSettings();
+    } catch {
+      if (active.current) setError('Open Dialent in iOS Settings to manage permissions.');
     }
   }
 
@@ -330,6 +364,19 @@ function PracticeControls({
           text: state.caption.text,
         }
       : undefined;
+  const recoveryActions = {
+    credits: { label: 'Refill credits', onPress: () => router.push('/settings/services') },
+    signIn: { label: 'Sign in again', onPress: () => router.push('/settings/services') },
+    connection: { label: 'Review AI connection', onPress: () => router.push('/connection') },
+    microphone: {
+      label: 'Fix microphone access',
+      onPress: () => void fixMicrophone(),
+    },
+  };
+  const recovery =
+    paused && !ending && !resuming && state.recoveryAction
+      ? recoveryActions[state.recoveryAction]
+      : undefined;
   return (
     <ConversationStage
       name={brief?.name ?? 'Conversation'}
@@ -348,7 +395,15 @@ function PracticeControls({
       }
       turnVisuals={state.turnVisuals}
       primaryLabel={
-        paused ? 'Resume' : listening ? 'Send now' : canInterrupt ? 'Interrupt' : 'Speak'
+        paused
+          ? state.retryAvailable
+            ? 'Retry reply'
+            : 'Resume'
+          : listening
+            ? 'Send now'
+            : canInterrupt
+              ? 'Interrupt'
+              : 'Speak'
       }
       primaryIcon={paused ? 'play' : listening ? 'arrow-up' : 'mic'}
       primaryDisabled={primaryDisabled}
@@ -384,6 +439,7 @@ function PracticeControls({
       ending={ending}
       turns={state.turns}
       hasUserSpeech={state.turns.some((turn) => turn.role === 'user')}
+      recovery={recovery}
     >
       {seconds >= session.target_minutes * 60 && (
         <AppText kind="caption" muted>

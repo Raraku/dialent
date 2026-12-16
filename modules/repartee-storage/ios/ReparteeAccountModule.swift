@@ -12,7 +12,11 @@ public final class ReparteeAccountModule: Module {
     Function("newRequestID") { UUID().uuidString }
 
     AsyncFunction("signIn") { (nonce: String, promise: Promise) in
-      self.signIn.start(nonce: nonce, promise: promise)
+      self.signIn.start(nonce: nonce, forDeletion: false, promise: promise)
+    }.runOnQueue(.main)
+
+    AsyncFunction("confirmAccountDeletion") { (nonce: String, promise: Promise) in
+      self.signIn.start(nonce: nonce, forDeletion: true, promise: promise)
     }.runOnQueue(.main)
   }
 }
@@ -21,8 +25,9 @@ private final class AppleSignIn: NSObject, ASAuthorizationControllerDelegate, AS
   private var promise: Promise?
   private var controller: ASAuthorizationController?
   private var window: UIWindow?
+  private var forDeletion = false
 
-  func start(nonce: String, promise: Promise) {
+  func start(nonce: String, forDeletion: Bool, promise: Promise) {
     guard self.promise == nil, let window = UIApplication.shared.connectedScenes
       .compactMap({ $0 as? UIWindowScene }).filter({ $0.activationState == .foregroundActive })
       .flatMap({ $0.windows }).first(where: { $0.isKeyWindow }) else {
@@ -31,6 +36,7 @@ private final class AppleSignIn: NSObject, ASAuthorizationControllerDelegate, AS
     }
     self.promise = promise
     self.window = window
+    self.forDeletion = forDeletion
     let request = ASAuthorizationAppleIDProvider().createRequest()
     request.nonce = SHA256.hash(data: Data(nonce.utf8)).map { String(format: "%02x", $0) }.joined()
     let controller = ASAuthorizationController(authorizationRequests: [request])
@@ -51,7 +57,16 @@ private final class AppleSignIn: NSObject, ASAuthorizationControllerDelegate, AS
       promise?.reject("APPLE_SIGN_IN", "Apple didn’t return a valid sign-in response.")
       return
     }
-    promise?.resolve(token)
+    if forDeletion {
+      guard let data = credential.authorizationCode,
+            let code = String(data: data, encoding: .utf8), !code.isEmpty else {
+        promise?.reject("APPLE_SIGN_IN", "Apple didn’t return an authorization code. Try again.")
+        return
+      }
+      promise?.resolve(["identityToken": token, "authorizationCode": code])
+    } else {
+      promise?.resolve(token)
+    }
   }
 
   func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {

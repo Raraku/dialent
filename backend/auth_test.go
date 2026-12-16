@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"math/big"
 	"net/http"
@@ -20,6 +23,74 @@ type roundTripper func(*http.Request) (*http.Response, error)
 
 func (rt roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 	return rt(r)
+}
+
+func TestAppleRevocationBindsAuthorizationCodeToAccount(t *testing.T) {
+	appleKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	const appID = "com.eriastudios.dialent"
+	const owner = "apple-subject"
+	const refresh = "fixture-refresh-token"
+	identity := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
+		Issuer: appleIssuer, Subject: owner, Audience: jwt.ClaimStrings{appID},
+		ExpiresAt: jwt.NewNumericDate(now.Add(time.Minute)),
+	})
+	identity.Header["kid"] = "apple-key"
+	token, err := identity.SignedString(appleKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revocations := 0
+	verifier := &appleVerifier{audience: appID, fetched: now, keys: map[string]*rsa.PublicKey{"apple-key": &appleKey.PublicKey}}
+	verifier.client = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodPost || r.URL.Scheme+"://"+r.URL.Host != appleIssuer {
+			t.Fatalf("unexpected Apple request: %s %s", r.Method, r.URL)
+		}
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		claims := &jwt.RegisteredClaims{}
+		secret, err := jwt.ParseWithClaims(r.Form.Get("client_secret"), claims, func(token *jwt.Token) (any, error) {
+			if token.Header["kid"] != "key-id" {
+				t.Fatal("wrong client key ID")
+			}
+			return &clientKey.PublicKey, nil
+		}, jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer("team-id"), jwt.WithSubject(appID), jwt.WithAudience(appleIssuer))
+		if err != nil || !secret.Valid || r.Form.Get("client_id") != appID {
+			t.Fatalf("invalid Apple client authorization: %v", err)
+		}
+		switch r.URL.Path {
+		case "/auth/token":
+			if r.Form.Get("code") != "fixture-code" || r.Form.Get("grant_type") != "authorization_code" {
+				t.Fatal("missing authorization code exchange")
+			}
+			body, _ := json.Marshal(map[string]string{"id_token": token, "refresh_token": refresh})
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+		case "/auth/revoke":
+			if r.Form.Get("token") != refresh || r.Form.Get("token_type_hint") != "refresh_token" {
+				t.Fatal("revocation used the wrong token")
+			}
+			revocations++
+			return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+		default:
+			t.Fatalf("unexpected Apple endpoint: %s", r.URL.Path)
+			return nil, nil
+		}
+	})}
+	revocation := appleRevocation{verifier, "team-id", "key-id", clientKey}
+	if err := revocation.revoke(context.Background(), "fixture-code", "other-user", now); !errors.Is(err, errAccountMismatch) || revocations != 0 {
+		t.Fatalf("mismatched Apple user: error %v, revocations %d", err, revocations)
+	}
+	if err := revocation.revoke(context.Background(), "fixture-code", owner, now); err != nil || revocations != 1 {
+		t.Fatalf("valid revocation: error %v, revocations %d", err, revocations)
+	}
 }
 
 func TestAppleVerificationBindsAudienceNonceAndSignature(t *testing.T) {

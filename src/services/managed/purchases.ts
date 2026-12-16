@@ -46,3 +46,10 @@ export async function restorePurchases(session: ManagedSession) {
   const sdk = await purchases(session);
   await sdk.restorePurchases();
 }
+
+export async function leaveDeletedPurchaseAccount(session: ManagedSession) {
+  if (configuredAccount !== session.account_id) return;
+  const { default: sdk } = await import('react-native-purchases');
+  await sdk.logOut();
+  configuredAccount = undefined;
+}

@@ -25,3 +25,4 @@ CREATE TABLE IF NOT EXISTS purchases (
  reversal_time BIGINT NOT NULL DEFAULT -1, revoked INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS revenuecat_events (id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS deleted_purchase_transactions (transaction_hash TEXT PRIMARY KEY);

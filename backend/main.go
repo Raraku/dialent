@@ -39,14 +39,16 @@ type config struct {
 }
 
 type server struct {
-	config      config
-	ledger      *ledger
-	verifyApple func(context.Context, string, string, time.Time) (string, error)
-	now         func() time.Time
-	llm         chatProvider
-	stt         transcriptionProvider
-	tts         synthesisProvider
-	workers     chan struct{}
+	config                config
+	ledger                *ledger
+	verifyApple           func(context.Context, string, string, time.Time) (string, error)
+	revokeApple           func(context.Context, string, string, time.Time) error
+	deleteBillingCustomer func(context.Context, string) error
+	now                   func() time.Time
+	llm                   chatProvider
+	stt                   transcriptionProvider
+	tts                   synthesisProvider
+	workers               chan struct{}
 }
 
 func environment(key, fallback string) string {
@@ -156,6 +158,10 @@ func run() error {
 	}
 	apple := &appleVerifier{audience: environment("APPLE_CLIENT_ID", "com.eriastudios.dialent"),
 		client: &http.Client{Timeout: 5 * time.Second, CheckRedirect: client.CheckRedirect}}
+	revocation, err := newAppleRevocation(apple, os.Getenv("APPLE_TEAM_ID"), os.Getenv("APPLE_KEY_ID"), os.Getenv("APPLE_PRIVATE_KEY_BASE64"))
+	if err != nil {
+		return err
+	}
 	ttsModel := environment("OPENROUTER_TTS_MODEL", "hexgrad/kokoro-82m")
 	ttsVoice := strings.TrimSpace(os.Getenv("OPENROUTER_TTS_VOICE"))
 	if ttsVoice == "" && ttsModel == "hexgrad/kokoro-82m" {
@@ -169,6 +175,12 @@ func run() error {
 	app := &server{
 		config: cfg, ledger: ledger, verifyApple: apple.verify, now: time.Now, workers: make(chan struct{}, 24),
 		llm: provider, stt: provider, tts: provider,
+	}
+	if revocation != nil {
+		app.revokeApple = revocation.revoke
+	}
+	if key := os.Getenv("REVENUECAT_SECRET_API_KEY"); key != "" {
+		app.deleteBillingCustomer = revenueCatDeletion(apple.client, key)
 	}
 	srv := &http.Server{
 		Addr: environment("LISTEN_ADDR", "127.0.0.1:8080"), Handler: app.routes(),
@@ -197,6 +209,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/auth/challenge", s.challenge)
 	mux.HandleFunc("POST /v1/auth/apple", s.signIn)
 	mux.HandleFunc("POST /v1/auth/sign-out", s.authorized(s.signOut))
+	mux.HandleFunc("POST /v1/account/delete", s.deleteAccount)
 	mux.HandleFunc("GET /v1/credits", s.authorized(s.credits))
 	mux.HandleFunc("POST /v1/webhooks/revenuecat", s.revenueCat)
 	mux.HandleFunc("POST /v1/chat/completions", s.authorized(s.chat))

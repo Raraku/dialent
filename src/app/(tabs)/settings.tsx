@@ -150,7 +150,7 @@ export default function SettingsScreen() {
         />
       </Group>
       <AppText kind="caption" muted>
-        Dialent 0.1 · No account. Your library stays on this phone.
+        Dialent 0.1 · Your library stays on this phone.
       </AppText>
       {Boolean(error) && <Notice title="Could not save preference">{error}</Notice>}
     </Screen>

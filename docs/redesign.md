@@ -554,3 +554,25 @@ text immediately, including earlier turns, while Practice continues.
 Type checking, lint, formatting, 267 application tests, 23 browser flows,
 and the iOS and web exports passed. The narrow-screen browser check covers
 consistent turn size, live resizing and scrolling back through the transcript.
+
+### Practice recovery and managed account deletion
+
+Paused Practice can open the relevant connection, credit, sign-in, or microphone
+settings directly. **Retry reply** uses the finalized turn already in the
+conversation. If speech playback failed before any audio started, it retries
+the existing reply text without another model request. Retry preserves the
+session’s original endpoint and model. Recovery keeps audio paused until the
+user explicitly continues.
+
+**Settings → Credits & providers → Delete Dialent account** confirms with Sign in
+with Apple. Dialent revokes the Apple authorization, requests RevenueCat customer
+deletion where configured, and removes the account, sessions, and credit ledger.
+The iPhone retains the local library and personal provider keys. Subscription
+renewals remain under Apple’s subscription settings. See [backend setup](../backend/README.md#managed-account-deletion).
+
+Type checking, lint, formatting, 268 app tests, 23 browser flows, web and iOS
+bundle exports, and native Swift type checking passed. Go race tests passed on
+SQLite and PostgreSQL, with mock Apple and billing responses. Verify recovery,
+Apple authorization revocation, and billing on a signed iPhone with a disposable
+sandbox account before rollout. No simulator was started. The browser preview
+server and temporary PostgreSQL instance were stopped and their listeners cleared.

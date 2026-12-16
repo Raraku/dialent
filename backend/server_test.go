@@ -220,6 +220,95 @@ func TestManagedServicesAndAccount(t *testing.T) {
 	expectBalance(t, h, otherDevice, 1)
 }
 
+func TestAccountDeletionRevokesSessionsAndRemovesAssociatedLedger(t *testing.T) {
+	s, _ := newTestServer(t)
+	handler := s.routes()
+	account, signIn := testSignIn(t, handler)
+	secondSession, _ := testSignIn(t, handler)
+	ctx := context.Background()
+	event := purchaseEvent{ID: "first", Type: "NON_RENEWING_PURCHASE", Account: account.Account,
+		Store: "APP_STORE", Environment: "SANDBOX", Transaction: "purchase-1", At: s.now().UnixMilli()}
+	pack := product{ID: "pack", Kind: "refill", Credits: 30}
+	if err := s.ledger.applyPurchase(ctx, event, pack); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ledger.reserve(ctx, account.Account, "in-flight", "chat", 12, s.now()); err != nil {
+		t.Fatal(err)
+	}
+	deleteWith := func(proof []byte) *httptest.ResponseRecorder {
+		t.Helper()
+		var payload map[string]string
+		if err := json.Unmarshal(proof, &payload); err != nil {
+			t.Fatal(err)
+		}
+		payload["account_id"] = account.Account
+		payload["authorization_code"] = "fresh-apple-code"
+		body, _ := json.Marshal(payload)
+		return request(handler, "POST", "/v1/account/delete", "", "", body)
+	}
+	newProof := func() []byte {
+		t.Helper()
+		var challenge struct{ Nonce string }
+		reply := request(handler, "GET", "/v1/auth/challenge", "", "", nil)
+		if err := json.Unmarshal(reply.Body.Bytes(), &challenge); err != nil {
+			t.Fatal(err)
+		}
+		proof, _ := json.Marshal(map[string]string{"nonce": challenge.Nonce, "identity_token": "apple-" + digest(challenge.Nonce)})
+		return proof
+	}
+	revocations := 0
+	s.revokeApple = func(_ context.Context, code, subject string, _ time.Time) error {
+		if code != "fresh-apple-code" || subject != "apple-subject" {
+			t.Fatal("unexpected Apple authorization")
+		}
+		revocations++
+		return nil
+	}
+	s.deleteBillingCustomer = func(context.Context, string) error { return errBillingDelete }
+	if reply := deleteWith(signIn); reply.Code != http.StatusUnauthorized {
+		t.Fatalf("accepted used Proof: %d %s", reply.Code, reply.Body)
+	}
+	verifier := s.verifyApple
+	s.verifyApple = func(context.Context, string, string, time.Time) (string, error) { return "different-subject", nil }
+	if reply := deleteWith(newProof()); reply.Code != http.StatusForbidden {
+		t.Fatalf("accepted wrong Apple user: %d %s", reply.Code, reply.Body)
+	}
+	s.verifyApple = verifier
+	if reply := deleteWith(newProof()); reply.Code != http.StatusBadGateway {
+		t.Fatalf("accepted failed processor deletion: %d %s", reply.Code, reply.Body)
+	}
+	expectBalance(t, handler, account, 28)
+	s.deleteBillingCustomer = func(_ context.Context, id string) error {
+		if id != account.Account {
+			t.Fatal("unexpected billing customer")
+		}
+		return nil
+	}
+	if reply := deleteWith(newProof()); reply.Code != http.StatusNoContent {
+		t.Fatalf("deletion: %d %s", reply.Code, reply.Body)
+	}
+	if reply := deleteWith(newProof()); reply.Code != http.StatusNoContent || revocations != 2 {
+		t.Fatalf("retry after deletion: %d %s, %d revocations", reply.Code, reply.Body, revocations)
+	}
+	for _, session := range []testIdentity{account, secondSession} {
+		if reply := request(handler, "GET", "/v1/credits", session.Token, "", nil); reply.Code != http.StatusUnauthorized {
+			t.Fatalf("deleted session: %d %s", reply.Code, reply.Body)
+		}
+	}
+	if err := s.ledger.settle(ctx, account.Account, "in-flight", false); err != nil {
+		t.Fatal(err)
+	}
+	replacement, _ := testSignIn(t, handler)
+	if replacement.Account == account.Account {
+		t.Fatal("sign-in reused the deleted account")
+	}
+	event.ID, event.Account = "redelivered", replacement.Account
+	if err := s.ledger.applyPurchase(ctx, event, pack); err != nil {
+		t.Fatal(err)
+	}
+	expectBalance(t, handler, replacement, 10)
+}
+
 func TestRevenueCatGrantRenewalRefundOrderingAndFailure(t *testing.T) {
 	s, reopen := newTestServer(t)
 	h := s.routes()

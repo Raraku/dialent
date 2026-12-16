@@ -1,11 +1,13 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { AppState, Linking, Platform } from 'react-native';
+import { Alert, AppState, Linking, Platform } from 'react-native';
 import type { PurchasesStoreProduct } from 'react-native-purchases';
 import { usePreview } from '@/preview/store';
 import { foregroundBusyMessage, foregroundInUse } from '@/services/foreground';
 import {
   ManagedServiceError,
+  clearSession,
+  deleteAccount,
   managedBaseURL,
   readBalance,
   readCatalog,
@@ -17,11 +19,13 @@ import {
   type ManagedSession,
 } from '@/services/managed/client';
 import {
+  disableManagedServices,
   readServices,
   saveServices,
   type ServicePreferences,
 } from '@/services/managed/preferences';
 import {
+  leaveDeletedPurchaseAccount,
   purchaseCredits,
   purchasesConfigured,
   readStoreProducts,
@@ -29,8 +33,10 @@ import {
 } from '@/services/managed/purchases';
 import { ChoiceGroup } from '@/ui/controls';
 import { AppText, Button, Card, Notice, Screen, Stack } from '@/ui/primitives';
+import { TextLink } from '@/ui/repartee';
 
 const personalModel = 'personal';
+const subscriptionsURL = 'https://apps.apple.com/account/subscriptions';
 
 export default function ServicesScreen() {
   const store = usePreview();
@@ -55,6 +61,7 @@ function DeviceServices() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [deletedAccount, setDeletedAccount] = useState<ManagedSession | null>(null);
   const operation = useRef(false);
 
   const showError = useCallback((cause: unknown) => {
@@ -191,6 +198,66 @@ function DeviceServices() {
     }
   }
 
+  async function finishAccountDeletion(account: ManagedSession) {
+    const results = await Promise.allSettled([
+      clearSession(),
+      disableManagedServices(),
+      leaveDeletedPurchaseAccount(account),
+    ]);
+    setSession(null);
+    setBalance(null);
+    setItems([]);
+    if (results.some((result) => result.status === 'rejected')) {
+      setNotice('Your account was deleted. Finish removing its settings from this iPhone.');
+      return;
+    }
+    setDeletedAccount(null);
+    setSettings(await readServices());
+    setNotice('Your Dialent account was deleted. Your library is still on this iPhone.');
+  }
+
+  function confirmDeletion(account: ManagedSession) {
+    Alert.alert(
+      'Delete your Dialent account?',
+      'This permanently removes your Dialent account and unused credits. Your agents, conversations, and personal provider keys stay on this iPhone. Apple subscriptions can keep renewing until you cancel them in App Store settings.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Manage subscriptions',
+          onPress: () => void perform(() => Linking.openURL(subscriptionsURL)),
+        },
+        {
+          text: 'Delete with Apple',
+          style: 'destructive',
+          onPress: () =>
+            void perform(async () => {
+              const current = getSnapshot().activeSession;
+              if (
+                current?.status === 'active' ||
+                current?.status === 'paused' ||
+                foregroundInUse()
+              ) {
+                setError(
+                  'End the current conversation or finish your current AI request before deleting your account.',
+                );
+                return;
+              }
+              try {
+                if (!(await deleteAccount(account))) return;
+              } catch (cause) {
+                setError(
+                  cause instanceof Error ? cause.message : 'Could not confirm account deletion.',
+                );
+                return;
+              }
+              setDeletedAccount(account);
+              await finishAccountDeletion(account);
+            }),
+        },
+      ],
+    );
+  }
+
   return (
     <Screen>
       <AppText kind="title">Credits & providers</AppText>
@@ -210,7 +277,13 @@ function DeviceServices() {
             ) : (
               <AppText muted>Sign in to buy credits and use Dialent’s AI and cloud speech.</AppText>
             )}
-            {signedIn && session ? (
+            {deletedAccount ? (
+              <Button
+                label="Finish removing account settings"
+                busy={busy}
+                onPress={() => void perform(() => finishAccountDeletion(deletedAccount))}
+              />
+            ) : signedIn && session ? (
               <>
                 {catalog?.products.map((product) => {
                   const item = items.find(({ identifier }) => identifier === product.id);
@@ -261,11 +334,7 @@ function DeviceServices() {
                       variant="secondary"
                       label="Manage App Store subscriptions"
                       disabled={busy}
-                      onPress={() =>
-                        void perform(() =>
-                          Linking.openURL('https://apps.apple.com/account/subscriptions'),
-                        )
-                      }
+                      onPress={() => void perform(() => Linking.openURL(subscriptionsURL))}
                     />
                   </>
                 )}
@@ -293,6 +362,13 @@ function DeviceServices() {
                     if (await signIn()) await refresh();
                   })
                 }
+              />
+            )}
+            {session && !deletedAccount && !sessionOpen && !busy && (
+              <TextLink
+                label="Delete Dialent account…"
+                danger
+                onPress={() => confirmDeletion(session)}
               />
             )}
           </Stack>

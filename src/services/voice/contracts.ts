@@ -32,7 +32,11 @@ type VoiceOperationEvent = { operationId: string; sequence: number } & (
   | { kind: 'playback.started'; comparison?: ComparisonMeasurement }
   | { kind: 'capture.partial' | 'capture.final'; text: string }
   | { kind: 'playback.progress'; offset: number }
-  | { kind: 'stopped' | 'error'; detail: string }
+  | {
+      kind: 'stopped' | 'error';
+      detail: string;
+      code?: 'insufficient_credits' | 'managed_account_required';
+    }
 );
 
 export type VoiceEvent =
