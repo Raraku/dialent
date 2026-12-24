@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Alert, AppState, Linking, Platform } from 'react-native';
 import type { PurchasesStoreProduct } from 'react-native-purchases';
@@ -31,9 +31,12 @@ import {
   readStoreProducts,
   restorePurchases,
 } from '@/services/managed/purchases';
-import { ChoiceGroup } from '@/ui/controls';
+import { ChoiceGroup, ToggleRow } from '@/ui/controls';
 import { AppText, Button, Card, Notice, Screen, Stack } from '@/ui/primitives';
 import { TextLink } from '@/ui/repartee';
+
+const sharingDetail =
+  'Dialent sends your goal, brief, relevant notes, attachment excerpts and conversation text through OpenRouter to the selected model provider for drafts, replies and recaps. This does not enable cloud speech.';
 
 const personalModel = 'personal';
 const subscriptionsURL = 'https://apps.apple.com/account/subscriptions';
@@ -50,6 +53,11 @@ export default function ServicesScreen() {
 }
 
 function DeviceServices() {
+  const navigation = useNavigation();
+  const { from } = useLocalSearchParams<{ from?: string }>();
+  const setup = from === 'draft' || from === 'practice';
+  const [choice, setChoice] = useState<string>();
+  const [loading, setLoading] = useState(true);
   const { activeSession, getSnapshot } = usePreview();
   const sessionOpen = activeSession?.status === 'active' || activeSession?.status === 'paused';
   const [settings, setSettings] = useState<ServicePreferences | null>(null);
@@ -92,9 +100,11 @@ function DeviceServices() {
         setExpired(false);
         setBalance(credits.value);
       } else {
+        setBalance(null);
         showError(credits.reason);
       }
       if (options.status === 'rejected') {
+        setCatalog(null);
         showError(options.reason);
         return;
       }
@@ -116,9 +126,14 @@ function DeviceServices() {
   useFocusEffect(
     useCallback(() => {
       const controller = new AbortController();
-      void refresh(controller.signal).catch((cause) => {
-        if (!controller.signal.aborted) showError(cause);
-      });
+      setLoading(true);
+      void refresh(controller.signal)
+        .catch((cause) => {
+          if (!controller.signal.aborted) showError(cause);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
       const listener = AppState.addEventListener('change', (state) => {
         if (state !== 'active' || operation.current) return;
         void readSession()
@@ -157,7 +172,7 @@ function DeviceServices() {
     }
   }
 
-  function changeModel(model: ServicePreferences['model']) {
+  function changeModel(model: ServicePreferences['model'], allow = Boolean(model)) {
     if (!settings) return;
     const active = getSnapshot().activeSession;
     if (active?.status === 'active' || active?.status === 'paused' || foregroundInUse()) {
@@ -169,15 +184,23 @@ function DeviceServices() {
       return;
     }
     void perform(async () => {
-      const next = { ...(await readServices()), model };
+      const next = { ...(await readServices()), model, managedTextSharingAllowed: allow };
       await saveServices(next);
       setSettings(next);
+      if (setup && navigation.isFocused()) {
+        if (router.canGoBack()) router.back();
+        else router.replace('/');
+      }
     });
   }
 
   const signedIn = session && !expired;
   const creditText = (amount: number) => `${amount} ${amount === 1 ? 'credit' : 'credits'}`;
   const modelOptions = catalog?.models ?? [];
+  const selected =
+    modelOptions.find(({ id }) => id === (choice ?? settings?.model)) ??
+    [...modelOptions].sort((a, b) => a.credits - b.credits)[0];
+  const enough = selected && balance && balance.total >= selected.credits;
   const currentModel = modelOptions.some((item) => item.id === settings?.model)
     ? null
     : settings?.model;
@@ -185,7 +208,10 @@ function DeviceServices() {
   async function buy(item: PurchasesStoreProduct, credits: number) {
     if (!session) return;
     const before = await readBalance(session);
-    if (!(await purchaseCredits(session, item))) return;
+    if (!(await purchaseCredits(session, item))) {
+      setNotice('Purchase cancelled. Your balance has not changed.');
+      return;
+    }
     setNotice('Purchase received. Credits appear after App Store confirmation.');
     for (let attempt = 0; attempt < 4; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -260,10 +286,45 @@ function DeviceServices() {
 
   return (
     <Screen>
-      <AppText kind="title">Credits & providers</AppText>
+      <AppText kind="title">{setup ? 'Use Dialent' : 'Credits & providers'}</AppText>
+      {setup && (
+        <Stack>
+          <AppText muted>
+            {!signedIn && 'Sign in with Apple to check your balance. '}Each draft, reply and recap
+            costs credits. A conversation uses several requests.
+          </AppText>
+          {selected && (!signedIn || modelOptions.length === 1) && (
+            <AppText kind="label">
+              {selected.label} · {creditText(selected.credits)} per request
+            </AppText>
+          )}
+          <TextLink
+            label="Connect my own provider instead"
+            onPress={() =>
+              router.replace({ pathname: '/connection', params: { from, personal: '1' } })
+            }
+          />
+        </Stack>
+      )}
+      {loading && (
+        <AppText accessibilityLiveRegion="polite" muted>
+          Checking Dialent services…
+        </AppText>
+      )}
       {error && <Notice title="Dialent services">{error}</Notice>}
       {notice && <Notice title="Dialent services">{notice}</Notice>}
-      {managedBaseURL && (
+      {setup && !loading && !selected && (
+        <Stack>
+          <AppText muted>Dialent models are unavailable right now.</AppText>
+          <Button
+            variant="secondary"
+            label="Check again"
+            busy={busy}
+            onPress={() => void perform(() => refresh())}
+          />
+        </Stack>
+      )}
+      {managedBaseURL && !loading && (
         <Card>
           <Stack>
             <AppText kind="heading">
@@ -275,7 +336,11 @@ function DeviceServices() {
                 {balance.starter ? ` · ${balance.starter} starter` : ''}
               </AppText>
             ) : (
-              <AppText muted>Sign in to buy credits and use Dialent’s AI and cloud speech.</AppText>
+              <AppText muted>
+                {signedIn
+                  ? 'Refresh to check your balance.'
+                  : 'Sign in to buy or use credits. Signing in won’t make a purchase.'}
+              </AppText>
             )}
             {deletedAccount ? (
               <Button
@@ -285,28 +350,72 @@ function DeviceServices() {
               />
             ) : signedIn && session ? (
               <>
-                {catalog?.products.map((product) => {
-                  const item = items.find(({ identifier }) => identifier === product.id);
-                  if (!item) return null;
-                  return (
-                    <Button
-                      key={product.id}
-                      variant="secondary"
-                      disabled={busy}
-                      label={`${creditText(product.credits)} · ${item.priceString}${product.kind === 'subscription' ? ` / ${periodLabel(item.subscriptionPeriod)}` : ' one-time'}`}
-                      onPress={() => void perform(() => buy(item, product.credits))}
-                    />
-                  );
-                })}
-                {catalog?.products.length ? (
-                  <AppText kind="caption" muted>
-                    Subscriptions add credits each billing period. Unused credits carry over.
-                  </AppText>
-                ) : null}
-                {Boolean(catalog?.products.length) && items.length === 0 && (
-                  <AppText kind="caption" muted>
-                    App Store products are currently unavailable.
-                  </AppText>
+                {setup && selected && (
+                  <Stack>
+                    {modelOptions.length > 1 && (
+                      <ChoiceGroup
+                        label="AI model"
+                        value={selected.id}
+                        disabled={busy}
+                        options={modelOptions.map((item) => ({
+                          value: item.id,
+                          label: item.label,
+                          description: creditText(item.credits) + ' per request',
+                        }))}
+                        onChange={setChoice}
+                      />
+                    )}
+                    {balance && !enough && (
+                      <AppText muted>
+                        You need {creditText(selected.credits - balance.total)} more for one
+                        request.{' '}
+                        {items.length
+                          ? 'Refill below or use your own provider.'
+                          : 'You can refresh your balance or use your own provider.'}
+                      </AppText>
+                    )}
+                    {enough && (
+                      <>
+                        <AppText muted>{sharingDetail}</AppText>
+                        <Button
+                          label="Allow text sharing and continue"
+                          disabled={busy || !settings}
+                          onPress={() => changeModel(selected.id)}
+                        />
+                        <AppText kind="caption" muted>
+                          You can pause sharing in Credits & providers. Continuing won’t send a
+                          request.
+                        </AppText>
+                      </>
+                    )}
+                  </Stack>
+                )}
+                {(!setup || (selected && balance && !enough)) && (
+                  <>
+                    {catalog?.products.map((product) => {
+                      const item = items.find(({ identifier }) => identifier === product.id);
+                      if (!item) return null;
+                      return (
+                        <Button
+                          key={product.id}
+                          variant="secondary"
+                          disabled={busy}
+                          label={`${creditText(product.credits)} · ${item.priceString}${product.kind === 'subscription' ? ` / ${periodLabel(item.subscriptionPeriod)}` : ' one-time'}`}
+                          onPress={() => void perform(() => buy(item, product.credits))}
+                        />
+                      );
+                    })}
+                    {catalog?.products.length ? (
+                      <AppText kind="caption" muted>
+                        Subscriptions add credits each billing period. Unused credits carry over.
+                      </AppText>
+                    ) : null}
+                    {(setup || Boolean(catalog?.products.length)) && items.length === 0 && (
+                      <AppText kind="caption" muted>
+                        App Store products are currently unavailable.
+                      </AppText>
+                    )}
+                  </>
                 )}
                 <Button
                   variant="secondary"
@@ -314,44 +423,50 @@ function DeviceServices() {
                   disabled={busy}
                   onPress={() => void perform(() => refresh())}
                 />
-                {purchasesConfigured && Boolean(catalog?.products.length) && (
-                  <>
-                    <Button
-                      variant="secondary"
-                      label="Restore purchases"
-                      disabled={busy}
-                      onPress={() =>
-                        void perform(async () => {
-                          await restorePurchases(session);
-                          setBalance(await readBalance(session));
-                          setNotice(
-                            'App Store restore finished. Any newly confirmed credits may take a moment to appear.',
-                          );
-                        })
-                      }
-                    />
-                    <Button
-                      variant="secondary"
-                      label="Manage App Store subscriptions"
-                      disabled={busy}
-                      onPress={() => void perform(() => Linking.openURL(subscriptionsURL))}
-                    />
-                  </>
+                {(!setup || !enough) &&
+                  purchasesConfigured &&
+                  Boolean(catalog?.products.length) && (
+                    <>
+                      <Button
+                        variant="secondary"
+                        label="Restore purchases"
+                        disabled={busy}
+                        onPress={() =>
+                          void perform(async () => {
+                            await restorePurchases(session);
+                            setBalance(await readBalance(session));
+                            setNotice(
+                              'App Store restore finished. Any newly confirmed credits may take a moment to appear.',
+                            );
+                          })
+                        }
+                      />
+                      {!setup && (
+                        <Button
+                          variant="secondary"
+                          label="Manage App Store subscriptions"
+                          disabled={busy}
+                          onPress={() => void perform(() => Linking.openURL(subscriptionsURL))}
+                        />
+                      )}
+                    </>
+                  )}
+                {!setup && (
+                  <Button
+                    variant="secondary"
+                    label="Sign out"
+                    disabled={busy || sessionOpen}
+                    onPress={() =>
+                      void perform(async () => {
+                        try {
+                          await signOut();
+                        } finally {
+                          await refresh();
+                        }
+                      })
+                    }
+                  />
                 )}
-                <Button
-                  variant="secondary"
-                  label="Sign out"
-                  disabled={busy || sessionOpen}
-                  onPress={() =>
-                    void perform(async () => {
-                      try {
-                        await signOut();
-                      } finally {
-                        await refresh();
-                      }
-                    })
-                  }
-                />
               </>
             ) : (
               <Button
@@ -360,11 +475,13 @@ function DeviceServices() {
                 onPress={() =>
                   void perform(async () => {
                     if (await signIn()) await refresh();
+                    else
+                      setNotice('Sign-in cancelled. You can try again or use your own provider.');
                   })
                 }
               />
             )}
-            {session && !deletedAccount && !sessionOpen && !busy && (
+            {!setup && session && !deletedAccount && !sessionOpen && !busy && (
               <TextLink
                 label="Delete Dialent account…"
                 danger
@@ -374,12 +491,11 @@ function DeviceServices() {
           </Stack>
         </Card>
       )}
-      {settings && (modelOptions.length > 0 || currentModel) && (
+      {!setup && settings && (modelOptions.length > 0 || currentModel) && (
         <Stack>
           <AppText kind="heading">AI model</AppText>
           <AppText muted>
-            Dialent models send your conversation text to OpenRouter. Choose your own connection to
-            use the endpoint saved under AI connection.
+            {sharingDetail} Choose My AI connection to use your saved personal endpoint.
           </AppText>
           <ChoiceGroup
             label="AI model"
@@ -404,11 +520,31 @@ function DeviceServices() {
                   ]
                 : []),
             ]}
-            onChange={(value) => changeModel(value === personalModel ? null : value)}
+            onChange={(value) => {
+              if (value === personalModel) changeModel(null);
+              else
+                Alert.alert('Allow text sharing?', sharingDetail, [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Allow and use model', onPress: () => changeModel(value) },
+                ]);
+            }}
           />
+          {settings.model && (
+            <ToggleRow
+              label="Share text with Dialent and OpenRouter"
+              detail={
+                settings.managedTextSharingAllowed
+                  ? 'Turn off to pause AI requests without losing your model selection.'
+                  : 'Sharing is paused. Turn on to use this model.'
+              }
+              value={settings.managedTextSharingAllowed}
+              disabled={busy || sessionOpen || (!settings.managedTextSharingAllowed && !signedIn)}
+              onChange={(allowed) => changeModel(settings.model, allowed)}
+            />
+          )}
         </Stack>
       )}
-      {!settings && (
+      {!loading && !settings && (
         <Button
           variant="secondary"
           label="Load provider settings"

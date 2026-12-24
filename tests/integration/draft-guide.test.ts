@@ -85,6 +85,29 @@ function fixture(reply: unknown, finish = 'stop') {
 }
 
 describe('goal discovery', () => {
+  it('retains an edited first focus through AI refinement, review and publication', async () => {
+    const focus = 'Compare basalt with granite.';
+    const { provider, fetch } = fixture(proposal);
+    const generated = await generateDraft(
+      provider,
+      {
+        ...context,
+        details: { ...details, focus, edits: ['first_conversation.focus'] },
+      },
+      new AbortController().signal,
+    );
+    if (!generated.ok) throw new Error(generated.error.message);
+    expect(String(fetch.mock.calls[0]![1].body)).toContain(focus);
+    expect(reviewedDraftBrief(context.openingGoal, generated.value)?.first_conversation.focus).toBe(
+      focus,
+    );
+    const store = createAppStore(emptySnapshot());
+    const draft = store.saveGoal(context.openingGoal, '', undefined, generated.value);
+    if (!draft.ok) throw new Error(draft.error.message);
+    const agent = store.publishDraft(draft.value.id, draft.value.revision);
+    expect(agent).toMatchObject({ ok: true, value: { brief: { first_conversation: { focus } } } });
+  });
+
   it('tells the model to cite retained stated fields in source_ids on a follow-up', async () => {
     const paths = ['knowledge_area', 'scope.include.0'];
     const initial = validateGuidance(

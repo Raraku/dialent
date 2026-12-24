@@ -78,6 +78,10 @@ export default function SetupScreen() {
   const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
   const [pickingAttachment, setPickingAttachment] = useState(false);
   const attempted = useRef(false);
+  const chooseProvider = () => {
+    attempted.current = true;
+    router.push({ pathname: '/connection', params: { from: 'practice' } });
+  };
   const active =
     store.activeSession && ['active', 'paused'].includes(store.activeSession.status)
       ? store.activeSession
@@ -125,7 +129,14 @@ export default function SetupScreen() {
     [agent, store, intention, focus, minutes, situation, saveTranscript, includeNotes, attachments],
   );
   useEffect(() => {
-    if (start !== '1' || attempted.current || !canStart) return;
+    if (start !== '1' || attempted.current) return;
+    // A first-time permission or setup step should never start audio on return.
+    if (store.localStorage && (readiness.endpoint === undefined || readiness.voice === undefined))
+      return;
+    if (!canStart) {
+      attempted.current = true;
+      return;
+    }
     attempted.current = true;
     void Promise.resolve().then(() => {
       if (store.localStorage) void readiness.start(begin);
@@ -291,6 +302,12 @@ export default function SetupScreen() {
                   preview={!store.localStorage}
                 />
               )}
+              {store.localStorage && !store.sessions.length && !active && (
+                <AppText muted>
+                  Your partner speaks first. Talk when you’re ready. You can interrupt, pause or end
+                  at any time. A recap can be saved even with transcripts off.
+                </AppText>
+              )}
               {store.localStorage && Boolean(voiceIssue) && (
                 <Notice title={denied ? 'Conversations need the microphone.' : 'Before you speak'}>
                   {denied
@@ -298,7 +315,13 @@ export default function SetupScreen() {
                     : voiceIssue}
                 </Notice>
               )}
-              {store.localStorage && needsPermission && (
+              {store.localStorage && readiness.voice?.recognitionNeedsDownload && (
+                <TextLink
+                  label="Open recognition settings"
+                  onPress={() => router.push('/settings/recognition')}
+                />
+              )}
+              {store.localStorage && needsPermission && !denied && (
                 <>
                   <AppText kind="caption" muted>
                     {readiness.voice?.recognitionSource === 'cloud'
@@ -327,7 +350,7 @@ export default function SetupScreen() {
                 />
               )}
               {store.localStorage && readiness.endpoint === null && (
-                <Button label="Connect AI" onPress={() => router.push('/connection')} />
+                <Button label="Choose AI provider" onPress={chooseProvider} />
               )}
               {Boolean(error || readiness.error) && (
                 <Notice title="Conversation setup">{error || readiness.error}</Notice>
@@ -387,10 +410,7 @@ export default function SetupScreen() {
                   <AppText kind="caption" muted>
                     {readiness.endpoint?.destination ?? 'No endpoint connected'}
                   </AppText>
-                  <TextLink
-                    label="Manage AI connection"
-                    onPress={() => router.push('/connection')}
-                  />
+                  <TextLink label="Manage AI connection" onPress={chooseProvider} />
                   <ToggleRow
                     label="Save full transcript"
                     value={saveTranscript}

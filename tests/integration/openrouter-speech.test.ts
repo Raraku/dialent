@@ -74,7 +74,7 @@ it('loads the speech catalogs and chooses playable formats for different voice m
 
 it('opens pre-OpenRouter settings and preserves personal provider keys when selecting OpenRouter', async () => {
   stored.value = JSON.stringify({
-    model: null,
+    model: 'test/saved-model',
     recognition: 'personal',
     synthesis: 'personal',
     sonioxKey: 'saved-soniox',
@@ -83,6 +83,8 @@ it('opens pre-OpenRouter settings and preserves personal provider keys when sele
   });
   const previous = await readServices();
   expect(previous).toMatchObject({
+    model: 'test/saved-model',
+    managedTextSharingAllowed: false,
     recognition: 'personal',
     synthesis: 'personal',
     openRouterSpeechKey: '',

@@ -21,6 +21,7 @@ export function useDraftRequest(enabled: boolean) {
   const [endpoint, setEndpoint] = useState<EndpointIdentity | null>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [needsProvider, setNeedsProvider] = useState(false);
 
   const cancel = useCallback(() => {
     active.current?.abort();
@@ -36,6 +37,7 @@ export function useDraftRequest(enabled: boolean) {
       const refresh = () => {
         const version = ++reading;
         setEndpoint(undefined);
+        setNeedsProvider(false);
         void getEndpointIdentity().then((result) => {
           if (!focused || reading !== version || AppState.currentState !== 'active') return;
           setEndpoint(result.ok ? result.value : null);
@@ -87,6 +89,7 @@ export function useDraftRequest(enabled: boolean) {
       setError(changed);
     });
     controller.signal.addEventListener('abort', detach, { once: true });
+    setNeedsProvider(false);
     setPending(true);
     setError('');
     try {
@@ -105,7 +108,19 @@ export function useDraftRequest(enabled: boolean) {
       // Applying a successful proposal changes the revision this request watched.
       detach();
       if (result.ok) apply(result.value, configured.value.modelId);
-      else setError(result.error.message);
+      else {
+        setError(result.error.message);
+        setNeedsProvider(
+          [
+            'managed_account_required',
+            'insufficient_credits',
+            'credential_unavailable',
+            'text_sharing_required',
+            'quota_exceeded',
+            'model_unavailable',
+          ].includes(result.error.code),
+        );
+      }
     } catch {
       if (active.current === controller)
         setError(
@@ -120,7 +135,15 @@ export function useDraftRequest(enabled: boolean) {
     }
   }
 
-  return { endpoint, pending, error, run, cancel, isRunning: () => active.current !== null };
+  return {
+    endpoint,
+    pending,
+    error,
+    needsProvider,
+    run,
+    cancel,
+    isRunning: () => active.current !== null,
+  };
 }
 
 export function useDraftGuide(enabled: boolean) {

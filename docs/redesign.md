@@ -6,6 +6,18 @@ and [the interactive prototype](../design/redesign/Dialent%20Prototype.dc.html).
 The prototype demonstrates interactions with sample dialogue; production speech,
 inference, persistence and error handling must remain real.
 
+## First conversation onboarding
+
+- [x] Offer goal entry or browsing on an empty installation. Skip the introduction for existing libraries. Let people speak, type, or edit Build, Refresh and Prepare examples.
+- [x] Keep valid goal and brief edits on close and backgrounding. Show resumable drafts on an otherwise empty Home. Unsent clarification answers and partial speech stay out of stored drafts.
+- [x] Offer manual creation without sign-in. Save before opening provider setup from a draft. Return to the originating draft or Practice setup without automatically submitting a request or turning on the microphone.
+- [x] In configured iPhone builds, show Dialent alongside the personal endpoint. Use the catalog, current balance and localized store prices. Default to the saved Dialent model or the least expensive catalog choice. Require enough credits for one request to finish managed setup. The server still determines starter credits.
+- [x] Require consent before managed text requests and check it again at send time. Existing managed selections keep their model and need consent once. Allow pausing in Credits & providers. Confirm new cloud recognition and voice selections separately. Preserve personal keys and the existing transcript preference.
+- [x] Open review directly for complete AI briefs with no question or path offer. Allow edits to the first focus and use it for the first conversation. Keep path and single-agent choices available.
+- [x] TypeScript, lint, formatting, 271 tests, 24 browser flows, and web and iOS/Hermes exports passed. The SQLite reopen test checks welcome dismissal, transcript defaults, a resumed goal and the published first focus.
+- [x] Five additional browser walkthroughs passed with an empty library and simulated device, account and AI responses in an isolated copy. Covered managed sign-in cancellation, insufficient and replenished credits, personal testing, direct review, manual creation, returning to setup, browsing, denied voice permissions and draft resumption. Local captures are in `dist/onboarding.html` (ignored). All preview processes exited and port 8131 was clear. No simulator was started.
+- [ ] Verify on a signed iPhone with actual Apple sign-in, StoreKit purchases, personal and managed AI, voice permissions, a spoken conversation and recap, VoiceOver and larger text. Confirm the release starter allowance before promising any free conversations.
+
 ## Credits & providers
 
 - [x] Add an iPhone Settings destination for the balance, subscriptions, refills, restore, and AI model choices. Use the existing editorial controls and preserve the library and saved personal inference endpoint.

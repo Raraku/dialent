@@ -1,6 +1,13 @@
-import { useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import {
+  AppState,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { savedAttachmentsSchema } from '@/domain/attachments';
 import {
@@ -106,23 +113,27 @@ export default function CreateScreen() {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
 
+  const navigation = useNavigation();
+  const dirty = useRef(Boolean(!initial && initialGoal));
   const update = (edit: () => void) => {
+    dirty.current = true;
     guide.cancel();
     void dictation.cancel();
     edit();
     setSaved(false);
     setError('');
   };
-  function changeDetail<K extends 'name' | 'area' | 'objective' | 'intention' | 'approach'>(
-    field: K,
-    value: DraftDetails[K],
-    path: DraftEdit,
-  ) {
+  function changeDetail<
+    K extends 'name' | 'area' | 'objective' | 'intention' | 'approach' | 'focus',
+  >(field: K, value: DraftDetails[K], path: DraftEdit) {
     update(() =>
       setDetails((current) => ({
         ...current,
         [field]: value,
-        edits: [...new Set([...(current.edits ?? []), path])],
+        edits:
+          field === 'focus' && !value?.trim()
+            ? (current.edits ?? []).filter((item) => item !== path)
+            : [...new Set([...(current.edits ?? []), path])],
       })),
     );
   }
@@ -161,6 +172,7 @@ export default function CreateScreen() {
           area: edited.includes('knowledge_area') ? current.area : seed.area,
           intention: edited.includes('default_intention') ? current.intention : seed.intention,
           approach: edited.includes('approach') ? current.approach : '',
+          focus: edited.includes('first_conversation.focus') ? current.focus : undefined,
           objective: edited.includes('primary_objective') ? current.objective : undefined,
           edits: edited,
         };
@@ -181,6 +193,7 @@ export default function CreateScreen() {
       pathReviewOpen
     )
       return;
+    if (dirty.current && goal.trim() && !save()) return;
     setCaptureStarted(true);
     void dictation.start(target, target === 'goal' ? editGoal : editAnswer);
   }
@@ -211,11 +224,30 @@ export default function CreateScreen() {
       setError(result.error.message);
       return null;
     }
+    dirty.current = false;
     setSavedDraftId(result.value.id);
     setSavedDraftRevision(result.value.revision);
     setError('');
     return result.value;
   };
+
+  // Only persist edited fields. Partial speech and unsent answers stay out of the draft.
+  const saveOnExit = useEffectEvent(() => {
+    if (dirty.current && goal.trim() && !review && !pathReviewOpen) save();
+  });
+  useEffect(() => {
+    const background = AppState.addEventListener('change', (state) => {
+      if (state === 'background' && navigation.isFocused()) saveOnExit();
+    });
+    return () => {
+      if (!getSnapshot().resetPending) saveOnExit();
+      background.remove();
+    };
+  }, [navigation, getSnapshot]);
+
+  function connect() {
+    if (save()) router.push({ pathname: '/connection', params: { from: 'draft' } });
+  }
 
   function chooseGoal(option: GoalOption) {
     if (guide.isRunning() || dictation.isBusy()) return;
@@ -309,6 +341,12 @@ export default function CreateScreen() {
         if (refiningPath && generated.pathReview) {
           setRefiningPath(false);
           setPathReviewOpen(true);
+        } else if (
+          !question &&
+          (!generated.guidance?.path_proposal || generated.keepOneAgent) &&
+          reviewedDraftBrief(openingGoal, generated)
+        ) {
+          setReview(result.value);
         }
       },
     );
@@ -445,7 +483,6 @@ export default function CreateScreen() {
       </>
     );
   const candidate = reviewedDraftBrief(goal, details);
-  const question = draftQuestion(details.guidance);
   const pathOffer =
     !details.keepOneAgent && !guide.pending && !refiningPath
       ? (details.pathReview ??
@@ -455,6 +492,7 @@ export default function CreateScreen() {
           ? fourierPath
           : undefined))
       : undefined;
+  const writingBrief = showBriefDetails && !details.guidance && !guide.pending;
   const canEditBrief =
     started && !pathOffer && !refiningPath && (details.guidance || !guide.pending);
   const controls = (target: DraftSpeechField, prominent = false) => (
@@ -475,6 +513,7 @@ export default function CreateScreen() {
       endpoint={guide.endpoint}
       pending={guide.pending}
       error={guide.error}
+      needsProvider={guide.needsProvider}
       answer={answer}
       answerPrompt={
         pathOffer
@@ -487,9 +526,7 @@ export default function CreateScreen() {
       includeNotes={includeNotes}
       hasNotes={Boolean(notes.trim())}
       onIncludeNotes={setIncludeNotes}
-      onConnect={() => {
-        if (save()) router.push('/connection');
-      }}
+      onConnect={connect}
       onRequest={requestGuide}
       onChoose={chooseGoal}
       onCancel={guide.cancel}
@@ -527,6 +564,13 @@ export default function CreateScreen() {
         multiline
         maxLength={200}
       />
+      <Field
+        label="First conversation focus"
+        value={details.focus ?? candidate?.first_conversation.focus ?? ''}
+        onChangeText={(value) => changeDetail('focus', value, 'first_conversation.focus')}
+        multiline
+        maxLength={500}
+      />
       <IntentionSelector
         value={intention}
         onChange={(value) => changeDetail('intention', value, 'default_intention')}
@@ -553,7 +597,7 @@ export default function CreateScreen() {
             onPress={() => startReview()}
           />
         )}
-        {localStorage && guidePanel('composer')}
+        {localStorage && !writingBrief && guidePanel('composer')}
       </View>
     </SafeAreaView>
   ) : undefined;
@@ -564,14 +608,23 @@ export default function CreateScreen() {
     >
       <PageHeader
         title="New agent"
-        leading={<CircleButton icon="close" label="Close creation" onPress={goHome} />}
+        leading={
+          <CircleButton
+            icon="close"
+            label="Close creation"
+            onPress={() => {
+              if (dirty.current && goal.trim() && !captureBusy && !guide.pending) saveAndClose();
+              else goHome();
+            }}
+          />
+        }
         trailing={goal.trim() ? <TextLink label="Save" onPress={saveAndClose} /> : undefined}
       />
       <Screen key="discovery" contentStyle={{ gap: 24 }} footer={footer}>
         {!started ? (
           <>
             <AppText kind="title" style={{ fontSize: 34, lineHeight: 40, marginTop: 16 }}>
-              What would you like to understand, keep fresh, or prepare to talk about?
+              What do you want to talk about?
             </AppText>
             {(!voiceMode || Boolean(goal.trim())) && (
               <Field
@@ -584,37 +637,8 @@ export default function CreateScreen() {
                 placeholder="I’d like to discuss…"
               />
             )}
-            {!goal.trim() && (
-              <Stack style={{ gap: 10, marginTop: 10 }}>
-                <AppText kind="caption" muted>
-                  Or start from
-                </AppText>
-                {quickGoals.map((item) => (
-                  <Pressable
-                    key={item.id}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      editGoal(item.goal);
-                      setVoiceMode(false);
-                    }}
-                    style={{
-                      alignSelf: 'flex-start',
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                      borderWidth: 1,
-                      paddingVertical: 10,
-                      paddingHorizontal: 14,
-                      borderRadius: 18,
-                    }}
-                  >
-                    <AppText>{item.goal}</AppText>
-                  </Pressable>
-                ))}
-              </Stack>
-            )}
-            <View style={{ flexGrow: 1, minHeight: 32 }} />
             {voiceMode && (
-              <View style={{ alignItems: 'center', paddingBottom: 8 }}>
+              <View style={{ alignItems: 'center', paddingTop: 12 }}>
                 {localStorage ? (
                   controls('goal', true)
                 ) : (
@@ -646,17 +670,81 @@ export default function CreateScreen() {
                 }}
               />
             </View>
+            {!goal.trim() && (
+              <Stack style={{ gap: 10 }}>
+                <AppText kind="caption" muted>
+                  Try an example and make it yours
+                </AppText>
+                {quickGoals.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.goal}
+                    accessibilityHint={`Edit this ${item.intention} goal`}
+                    onPress={() => {
+                      editGoal(item.goal);
+                      setVoiceMode(false);
+                    }}
+                    style={{
+                      alignSelf: 'flex-start',
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      borderWidth: 1,
+                      paddingVertical: 10,
+                      paddingHorizontal: 14,
+                      borderRadius: 18,
+                    }}
+                  >
+                    <AppText kind="caption" muted>
+                      {item.intention[0]!.toUpperCase() + item.intention.slice(1)}
+                    </AppText>
+                    <AppText>{item.goal}</AppText>
+                  </Pressable>
+                ))}
+              </Stack>
+            )}
             {Boolean(goal.trim()) && (
-              <Button
-                label="Continue"
-                disabled={captureBusy || guide.pending}
-                onPress={() => {
-                  if (localStorage && guide.endpoint) requestGuide();
-                  else {
-                    if (save()) setStarted(true);
+              <Stack>
+                {localStorage && !guide.endpoint && Boolean(guide.error) && (
+                  <Notice title="AI connection">{guide.error}</Notice>
+                )}
+                {localStorage && guide.endpoint && (
+                  <AppText kind="caption" muted>
+                    Sends your goal to {guide.endpoint.modelId} for a suggested brief. You can edit
+                    it before creating your agent.
+                  </AppText>
+                )}
+                <Button
+                  label={
+                    !localStorage
+                      ? 'Continue'
+                      : guide.endpoint === undefined
+                        ? 'Checking connection…'
+                        : guide.endpoint
+                          ? 'Draft with AI'
+                          : 'Choose AI provider'
                   }
-                }}
-              />
+                  disabled={
+                    captureBusy || guide.pending || (localStorage && guide.endpoint === undefined)
+                  }
+                  onPress={() => {
+                    if (!localStorage) {
+                      if (save()) setStarted(true);
+                    } else if (guide.endpoint) requestGuide();
+                    else connect();
+                  }}
+                />
+                {localStorage && (
+                  <TextLink
+                    label="Write the brief myself"
+                    onPress={() => {
+                      if (!save()) return;
+                      setStarted(true);
+                      setShowBriefDetails(true);
+                    }}
+                  />
+                )}
+              </Stack>
             )}
           </>
         ) : (
@@ -727,6 +815,12 @@ export default function CreateScreen() {
                 </AppText>
                 {(guide.error || !guide.endpoint) && guidePanel('question')}
               </>
+            ) : writingBrief ? (
+              <AppText muted>
+                {area.trim()
+                  ? 'Adjust any detail, then review your agent.'
+                  : 'Add a knowledge area to review your agent. You can change the other details too.'}
+              </AppText>
             ) : localStorage ? (
               guidePanel('question')
             ) : (
@@ -738,7 +832,7 @@ export default function CreateScreen() {
                 </AppText>
               </>
             )}
-            {question && (
+            {!guide.pending && (
               <TextLink
                 label="Edit your original goal"
                 onPress={() => {

@@ -1,3 +1,4 @@
+import { readServices, saveServices } from '@/services/managed/preferences';
 import { nativeFetch } from '@/services/inference/native-fetch';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
@@ -34,11 +35,13 @@ const initialDraft = {
 
 export function EndpointPanel({
   ready = true,
+  setup = false,
   showOpenRouterWebTools = false,
   onConnection = ignore,
   onTesting = ignore,
 }: {
   ready?: boolean;
+  setup?: boolean;
   showOpenRouterWebTools?: boolean;
   onConnection?: (connection: EndpointIdentity | null) => void;
   onTesting?: (testing: boolean) => void;
@@ -221,6 +224,41 @@ export function EndpointPanel({
     }
   }
 
+  async function finishSetup(controller: AbortController) {
+    if (setup) {
+      const preferences = await readServices();
+      if (active.current !== controller) return;
+      if (preferences.model) {
+        const session = getSnapshot().activeSession;
+        if (session && ['created', 'active', 'paused'].includes(session.status)) {
+          setError('End the current conversation before switching providers.');
+          return;
+        }
+        await saveServices({ ...preferences, model: null, managedTextSharingAllowed: false });
+      }
+    }
+    if (active.current === controller && router.canGoBack()) router.back();
+  }
+
+  async function activateSaved() {
+    const controller = start('saving');
+    if (!controller) return;
+    const release = reserveForeground();
+    if (!release) {
+      finish(controller);
+      setError(foregroundBusyMessage);
+      return;
+    }
+    try {
+      await finishSetup(controller);
+    } catch {
+      setError('Could not switch to your saved connection. Try again.');
+    } finally {
+      release();
+      finish(controller);
+    }
+  }
+
   async function runTest(continueAfter = false) {
     if (!canSubmit) return;
     const controller = start('saving');
@@ -294,7 +332,7 @@ export function EndpointPanel({
         }
         setTextSharingAllowed(true);
         onConnection({ destination: test.value.destination, modelId: test.value.modelId });
-        if (router.canGoBack()) router.back();
+        await finishSetup(controller);
       }
       if (stored.value.textSharingAllowed)
         onConnection({ destination: test.value.destination, modelId: test.value.modelId });
@@ -433,9 +471,16 @@ export function EndpointPanel({
             detail={
               textSharingAllowed
                 ? 'Turn off to pause all AI requests without disconnecting.'
-                : 'Browsing and editing still work; drafting and conversations wait until you turn it back on.'
+                : 'Allow this provider to receive your goal, brief, relevant context and conversation text for drafts, replies and recaps.'
             }
           />
+          {setup && textSharingAllowed && verified && (
+            <Button
+              label="Use saved connection"
+              disabled={!canEdit}
+              onPress={() => void activateSaved()}
+            />
+          )}
           <Button
             label="Edit connection"
             variant="secondary"
@@ -515,9 +560,9 @@ export function EndpointPanel({
             />
           </Disclosure>
           <AppText kind="caption" muted>
-            The test sends a short sample, never your goal or notes. Continuing allows your text to
-            be sent to this provider for drafting and conversations. Your provider decides how long
-            to keep it.
+            The test sends a short sample and may incur a charge. Continuing allows this provider to
+            receive your goal, brief, relevant notes, attachment excerpts and conversation text for
+            drafts, replies and recaps. Your provider decides how long to keep it.
           </AppText>
           {activity === 'loading' && <AppText muted>Loading saved connection…</AppText>}
           {loadFailed && (
@@ -529,7 +574,7 @@ export function EndpointPanel({
             />
           )}
           <Button
-            label="Test and continue"
+            label="Test and allow text sharing"
             busy={activity === 'testing'}
             disabled={!canSubmit}
             onPress={() => void runTest(true)}

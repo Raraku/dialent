@@ -206,7 +206,7 @@ export function modelErrorMessage(code: AppErrorCode): string {
     case 'credential_unavailable':
       return 'The endpoint rejected access. Check the key and model permissions.';
     case 'text_sharing_required':
-      return 'Open AI connection in Settings and allow sending your text to this endpoint.';
+      return 'Review your AI provider and allow text sharing to continue.';
     case 'private_transport_unavailable':
       return 'Private AI requests are unavailable. Relaunch Dialent or install a current build before trying again.';
     case 'insufficient_credits':

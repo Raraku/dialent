@@ -77,7 +77,7 @@ export function PageHeader({
   trailing?: ReactNode;
   brand?: boolean;
 }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={{ backgroundColor: colors.canvas }}>
       <View style={styles.header}>
@@ -90,7 +90,11 @@ export function PageHeader({
         {brand ? (
           <View style={[styles.inline, { flex: 1 }]}>
             <Image
-              source={require('../../assets/editorial/mark.png')}
+              source={
+                isDark
+                  ? require('../../assets/branding/launch-dark.png')
+                  : require('../../assets/branding/launch-light.png')
+              }
               style={{ width: 26, height: 26 }}
               accessible={false}
             />

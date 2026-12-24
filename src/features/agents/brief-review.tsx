@@ -90,7 +90,7 @@ export function BriefReview({
               min
             </AppText>
           </Stack>,
-          'first_conversation',
+          'first_conversation.focus',
         )}
       </View>
       <Group>

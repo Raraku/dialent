@@ -24,6 +24,7 @@ const editableFieldSchema = z.enum([
   'primary_objective',
   'default_intention',
   'approach',
+  'first_conversation.focus',
 ]);
 export type DraftEdit = z.infer<typeof editableFieldSchema>;
 
@@ -82,7 +83,8 @@ export const draftDetailsSchema = z.strictObject({
   intention: intentionSchema,
   approach: z.string().max(200),
   objective: z.string().max(2000).optional(),
-  edits: z.array(editableFieldSchema).max(5).optional(),
+  focus: z.string().max(500).optional(),
+  edits: z.array(editableFieldSchema).max(6).optional(),
   guidance: guidanceSchema.optional(),
   selectedGoal: guidanceSchema.shape.goal_options.element.optional(),
   questions: z.number().int().min(0).max(100).optional(),

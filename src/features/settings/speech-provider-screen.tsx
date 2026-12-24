@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { practiceIsOpen } from '@/features/agents/use-draft-dictation';
 import { usePreview } from '@/preview/store';
 import { foregroundBusyMessage, reserveForeground } from '@/services/foreground';
@@ -100,6 +100,32 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
   );
 
   async function save(patch: Partial<ServicePreferences>) {
+    const next = patch[setting];
+    if (next && next !== 'apple' && next !== active) {
+      const recognition = tab === 'recognition';
+      const recipient =
+        next === 'managed'
+          ? 'Dialent and OpenRouter'
+          : next === 'openrouter'
+            ? 'OpenRouter'
+            : vendor;
+      const content = recognition
+        ? 'your microphone audio for dictation and conversation transcription'
+        : 'your partner’s reply text to generate speech';
+      Alert.alert(
+        recognition ? 'Share your speech audio?' : 'Share your partner’s replies?',
+        `${recipient} will receive ${content}. Switch back to Apple in ${title} settings to stop sharing.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Allow sharing', onPress: () => void persist(patch) },
+        ],
+      );
+      return;
+    }
+    await persist(patch);
+  }
+
+  async function persist(patch: Partial<ServicePreferences>) {
     if (!preferences || !cloud) return;
     if (practiceIsOpen(getSnapshot())) {
       setError('End the current conversation before changing providers.');
@@ -144,7 +170,10 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
   if (!provider)
     return (
       <>
-        <PageHeader title="Settings" back={() => router.dismissTo('/settings')} />
+        <PageHeader
+          title="Settings"
+          back={() => (router.canGoBack() ? router.back() : router.replace('/settings'))}
+        />
         <Screen>
           <AppText kind="title">{title} provider</AppText>
           <Group>

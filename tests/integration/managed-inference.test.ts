@@ -10,6 +10,7 @@ import {
 
 const state = vi.hoisted(() => ({
   model: null as string | null,
+  consent: true,
   token: null as string | null,
   readPersonal: vi.fn(async () => ({
     ok: true as const,
@@ -32,8 +33,8 @@ vi.mock('@/services/managed/client', () => ({
   readSession: async () => state.token && { token: state.token },
 }));
 vi.mock('@/services/managed/preferences', () => ({
-  readServices: async () => ({ model: state.model }),
-  activeServices: () => ({ model: state.model }),
+  readServices: async () => ({ model: state.model, managedTextSharingAllowed: state.consent }),
+  activeServices: () => ({ model: state.model, managedTextSharingAllowed: state.consent }),
 }));
 vi.mock('@/services/inference/connection-keychain', () => ({
   savedConnection: { load: state.readPersonal, mayShareText: () => true },
@@ -51,8 +52,35 @@ const modelRequest: ModelRequest = {
 describe('managed and personal inference selection', () => {
   beforeEach(() => {
     state.model = null;
+    state.consent = true;
     state.token = null;
     state.readPersonal.mockClear();
+  });
+
+  it('blocks managed requests before consent and after revocation without falling back to personal keys', async () => {
+    state.model = managedModel;
+    state.token = 'server-session';
+    state.consent = false;
+    expect(await getEndpointIdentity()).toMatchObject({
+      ok: false,
+      error: { code: 'text_sharing_required' },
+    });
+    state.consent = true;
+    const selected = await getEndpointIdentity();
+    if (!selected.ok || !selected.value) throw new Error('expected a managed model');
+    const send = vi.fn<FetchTransport>();
+    const provider = await getConfiguredProvider(selected.value, send);
+    if (!provider.ok) throw new Error(provider.error.message);
+    state.consent = false;
+    const events = await Array.fromAsync(
+      provider.value.provider.stream(modelRequest, new AbortController().signal),
+    );
+    expect(events.at(-1)?.payload).toMatchObject({
+      type: 'response.failed',
+      code: 'text_sharing_required',
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(state.readPersonal).not.toHaveBeenCalled();
   });
 
   it('uses a server session and request ID only for the opted-in managed model', async () => {

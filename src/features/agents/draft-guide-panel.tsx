@@ -11,6 +11,7 @@ export type DraftGuideProps = {
   endpoint: EndpointIdentity | null | undefined;
   pending: boolean;
   error: string;
+  needsProvider: boolean;
   answer: string;
   answerPrompt?: string | undefined;
   onAnswer: (value: string) => void;
@@ -31,6 +32,7 @@ export function DraftGuidePanel({
   endpoint,
   pending,
   error,
+  needsProvider,
   answer,
   answerPrompt = 'Type your answer…',
   onAnswer,
@@ -66,7 +68,7 @@ export function DraftGuidePanel({
               {question ||
                 (details.guidance
                   ? 'That’s enough to draft your agent. Review it, or keep refining.'
-                  : 'What would you like this partner to help you do?')}
+                  : 'Shape a partner around your goal.')}
             </AppText>
           )}
           {options.map((option) => (
@@ -100,7 +102,7 @@ export function DraftGuidePanel({
               </AppText>
               <Button
                 label="Continue with selected goal"
-                disabled={locked || !details.selectedGoal}
+                disabled={locked || !endpoint || !details.selectedGoal}
                 onPress={onRequest}
               />
             </>
@@ -113,6 +115,13 @@ export function DraftGuidePanel({
               </AppText>
               <Button label="Connect AI" disabled={captureBusy} onPress={onConnect} />
             </>
+          )}
+          {endpoint && needsProvider && (
+            <Button
+              label="Review credits or connection"
+              disabled={captureBusy}
+              onPress={onConnect}
+            />
           )}
           {endpoint === undefined && (
             <AppText kind="caption" muted>

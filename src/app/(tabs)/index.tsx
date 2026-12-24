@@ -8,8 +8,9 @@ import { nextPathModule, pathProgress, type Path } from '@/domain/paths';
 import { revisitDue } from '@/domain/revisit';
 import { quickGoals, suggestedDraft } from '@/fixtures/goals';
 import { usePreview } from '@/preview/store';
-import { AppText, Button, Notice, Screen } from '@/ui/primitives';
-import { NextConversation, Symbol } from '@/ui/repartee';
+import { managedBaseURL } from '@/services/managed/client';
+import { AppText, Button, Notice, Screen, Stack } from '@/ui/primitives';
+import { NextConversation, Symbol, TextLink } from '@/ui/repartee';
 import { fonts, useTheme } from '@/ui/theme';
 function since(iso: string | null, now: number) {
   if (!iso) return 'New';
@@ -87,40 +88,67 @@ export default function AgentsScreen() {
     });
   const create = (goal?: string) =>
     router.push(goal ? { pathname: '/create', params: { goal } } : '/create');
-  if (!onboardingComplete && agents.length === 0 && drafts.length === 0 && sessions.length === 0)
+  if (
+    !onboardingComplete &&
+    !agents.length &&
+    !paths.length &&
+    !drafts.length &&
+    !sessions.length
+  ) {
+    const enter = (start: boolean) => {
+      const result = completeOnboarding();
+      if (!result.ok) setWelcomeError(result.error.message);
+      else if (start) create();
+    };
+    const steps = [
+      [
+        'chatbubble-ellipses-outline',
+        'Say or type a rough goal. Review your partner’s plan before you start.',
+      ],
+      [
+        'mic-outline',
+        'Talk it through out loud. Apple transcribes on this iPhone by default. Cloud speech is optional.',
+      ],
+      [
+        'bookmark-outline',
+        'Come back to a recap and a next step. Your library stays on this phone. Saving full transcripts is optional.',
+      ],
+    ] as const;
     return (
-      <Screen contentStyle={{ gap: 30 }}>
-        <AppText kind="title" style={{ fontSize: 40, lineHeight: 45, marginTop: 20 }}>
-          Talk your way into knowing it.
-        </AppText>
-        <AppText muted style={{ fontSize: 17, lineHeight: 26 }}>
-          Create a conversation partner for anything you want to understand, keep fresh, or prepare
-          to say out loud.
-        </AppText>
-        {[
-          ['phone-portrait-outline', 'Agents, recaps and notes stay on this phone. No account.'],
-          [
-            'mic-outline',
-            'Speech is transcribed on-device. Only text goes to the AI provider you connect.',
-          ],
-          ['document-lock-outline', 'Full transcripts are off unless you turn them on.'],
-        ].map(([icon, text]) => (
-          <View key={text} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14 }}>
-            <Symbol name={icon as 'mic-outline'} />
-            <AppText style={{ flex: 1 }}>{text}</AppText>
+      <Screen key="welcome" contentStyle={{ gap: 30 }}>
+        <Stack style={{ marginTop: 16 }}>
+          <AppText kind="title" style={{ fontSize: 40, lineHeight: 45 }}>
+            Talk your way into knowing it.
+          </AppText>
+          <AppText muted style={{ fontSize: 17, lineHeight: 26 }}>
+            Practice with an AI partner to understand a new idea, keep a skill fresh, or rehearse
+            what you want to say.
+          </AppText>
+        </Stack>
+        <Stack style={{ gap: 20 }}>
+          {steps.map(([icon, text]) => (
+            <View key={icon} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14 }}>
+              <Symbol name={icon} />
+              <AppText style={{ flex: 1 }}>{text}</AppText>
+            </View>
+          ))}
+        </Stack>
+        <Stack style={{ flexGrow: 1, justifyContent: 'flex-end' }}>
+          <AppText kind="caption" muted>
+            Start a draft without signing in.{' '}
+            {managedBaseURL
+              ? 'For AI replies, use Dialent credits with Apple sign-in or connect your own provider. Charges may apply.'
+              : 'For AI replies, connect your own provider. Your provider may charge for use.'}
+          </AppText>
+          {Boolean(welcomeError) && <Notice title="Could not continue">{welcomeError}</Notice>}
+          <Button label="Choose my first goal" onPress={() => enter(true)} />
+          <View style={{ alignItems: 'center' }}>
+            <TextLink label="Explore first" onPress={() => enter(false)} />
           </View>
-        ))}
-        <View style={{ flexGrow: 1, minHeight: 20 }} />
-        <Button
-          label="Continue"
-          onPress={() => {
-            const result = completeOnboarding();
-            setWelcomeError(result.ok ? '' : result.error.message);
-          }}
-        />
-        {Boolean(welcomeError) && <Notice title="Could not continue">{welcomeError}</Notice>}
+        </Stack>
       </Screen>
     );
+  }
   return (
     <Screen
       contentStyle={{ gap: 28 }}
@@ -186,6 +214,11 @@ export default function AgentsScreen() {
             />
           )}
         </>
+      ) : drafts.length ? (
+        <Stack>
+          <AppText kind="title">Pick up your draft.</AppText>
+          <AppText muted>Finish shaping your partner, or start with a new goal.</AppText>
+        </Stack>
       ) : (
         <View style={{ gap: 24, paddingTop: 18 }}>
           <AppText kind="title">What do you want to be able to talk about?</AppText>
@@ -211,7 +244,7 @@ export default function AgentsScreen() {
         drafts.length > 0) && (
         <View>
           <AppText kind="caption" muted style={{ paddingBottom: 6 }}>
-            Your agents
+            {hero || paths.length ? 'Your agents' : 'Saved drafts'}
           </AppText>
           {shownPaths.map((path) => {
             const next = upcoming.find((entry) => entry.path === path);

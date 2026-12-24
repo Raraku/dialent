@@ -42,6 +42,7 @@ export default function RootLayout() {
         screenOptions={{
           animation: reduceMotion === false ? 'default' : 'none',
           header: ({ route, back }) => {
+            const origin = (route.params as { from?: string } | undefined)?.from;
             const isSettingsDetail =
               route.name === 'privacy' ||
               route.name === 'connection' ||
@@ -50,12 +51,16 @@ export default function RootLayout() {
             return (
               <PageHeader
                 title={
-                  isSettingsDetail ||
-                  route.name === 'diagnostics' ||
-                  route.name === 'archived' ||
-                  route.name === 'voice-lab'
-                    ? 'Settings'
-                    : undefined
+                  origin === 'draft'
+                    ? 'New agent'
+                    : origin === 'practice'
+                      ? 'Conversation setup'
+                      : isSettingsDetail ||
+                          route.name === 'diagnostics' ||
+                          route.name === 'archived' ||
+                          route.name === 'voice-lab'
+                        ? 'Settings'
+                        : undefined
                 }
                 back={() => (back ? router.back() : router.replace('/'))}
               />

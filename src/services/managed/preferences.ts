@@ -19,6 +19,7 @@ export const defaultOpenRouterTTS = 'hexgrad/kokoro-82m';
 const speechProvider = z.enum(['apple', 'managed', 'personal', 'openrouter']);
 const preferencesSchema = z.object({
   model: z.string().min(1).max(200).nullable(),
+  managedTextSharingAllowed: z.boolean().default(false),
   recognition: speechProvider,
   synthesis: speechProvider,
   sonioxKey: providerKey,
@@ -87,6 +88,7 @@ export async function disableManagedServices() {
   await saveServices({
     ...current,
     model: null,
+    managedTextSharingAllowed: false,
     recognition: current.recognition === 'managed' ? 'apple' : current.recognition,
     synthesis: current.synthesis === 'managed' ? 'apple' : current.synthesis,
   });

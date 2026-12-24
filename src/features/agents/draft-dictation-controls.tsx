@@ -58,7 +58,15 @@ export function DraftDictationControls({
         )}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={recording ? 'Finish speaking' : 'Speak your goal'}
+          accessibilityLabel={
+            recording
+              ? 'Finish speaking'
+              : canAsk
+                ? 'Allow voice permissions'
+                : existingText
+                  ? 'Replace goal by speaking'
+                  : 'Speak your goal'
+          }
           disabled={disabledNow}
           accessibilityState={{ disabled: disabledNow }}
           onPress={() => {
@@ -84,12 +92,16 @@ export function DraftDictationControls({
             ? 'Listening · tap when done'
             : canAsk
               ? 'Allow voice permissions'
-              : 'Tap to speak'}
+              : existingText
+                ? 'Tap to replace your goal'
+                : 'Tap to speak'}
         </AppText>
-        {canAsk && (
-          <AppText kind="caption" muted>
-            Speech is transcribed on this phone. Finished text goes to your AI provider when you
-            continue.
+        {!recording && (
+          <AppText kind="caption" muted style={{ textAlign: 'center' }}>
+            {state.capabilities?.recognitionSource === 'cloud'
+              ? 'Your cloud recognition provider receives your audio for transcription.'
+              : 'Apple transcribes your speech on this iPhone.'}{' '}
+            Review the words before sending them to AI.
           </AppText>
         )}
         {Boolean(state.error) && <Notice title="Speech update">{state.error}</Notice>}

@@ -100,6 +100,28 @@ test('typed creation saves and resumes a private goal, notes, and attachments', 
   expect(page.url()).not.toContain('field-notes');
 });
 
+test('closing a first goal keeps an editable draft and the reviewed focus reaches Practice', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New agent', exact: true }).click();
+  const goal = 'Keep database fundamentals fresh';
+  await page.getByRole('button', { name: goal, exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Your goal' })).toHaveValue(goal);
+  await page.getByRole('button', { name: 'Close creation' }).click();
+  await page.getByRole('button', { name: 'Resume draft: ' + goal, exact: true }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit brief details' }).click();
+  const focus = 'Explain why an index changes query time.';
+  await page.getByRole('textbox', { name: 'First conversation focus' }).fill(focus);
+  await page.getByRole('button', { name: 'Review agent' }).click();
+  await expect(page.getByText(focus, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Create agent', exact: true }).click();
+  await page.getByRole('button', { name: 'Configure conversation' }).click();
+  await page.getByRole('button', { name: "Edit today's focus" }).click();
+  await expect(page.getByRole('textbox', { name: "Today's focus" })).toHaveValue(focus);
+});
+
 test('a starter goal can be refined, reviewed, named and published', async ({ page }) => {
   await page.goto('/create');
   await page

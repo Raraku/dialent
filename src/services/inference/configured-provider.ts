@@ -40,7 +40,7 @@ const managedError = (code: 'managed_account_required' | 'storage_unavailable') 
 
 async function managedIdentity(): Promise<Result<EndpointIdentity | null>> {
   try {
-    const { model } = await readServices();
+    const { model, managedTextSharingAllowed } = await readServices();
     if (!model) return { ok: true, value: null };
     if (!managedDestination)
       return {
@@ -51,6 +51,7 @@ async function managedIdentity(): Promise<Result<EndpointIdentity | null>> {
             'Dialent models are unavailable in this build. Choose your AI connection in Settings.',
         },
       };
+    if (!managedTextSharingAllowed) return sharingRequired;
     if (!(await readSession())) return managedError('managed_account_required');
     return { ok: true, value: { destination: managedDestination, modelId: model } };
   } catch {
@@ -82,6 +83,8 @@ async function managedProvider(
         (await readSession())?.token !== session.token
       )
         throw new ProviderFailure('cancelled');
+      if (!activeServices()?.managedTextSharingAllowed)
+        throw new ProviderFailure('text_sharing_required');
       const headers = new Headers(init.headers);
       headers.set('X-Request-ID', newManagedRequestId());
       const response = await fetch(url, { ...init, headers });

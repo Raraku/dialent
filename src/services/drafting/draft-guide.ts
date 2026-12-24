@@ -90,6 +90,9 @@ export async function generateDraft(
     ...(details.edits?.includes('default_intention')
       ? { default_intention: details.intention }
       : {}),
+    ...(details.edits?.includes('first_conversation.focus') && details.focus?.trim()
+      ? { first_conversation: { focus: details.focus.trim() } }
+      : {}),
     ...(details.edits?.includes('approach')
       ? { approach: { preferences: [details.approach.trim()].filter(Boolean) } }
       : {}),

@@ -67,6 +67,38 @@ const dropRevisionMetadata = `
 `;
 
 describe('SQLite library', () => {
+  it('resumes a first goal without a transcript and publishes the edited focus after reopening', () => {
+    const { db, adapter } = sqlite();
+    try {
+      const store = openLocalLibrary(adapter);
+      expect(store.getSnapshot().onboardingComplete).toBe(false);
+      expect(store.completeOnboarding().ok).toBe(true);
+      const focus = 'Describe the rock layers in a local cliff.';
+      const saved = store.saveGoal('Explain local geology.', 'Look up the trail.', undefined, {
+        ...details,
+        focus,
+        edits: ['first_conversation.focus'],
+      });
+      if (!saved.ok) throw new Error(saved.error.message);
+      const resumed = openLocalLibrary(adapter);
+      expect(resumed.getSnapshot()).toMatchObject({
+        onboardingComplete: true,
+        transcriptDefault: false,
+        agents: [],
+        drafts: [saved.value],
+      });
+      expect(resumed.getSnapshot().drafts[0]?.transcript).toBeUndefined();
+      const created = resumed.publishDraft(saved.value.id, saved.value.revision);
+      if (!created.ok) throw new Error(created.error.message);
+      const library = openLocalLibrary(adapter).getSnapshot();
+      expect(library.drafts).toEqual([]);
+      expect(library.agents[0]?.notes).toBe('Look up the trail.');
+      expect(nextFocus(library.agents[0]!, library.sessions).focus).toBe(focus);
+    } finally {
+      db.close();
+    }
+  });
+
   it('upgrades v15 with endpoint metadata intact and publishes a path atomically', () => {
     const { db, adapter } = sqlite();
     const value = <T>(result: Result<T>) => {
