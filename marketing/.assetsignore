@@ -3,3 +3,11 @@ wrangler.jsonc
 README.md
 .wrangler
 node_modules
+.env*
+.dev.vars*
+*.key
+*.pem
+*.p8
+*.p12
+*.log
+.git

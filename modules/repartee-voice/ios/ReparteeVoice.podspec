@@ -4,8 +4,8 @@ Pod::Spec.new do |s|
   s.summary = 'On-device voice experiment for Dialent'
   s.description = 'Apple Speech and AVFoundation for a local Expo voice experiment.'
   s.license = { :type => 'MIT', :file => '../../../LICENSE' }
-  s.author = 'Repartee contributors'
-  s.homepage = 'https://docs.expo.dev/modules/'
+  s.author = 'Dialent contributors'
+  s.homepage = 'https://github.com/raraku/dialent'
   s.platforms = { :ios => '16.4' }
   s.swift_version = '5.9'
   s.source = { :path => '.' }

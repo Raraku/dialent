@@ -4,8 +4,8 @@ Pod::Spec.new do |s|
   s.summary = 'Private database directory for Dialent'
   s.description = 'Creates an iOS application support directory excluded from backups.'
   s.license = { :type => 'MIT', :file => '../../../LICENSE' }
-  s.author = 'Repartee contributors'
-  s.homepage = 'https://docs.expo.dev/modules/'
+  s.author = 'Dialent contributors'
+  s.homepage = 'https://github.com/raraku/dialent'
   s.platforms = { :ios => '16.4' }
   s.swift_version = '5.9'
   s.source = { :path => '.' }

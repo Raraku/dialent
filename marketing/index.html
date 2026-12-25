@@ -22,7 +22,6 @@
     />
     <link rel="preload" href="fonts/Newsreader.ttf" as="font" type="font/ttf" crossorigin />
     <link rel="preload" href="fonts/Inter.ttf" as="font" type="font/ttf" crossorigin />
-    <!-- Source link: replace REPO_URL below (all occurrences of https://github.com/YOUR-ORG/dialent) -->
     <style>
       @font-face {
         font-family: 'Newsreader';
@@ -734,7 +733,7 @@
             <li class="hide-sm"><a href="#how">How it works</a></li>
             <li class="hide-sm"><a href="#open-source">Open source</a></li>
             <li>
-              <a class="btn btn-ghost btn-sm" href="https://github.com/YOUR-ORG/dialent">
+              <a class="btn btn-ghost btn-sm" href="https://github.com/raraku/dialent">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path
                     d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"
@@ -753,7 +752,7 @@
       <section class="hero">
         <div class="wrap">
           <div>
-            <a class="badge" href="#open-source"><b>MIT</b> Free and open source, end to end</a>
+            <a class="badge" href="#open-source"><b>MIT</b> Open source for iPhone</a>
             <h1>Talk it through until it <em>sticks.</em></h1>
             <p class="lede">
               Dialent is a spoken conversation partner for the things you want to know. Keep what
@@ -761,7 +760,7 @@
               interview, the exam, or the hard question.
             </p>
             <div class="cta">
-              <a class="btn btn-primary" href="https://github.com/YOUR-ORG/dialent">
+              <a class="btn btn-primary" href="https://github.com/raraku/dialent">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path
                     d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"
@@ -771,7 +770,7 @@
               </a>
               <a class="btn btn-ghost" href="#uses">See what it’s for</a>
             </div>
-            <p class="fine">For iPhone. No account. Bring any OpenAI-compatible model.</p>
+            <p class="fine">For iPhone. Bring your own model or use Dialent credits.</p>
           </div>
 
           <div
@@ -919,23 +918,23 @@
               <div class="eyebrow">Open source</div>
               <h2>Yours to read, run, and change.</h2>
               <p>
-                Every line of Dialent is public under the MIT license. No company sits between you
-                and your notes. You can see exactly what is sent, and to whom.
+                Explore the iPhone app and optional Go service under the MIT license. Follow a
+                request from the app to your chosen provider.
               </p>
             </div>
             <div class="terminal" aria-label="Commands to run Dialent locally">
-              <div><span class="c"># clone and run on an iOS simulator</span></div>
-              <div><span class="p">$ </span>git clone https://github.com/YOUR-ORG/dialent</div>
+              <div><span class="c"># try the browser preview with sample data</span></div>
+              <div><span class="p">$ </span>git clone https://github.com/raraku/dialent.git</div>
               <div><span class="p">$ </span>cd dialent &amp;&amp; npm ci</div>
-              <div><span class="p">$ </span>npm run ios</div>
+              <div><span class="p">$ </span>npm run web</div>
             </div>
             <div class="cta">
-              <a class="btn btn-primary" href="https://github.com/YOUR-ORG/dialent"
+              <a class="btn btn-primary" href="https://github.com/raraku/dialent"
                 >Read the source</a
               >
               <a
                 class="btn btn-ghost"
-                href="https://github.com/YOUR-ORG/dialent/blob/main/CONTRIBUTING.md"
+                href="https://github.com/raraku/dialent/blob/main/CONTRIBUTING.md"
                 >Contribute</a
               >
             </div>
@@ -975,10 +974,10 @@
                 <path d="M10.5 18.5h3" />
               </svg>
               <div>
-                <h3>Your data stays on your phone</h3>
+                <h3>Your library lives on your phone</h3>
                 <p>
-                  Partners, notes, recaps, and memory live on your device. There’s no Dialent server
-                  or user database.
+                  Partners, notes, recaps, and memory are saved locally. AI requests can include
+                  relevant text and excerpts from your references.
                 </p>
               </div>
             </div>
@@ -998,8 +997,8 @@
               <div>
                 <h3>Bring your own model</h3>
                 <p>
-                  Connect any OpenAI-compatible endpoint: OpenAI, OpenRouter, or one you host
-                  yourself. Only that provider sees the conversation text.
+                  Connect an OpenAI-compatible endpoint, including one you host yourself. You can
+                  also enable web search for current information.
                 </p>
               </div>
             </div>
@@ -1019,8 +1018,8 @@
               <div>
                 <h3>On-device speech</h3>
                 <p>
-                  Recognition and playback run on your iPhone. Saving transcripts is your choice,
-                  every time.
+                  Use Apple speech on your iPhone or choose an online speech provider. You decide
+                  whether to save transcripts.
                 </p>
               </div>
             </div>
@@ -1038,10 +1037,10 @@
                 <path d="M8 12h8" />
               </svg>
               <div>
-                <h3>No account, no subscription</h3>
+                <h3>Optional Dialent credits</h3>
                 <p>
-                  Install, connect a model, start talking. You only pay your model provider for what
-                  you use.
+                  Use your own provider without a Dialent account, or sign in to use managed
+                  services with subscriptions and credit refills.
                 </p>
               </div>
             </div>
@@ -1086,12 +1085,9 @@
       <section class="closing rule">
         <div class="wrap">
           <h2>The best way to know something is to <em>say it.</em></h2>
-          <p>
-            Dialent is free, open source, and built in the open. Star it, try it, or help shape what
-            comes next.
-          </p>
+          <p>Try the open-source app, star the repository, or help shape what comes next.</p>
           <div class="cta">
-            <a class="btn btn-primary" href="https://github.com/YOUR-ORG/dialent"
+            <a class="btn btn-primary" href="https://github.com/raraku/dialent"
               >Get Dialent on GitHub</a
             >
           </div>
@@ -1105,9 +1101,11 @@
           <span class="wordmark" style="font-size: 20px">dial<span>ent</span></span>
         </div>
         <nav aria-label="Footer">
-          <a href="https://github.com/YOUR-ORG/dialent">GitHub</a>
-          <a href="https://github.com/YOUR-ORG/dialent/blob/main/LICENSE">MIT License</a>
-          <a href="https://github.com/YOUR-ORG/dialent/blob/main/SECURITY.md">Security</a>
+          <a href="https://dialent.app/privacy">Privacy</a>
+          <a href="https://dialent.app/support">Support</a>
+          <a href="https://github.com/raraku/dialent">GitHub</a>
+          <a href="https://github.com/raraku/dialent/blob/main/LICENSE">MIT License</a>
+          <a href="https://github.com/raraku/dialent/blob/main/SECURITY.md">Security</a>
         </nav>
         <div>© 2026 Dialent contributors</div>
       </div>

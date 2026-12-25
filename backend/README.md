@@ -25,6 +25,8 @@ Set the root Expo `EXPO_PUBLIC_DIALENT_URL` to the HTTPS origin and `EXPO_PUBLIC
 
 ## Coolify
 
+The following origins belong to Dialent. Use separate origins for your deployments.
+
 | Environment | API origin                    | `REVENUECAT_ENVIRONMENT` |
 | ----------- | ----------------------------- | ------------------------ |
 | Sandbox     | `https://api-dev.dialent.app` | `SANDBOX`                |
@@ -39,8 +41,8 @@ For a Git-backed resource, select the repository's [Compose file](../compose.yam
 in Coolify. Create a separate resource in each environment. Set
 `DIALENT_IMAGE_TAG` to that environment's name, set its RevenueCat environment,
 and use separate random values for `POSTGRES_PASSWORD` and `AUTH_SECRET`.
-The active deployments use **Docker Compose Empty**. To regenerate an inline
-definition from this checkout, run the appropriate command from the repo root.
+For **Docker Compose Empty**, generate an inline definition from the repository
+root. Substitute your own RevenueCat app ID and use domains you control.
 
 ```sh
 python3 backend/coolify-compose.py sandbox --revenuecat-app-id YOUR_APP_ID

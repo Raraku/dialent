@@ -8,6 +8,6 @@ npx wrangler dev      # preview at http://localhost:8787
 npx wrangler deploy   # publish
 ```
 
-- Replace every `https://github.com/YOUR-ORG/dialent` link in `index.html` with the public repository URL.
+- Source links point to [raraku/dialent](https://github.com/raraku/dialent). Privacy and support link to the hosted pages at dialent.app.
 - Fonts in `fonts/` are Inter and Newsreader under the SIL Open Font License (notices included).
 - `_headers` sets long-lived caching for fonts; `.assetsignore` keeps config files from being served.

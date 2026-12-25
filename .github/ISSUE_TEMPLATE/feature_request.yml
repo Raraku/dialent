@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest an improvement to Dialent.
+body:
+  - type: markdown
+    attributes:
+      value: Use fictional examples. Keep personal information and credentials out of public issues.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the situation, the obstacle and any workaround you use.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What would you change?
+      description: Give an example of how someone would use it and what success would look like.
+    validations:
+      required: true
+  - type: textarea
+    id: considerations
+    attributes:
+      label: What else should we consider?
+      description: Mention accessibility, privacy, cost or offline use if relevant.

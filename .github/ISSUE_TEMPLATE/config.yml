@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security or privacy concern privately
+    url: https://github.com/raraku/dialent/blob/main/SECURITY.md
+    about: Follow the private reporting instructions. Keep sensitive details out of issues.
+  - name: Get help with your account or a purchase
+    url: https://dialent.app/support
+    about: Use private support for billing, account deletion and personal data requests.

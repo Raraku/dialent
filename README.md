@@ -1,85 +1,94 @@
-# Dialent
+<p align="center">
+  <img src="assets/branding/icon.png" width="88" alt="" />
+</p>
 
-An open-source Expo / React Native app for conversations that help you understand a subject, keep it fresh, or prepare to speak about it.
+<h1 align="center">Dialent</h1>
 
-Start with a goal, shape a persistent agent, and return for multiple conversations. The iPhone app keeps its library on-device. It can use a personal OpenAI-compatible endpoint or Dialent’s managed AI models. User scoring is outside scope.
+<p align="center">
+  Learn a subject, revisit it, or rehearse a conversation out loud on iPhone.
+</p>
 
-The [11 November redesign](docs/redesign.md) is the current screen and navigation specification; its full canvas and prototype are tracked in `design/redesign/`.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a> ·
+  <a href="SUPPORT.md">Support</a> ·
+  <a href="LICENSE">MIT license</a>
+</p>
 
-## Current implementation
+<p align="center">
+  <img src="docs/images/home.png" width="30%" alt="Home with a database topic due for a revisit and a saved draft" />
+  <img src="docs/images/practice.png" width="30%" alt="A practice partner asks about the tradeoff between faster queries and slower writes" />
+  <img src="docs/images/recap.png" width="30%" alt="A recap with key points and a follow-up question" />
+</p>
 
-The iOS build saves drafts, reviewed agents, practice history, and recaps locally. You can connect one OpenAI-compatible endpoint, ask for help drafting a brief, and practise with the saved agent in Build, Refresh, or Prepare. The browser preview uses authored sample data for navigation and layout.
+<p align="center"><sub>Home, Practice and Recap in the web preview, using sample data.</sub></p>
 
-To let agents look up current information during practice, open **Settings → AI connection → Firecrawl web search**, enter your Firecrawl API key, and enable search. Use a model that supports Chat Completions function calling. A model turn that can choose to search starts with a JSON completion. After a lookup, the answer uses the endpoint’s stream setting. Firecrawl receives the query, and your AI endpoint receives the result snippets. You can remove the Firecrawl key from the same screen. [Firecrawl Search API](https://docs.firecrawl.dev/api-reference/endpoint/search)
+Start with a goal like “I need to explain database indexes to my team.” Review the brief for your practice partner, add a reference if you have one, and choose how to practise.
 
-With a saved global OpenRouter connection (`https://openrouter.ai/api/v1`) and a model that supports tool calling, you can enable **OpenRouter web search and fetch** in **Settings → AI connection**. It uses your saved OpenRouter key and takes priority over Firecrawl for practice replies when both are enabled. OpenRouter uses Exa for search and its own fetch engine to read public pages. [OpenRouter web search](https://openrouter.ai/docs/guides/features/server-tools/web-search), [OpenRouter web fetch](https://openrouter.ai/docs/guides/features/server-tools/web-fetch)
+- **Build** works through a new idea with you.
+- **Refresh** returns to something you learned earlier.
+- **Prepare** rehearses a specific situation and the questions you might face.
 
-During practice, ask “Search for Roman amphitheatres and save the relevant sections” or say “Save those search results” after a lookup. The model selects up to three source blocks by ID. Dialent saves their original text and links under **What it remembers**, even with transcripts off. Firecrawl can retrieve page sections for a combined search-and-save request. OpenRouter imports excerpts it returns in citations. [OpenRouter web search](https://openrouter.ai/docs/guides/features/server-tools/web-search)
+After the conversation, review the recap, decide what to remember and schedule a revisit. You can also group related topics into a learning path. Dialent doesn't score you.
 
-Spoken practice defaults to on-device Apple recognition and playback. Choose OpenRouter in **Settings → Recognition** or **Settings → Voice** to use your key and select a model. Soniox recognition and ElevenLabs voice remain available with personal keys. Dialent credits use OpenRouter for both speech services. **Settings → Credits & providers** handles App Store subscriptions and refills through RevenueCat. See the [Go backend setup](backend/README.md). Transcript saving is optional. A saved recap can suggest the focus for your next conversation. See [simulator verification](docs/development.md#verification-evidence) and the [implementation plan](docs/mvp-plan.md) for the remaining feature and device checks.
+## Quick start
 
-## Run locally
-
-Use Node 24 LTS (`.nvmrc`) and npm. Dependencies are pinned in `package-lock.json`.
+Use Node.js 24 (see [`.nvmrc`](.nvmrc)) and npm. The browser preview needs no account, API key, environment file or backend.
 
 ```sh
+git clone https://github.com/raraku/dialent.git
+cd dialent
 npm ci
 npm run web
 ```
 
-The web preview is a development aid for navigation and layout. iPhone speech still requires a native development build and physical-device testing.
+Open **Index tradeoffs** and choose **Start** to try a sample conversation. The preview uses scripted replies and in-memory data. Reloading resets your changes. Live speech and persistent storage require the iOS app.
 
-For a local iOS development build, install Xcode and CocoaPods, then:
+## Run on iPhone
 
-```sh
-npm run ios
-```
-
-For a connected iPhone with Developer Mode enabled:
+Install Xcode and CocoaPods on macOS. Build the native development client for a simulator or a connected iPhone.
 
 ```sh
-npm run ios:device
+npm run ios          # Simulator
+npm run ios:device   # Connected iPhone with Developer Mode enabled
 ```
 
-Choose your signing team in the generated Xcode project if required, then rerun. The iOS bundle identifier is `com.eriastudios.dialent`. No cloud build, Expo account, or paid inference is needed for this fixture preview. See [development and verification](docs/development.md) for the verified simulator setup and remaining physical-device checks.
+For a device build, select your signing team and an available bundle identifier. The project's identifier is `com.eriastudios.dialent`. Keep changes in Expo configuration or the local modules because Expo generates `ios/`. After installing the client, use `npm start` to restart Metro. Test microphone, playback and audio routing on a physical phone.
 
-After installing a native development build, start Metro with:
+## Connections and privacy
 
-```sh
-npm start
-```
+- **Your own provider** — connect an OpenAI-compatible model in Settings. You can use this route without a Dialent account. Provider fees may apply.
+- **Managed service** — the optional [Go backend](backend/README.md) handles sign-in, credits, purchases and managed requests. The source checkout runs without these services.
+- **Voice and search** — Apple speech is the default. You can choose online speech providers or enable web search. See [providers and data sharing](docs/providers.md).
 
-The native `ios/` directory is generated from `app.json` and dependencies, and is ignored by Git. Make persistent native configuration changes through Expo config/plugins.
+The iPhone stores your library locally in SQLite and personal keys in the Keychain. Saving transcripts is optional. Requests to a selected service can include conversation text, reference excerpts or audio. Review the [privacy policy](https://dialent.app/privacy) before using sensitive material.
 
-## Checks
+Leave [`.env.example`](.env.example) blank in Git. Only the optional service origin and the **public** RevenueCat iOS SDK key belong in the Expo environment. Keep server credentials separate. See [security and secret checks](SECURITY.md).
 
-```sh
-npm run check
-npm run export:ios
-npm run export:web
-npx playwright install chromium
-npm run test:e2e
-```
+## Development
 
-`check` runs TypeScript, ESLint, the domain/fixture tests, and formatting. Browser tests cover draft notes/resumption, setup/conversation/recap navigation, editing/review/cancel, transcript choices, and missing-agent recovery. They also check runtime console errors. iOS export checks the JS/Hermes bundle; it is not a signed native build or a device audio test.
+| Command                 | What it checks                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `npm run check`         | TypeScript, ESLint, Vitest and formatting                                                                    |
+| `npm run export:ios`    | iOS JavaScript and Hermes bundle                                                                             |
+| `npm run export:web`    | Static web preview                                                                                           |
+| `npm run test:e2e`      | Exports the preview and runs Chromium tests. Install with `npx playwright install chromium` first.           |
+| `npm run check:public`  | Staged file paths, configuration templates and public Expo settings                                          |
+| `npm run check:secrets` | Public file checks plus Git history and staged changes with [Gitleaks](https://github.com/gitleaks/gitleaks) |
 
-Use `npm run format` to format source/configuration. `npm run clean` removes only disposable build/test outputs. Restarting the app resets preview data; Settings also offers Reset sample data. Existing product specification formatting is preserved separately from source formatting.
+See the [development guide](docs/development.md) for native checks and the [contributing guide](CONTRIBUTING.md) for Go tests and pull requests.
 
-## Code map
+| Directory                                                                  | Contents                                           |
+| -------------------------------------------------------------------------- | -------------------------------------------------- |
+| [src/app](src/app), [src/features](src/features), [src/ui](src/ui)         | Expo Router screens, features and shared controls  |
+| [src/domain](src/domain), [src/services](src/services)                     | Domain rules, storage, speech and AI integrations  |
+| [src/fixtures](src/fixtures), [src/preview](src/preview)                   | Sample content and browser state                   |
+| [modules](modules), [backend](backend)                                     | Native iOS modules and the optional Go service     |
+| [tests](tests), [docs](docs/README.md), [design/redesign](design/redesign) | Tests, documentation and current design references |
 
-| Path                    | Responsibility                                                    |
-| ----------------------- | ----------------------------------------------------------------- |
-| `backend/`              | Go account, credit, billing, and managed provider service.        |
-| `src/app/`              | Expo Router routes and navigation.                                |
-| `src/ui/`               | Theme and shared accessible UI primitives.                        |
-| `src/features/`         | Reusable agent and conversation components.                       |
-| `src/domain/`           | Runtime schemas, IDs, errors, events, and continuity rules.       |
-| `src/services/ports.ts` | Repository, secret-store, text-generation, and speech interfaces. |
-| `src/fixtures/`         | Authored sample agents/recaps and a cancellable mock stream.      |
-| `src/preview/`          | Explicitly temporary in-memory state; no production persistence.  |
-| `tests/`                | Domain, fixture-contract, and browser smoke checks.               |
-| `docs/`                 | Product decisions, worked cases, design, and implementation plan. |
+## Community and license
 
-Keep private provider keys and server credentials out of the Expo environment, fixtures, and app config. The app stores personal keys in SecureStore. Expo’s example environment lists the optional public service origin and the RevenueCat public iOS SDK key.
+Read the [code of conduct](CODE_OF_CONDUCT.md) and [changelog](CHANGELOG.md). [Report a bug or suggest a feature](https://github.com/raraku/dialent/issues/new/choose). Please [report vulnerabilities privately](SECURITY.md).
 
-See the [documentation index](docs/README.md), [contribution guide](CONTRIBUTING.md), and [security policy](SECURITY.md). Licensed under [MIT](LICENSE).
+Dialent uses the [MIT license](LICENSE). Bundled [fonts](assets/editorial/README.md) and [icons](assets/licenses/README.md) have their own notices. On iPhone, see **Settings → Open-source licenses**.

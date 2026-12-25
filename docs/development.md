@@ -4,7 +4,7 @@ The web client runs with sample data in memory. The iOS client saves the agent l
 
 ## Chosen foundation
 
-A single client repository uses TypeScript, npm with an exact-version manifest/lockfile, Expo SDK 58, Expo Router, React Native, and `expo-dev-client`. The repository uses the MIT license. No backend, hosted identity, database service, paid build account, or live inference is configured.
+The MIT-licensed client uses TypeScript, npm, Expo SDK 58, Expo Router, React Native, and `expo-dev-client`. The optional [Go service](../backend/README.md) supports managed AI and speech, Apple sign-in, and purchases. A clean checkout runs the web preview and tests without credentials. See [provider setup](providers.md) for live connections.
 
 The installed versions are recorded in [package.json](../package.json) and [package-lock.json](../package-lock.json), rather than duplicated as floating version advice. CI targets Node 24 LTS; this local session also exercised Node 26.7.0. Expo's [current project guide](https://docs.expo.dev/get-started/create-a-project/) explicitly selects SDK 58 for the development-build path.
 
@@ -12,16 +12,16 @@ Routes live in `src/app`, shared presentation in `src/ui`, and validated contrac
 
 ## What can be exercised
 
-- Agents, History, and Settings tabs, with native stack routes for creation, agent detail, session setup, conversation, and recap.
+- Onboarding, Home, agent details and history, Settings, conversation setup, Practice, and Recap. See [the current design](redesign.md) for navigation and implementation status.
 - Enter a goal, save or discard a draft, and create an agent from the reviewed brief. On iOS, **Save setup transcript** can keep submitted setup dialogue until its draft ends. Drafts, agents, notes, and the default transcript preference survive relaunch. Goal content stays out of route parameters.
 - Set up one AI connection in Settings or while drafting on iOS. **Draft with AI** requests a proposed brief or one follow-up question. You can also edit the brief manually, including while drafting without an endpoint.
 - Inspect the exact brief to be created, including its purpose, approach, first conversation, and any pasted notes.
-- Select Build, Refresh, or Prepare, focus, and duration. The iOS session uses the saved agent configuration and optional notes. Voice practice requires the configured endpoint, permission, and available on-device recognition. The browser has a sample practice flow.
+- Select Build, Refresh, or Prepare, focus, and duration. The iOS session uses the saved agent configuration and optional notes. Voice practice requires an AI connection, permissions and an available recognition provider. The browser has a sample practice flow.
 - Pause, resume, mute, interrupt playback, or end an iOS session. History retains session details and stores finalized user text and delivered partner text only when transcript saving was on.
 - Generate a recap for an iOS session with finalized user speech. History and agent detail offer intention filters, and a saved recap can prefill the next Refresh session. The web preview shows authored recaps.
 - On iOS, inspect remembered concepts, questions, and source recaps under **Conversation memory** on the agent screen. Practice includes a bounded recap summary when it fits. Reset memory there to start fresh while keeping history.
 - Save an explicit future preference under **Remember a preference** on a recap. The agent’s memory shows the preference and its source conversation and provides a remove action.
-- On iOS, open **Revisit schedule** from agent detail or a recap to choose the cadence, local time, and zone. Due agents appear on the Agents tab. Device alerts are a separate opt-in. Archive an agent from its detail screen and restore it from **Archived agents**.
+- On iOS, open **Revisit schedule** from agent detail or a recap to choose the cadence, local time, and zone. Due agents appear on Home. Device alerts are a separate opt-in. Archive an agent from its detail screen and restore it from **Archived agents**.
 - On iOS, use the recap screen to delete a transcript or session. Agent detail can remove the whole agent. Settings shows device permissions and the reset control. **Disconnect AI endpoint** clears the local key and connection separately.
 - On iOS, use **Edit brief** to edit fields directly or request an AI proposal. **Save draft and close** keeps the edit for later. The review shows changes and the memory consequence, and applying creates an immutable brief revision.
 - Open **View AI usage** in Settings for reported token counts, requested output limits, request status, and elapsed time. The history is bounded and can be cleared locally.
@@ -33,7 +33,7 @@ The [Voice Lab](voice-lab.md) remains available for audio diagnostics. The [MVP 
 
 Use `npm ci`, then `npm run web` for the web preview or `npm run ios` to build locally with Xcode/CocoaPods. `npm start` targets an installed development client. `npm run ios:device` selects a connected iPhone and may require selecting a signing team. The [Expo development-build guide](https://docs.expo.dev/develop/development-builds/introduction/) explains the local native workflow.
 
-No `.env` value is required. API keys belong in the local Keychain. The native database lives in `Library/Application Support/Repartee`, marked for backup exclusion. Debug uses `repartee-development.sqlite` and Release uses `repartee.sqlite`. Tests create temporary databases. The browser's **Reset sample data** restores fixtures. `npm run clean` removes `.expo`, bundle outputs, and test reports.
+The standard preview and tests require no `.env` file. Personal provider keys belong in the local Keychain. Keep server secrets out of Expo. See the [security policy](../SECURITY.md). The native database lives in `Library/Application Support/Repartee`, marked for backup exclusion. Debug uses `repartee-development.sqlite` and Release uses `repartee.sqlite`. Tests create temporary databases. The browser's **Reset sample data** restores fixtures. `npm run clean` removes `.expo`, bundle outputs, and test reports.
 
 Expo prebuild generates the native directories. The committed [app config](../app.json) supplies version 0.1.0, build 1, the bundle identifier `com.eriastudios.dialent`, and the iOS permission copy. The [branding assets](../assets/branding/) use the supplied design’s speech bubbles and fingerprint. The native launch screen uses a different canvas and mark color for each appearance. Verify launch artwork in a Release build. [Expo splash screen and app icon](https://docs.expo.dev/develop/user-interface/splash-screen-and-app-icon/)
 
@@ -120,7 +120,7 @@ The app is at `$derived/Build/Products/<configuration>-iphonesimulator/Dialent.a
 - The simulator build with spoken practice completed a native playback operation. A separate synthetic speech run through the iOS runtime exercised Build, Refresh, and Prepare on one agent with six local HTTP requests across JSON and streaming. The endpoint fixture received finalized speech only. Relaunch restored both transcript-off sessions with zero saved turns and marked the transcript-on session interrupted with three saved turns. The saved transcript rendered in History, and SQLite version 4 passed its integrity and foreign-key checks. Real microphone capture and physical audio routes remain device checks.
 - A local fixture generated a transcript-off recap through JSON. Relaunch restored the recap with zero saved turns or source links and marked unfinished transcript-off work unavailable. An unfinished transcript-on session supported an explicit streaming retry with two retained turn links. The generated recap rendered in iOS and supplied the next focus. These checks validate lifecycle, transport, and storage behavior with synthetic replies.
 
-The GitHub Actions workflow runs equivalent source/domain/bundle/browser checks with synthetic fixtures and no inference/signing secrets. Its remote execution has not been observed in this local task; only equivalent local commands have been exercised. Workflow action versions follow the upstream [checkout](https://github.com/actions/checkout) and [setup-node](https://github.com/actions/setup-node) usage.
+The [GitHub Actions workflow](../.github/workflows/checks.yml) runs the client checks, exports, browser tests, Go checks and secret scans with no provider or signing secrets. Its remote execution has not been observed in this local task; only equivalent local commands have been exercised. Workflow action versions follow the upstream [checkout](https://github.com/actions/checkout) and [setup-node](https://github.com/actions/setup-node) usage.
 
 ### Release on iOS 17.2
 

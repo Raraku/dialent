@@ -1,8 +1,28 @@
 /* global __dirname */
 const { readFileSync } = require('node:fs');
 const { dirname, join } = require('node:path');
+const { env } = require('node:process');
+const { URL } = require('node:url');
+
+// Expo inlines the original strings into the bundle, even if the app later rejects them.
+function checkPublicSettings() {
+  for (const name of ['EXPO_PUBLIC_DIALENT_URL', 'EXPO_PUBLIC_REPARTEE_URL']) {
+    const value = env[name]?.trim();
+    if (!value) continue;
+    if (!URL.canParse(value) || !/^https:\/\/[^\s/@?#\\]+\/?$/i.test(value)) {
+      throw new Error(
+        name + ' must be a public HTTPS origin without credentials, paths or queries.',
+      );
+    }
+  }
+  const key = env.EXPO_PUBLIC_REVENUECAT_IOS_API_KEY?.trim();
+  if (key && !/^(appl|test)_[a-zA-Z0-9_-]+$/.test(key)) {
+    throw new Error('Use a public RevenueCat iOS or Test Store SDK key, or leave it blank.');
+  }
+}
 
 module.exports = ({ config }) => {
+  checkPublicSettings();
   const vectorIcons = dirname(require.resolve('@expo/vector-icons/package.json'));
   const visualPackages = [
     'react-native-svg',

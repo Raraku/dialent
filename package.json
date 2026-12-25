@@ -1,6 +1,15 @@
 {
   "name": "dialent",
   "version": "0.1.0",
+  "description": "An iPhone app for learning and rehearsing through conversations with AI.",
+  "homepage": "https://github.com/raraku/dialent#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/raraku/dialent.git"
+  },
+  "bugs": {
+    "url": "https://github.com/raraku/dialent/issues"
+  },
   "private": true,
   "license": "MIT",
   "main": "expo-router/entry",
@@ -22,7 +31,9 @@
     "check": "npm run typecheck && npm run lint && npm run test && npm run format:check",
     "export:ios": "expo export --platform ios --output-dir dist/ios",
     "export:web": "expo export --platform web --output-dir dist/web",
-    "clean": "node scripts/clean.mjs"
+    "clean": "node scripts/clean.mjs",
+    "check:public": "node scripts/check-public.mjs",
+    "check:secrets": "npm run check:public && gitleaks git --redact --ignore-gitleaks-allow --max-archive-depth=2 --log-opts=\"--all --full-history -m\" . && gitleaks git --redact --ignore-gitleaks-allow --max-archive-depth=2 --staged ."
   },
   "dependencies": {
     "@expo/vector-icons": "15.1.1",

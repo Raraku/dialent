@@ -1,11 +1,15 @@
 # Dialent documentation
 
-This is the working product and technical specification for Dialent, an Expo/React Native app where users create persistent agents around knowledge areas and objectives, then build familiarity, retain it, and prepare to speak through multiple conversations.
+Start with the [quick start](../README.md#quick-start) or [development guide](development.md). The browser preview uses in-memory sample data. The native app stores the library on iPhone and supports personal providers and an optional managed service.
 
-Phase 1 decisions and the Phase 2 product specification are complete. The baseline is an open-source app with on-device data and user-supplied inference, with no Dialent account or backend. The Phase 3 Expo preview builds and opens on the iPhone 17 Pro simulator. Phase 4 starts with native playback and mocked replies; live inference and physical-device speech validation remain pending. Start with the [development guide](development.md) to run the preview and see verified results.
+The [current design](../design/redesign/README.md) and [implementation coverage](redesign.md) supersede the earlier screen exports and navigation descriptions. Earlier phase plans record decisions at that time, including the original personal-provider-only scope. For current configuration, use the provider and backend guides.
 
 | Document | Purpose |
 | --- | --- |
+| [Provider setup](providers.md) | Personal and managed AI, voice, web search and data sharing. |
+| [Backend setup](../backend/README.md) | Optional accounts, credits, billing and self-hosting. |
+| [Security](../SECURITY.md) | Report a vulnerability and check commits for secrets. |
+| [Publication checklist](publishing.md) | Source and GitHub settings for maintainers. |
 | [Current redesign](redesign.md) | Authoritative full-app design, migration coverage and verification. |
 | [Overview](overview.md) | Product goals, agent/session model, core loop, and scope. |
 | [Agent creation](agent-creation.md) | Goal discovery, draft/review flow, generated prompts, and agent revisions. |
@@ -21,9 +25,9 @@ Phase 1 decisions and the Phase 2 product specification are complete. The baseli
 | [UI components](components.md) | Shared controls, agent/conversation components, preview interactions, and verification. |
 | [Voice Lab](voice-lab.md) | Native playback, interruption, and on-device recognition experiment. |
 | [Apple speech settings](apple-speech.md) | Recognition engines, model downloads, installed voices, speed, and local previews. |
-| [Development guide](development.md) | Current scaffold, local commands, verified checks, and pending device gate. |
+| [Development guide](development.md) | Client setup, local commands, verified checks, and pending device gate. |
 | [Troubleshooting](troubleshooting.md) | Recovery for connection, drafting, practice, local storage, and voice failures. |
-| [Private iOS pilot](pilot.md) | Tester description, privacy and deletion copy, and distribution prerequisites. |
+| [Private iOS pilot](pilot.md) | Historical pilot scope and device checks. See the [published privacy policy](https://dialent.app/privacy) for current disclosures. |
 | [MVP implementation plan](mvp-plan.md) | Ordered implementation checklist, dependencies, completion gates, and release milestones. |
 | [MVP acceptance evidence](acceptance.md) | Implementation and verification mapped to the feature and agent-creation criteria. |
 
@@ -35,5 +39,3 @@ Phase 1 decisions and the Phase 2 product specification are complete. The baseli
 - **Deferred** means outside the proposed MVP.
 
 The latest direction replaces the earlier topic-container model with persistent agents. A topic is a subject within an agent; sessions are its individual conversations. Conversational goal discovery and generated agent prompts are central to the MVP. This also supersedes the original coding-interview-first scope. Coding interviews remain one example of Prepare. No user scoring is planned for the MVP, including hidden scores in the data model or conversation logic.
-
-The Phase 1 baseline supersedes the earlier hosted-account/backend design. Saved recaps and memory provide continuity; full transcripts default off. The latest scope uses one OpenAI-compatible endpoint and API key. Additional integrations and account sign-in are deferred. The decision register records changes affecting multiple documents. Technical reference links were reviewed on 8 November 2026; package versions and provider capabilities must be checked again when implementation starts.

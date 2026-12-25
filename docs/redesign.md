@@ -6,6 +6,12 @@ and [the interactive prototype](../design/redesign/Dialent%20Prototype.dc.html).
 The prototype demonstrates interactions with sample dialogue; production speech,
 inference, persistence and error handling must remain real.
 
+## Public source verification
+
+- [x] Document the sample-data preview with Home, Practice and Recap screenshots and link the [provider setup](providers.md) and [security checks](../SECURITY.md).
+- [x] Verify that a build without managed settings works and that Expo rejects credentials in service URLs and unexpected billing key formats. See [configuration tests](../tests/integration/public-config.test.ts).
+- [x] Run the client checks, web and iOS exports, browser flows and Go race tests without live accounts. Follow the [publication checklist](publishing.md) for GitHub settings.
+
 ## First conversation onboarding
 
 - [x] Offer goal entry or browsing on an empty installation. Skip the introduction for existing libraries. Let people speak, type, or edit Build, Refresh and Prepare examples.
