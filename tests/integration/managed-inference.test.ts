@@ -28,7 +28,8 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('@/services/managed/client', () => ({
-  managedBaseURL: 'https://managed.example',
+  getManagedBaseURL: async () => 'https://managed.example',
+  managedServicesConfigured: true,
   newManagedRequestId: () => 'a1111111-1111-4111-8111-111111111111',
   readSession: async () => state.token && { token: state.token },
 }));

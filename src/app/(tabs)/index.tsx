@@ -8,7 +8,7 @@ import { nextPathModule, pathProgress, type Path } from '@/domain/paths';
 import { revisitDue } from '@/domain/revisit';
 import { quickGoals, suggestedDraft } from '@/fixtures/goals';
 import { usePreview } from '@/preview/store';
-import { managedBaseURL } from '@/services/managed/client';
+import { managedServicesConfigured } from '@/services/managed/client';
 import { AppText, Button, Notice, Screen, Stack } from '@/ui/primitives';
 import { NextConversation, Symbol, TextLink } from '@/ui/repartee';
 import { fonts, useTheme } from '@/ui/theme';
@@ -136,7 +136,7 @@ export default function AgentsScreen() {
         <Stack style={{ flexGrow: 1, justifyContent: 'flex-end' }}>
           <AppText kind="caption" muted>
             Start a draft without signing in.{' '}
-            {managedBaseURL
+            {managedServicesConfigured
               ? 'For AI replies, use Dialent credits with Apple sign-in or connect your own provider. Charges may apply.'
               : 'For AI replies, connect your own provider. Your provider may charge for use.'}
           </AppText>

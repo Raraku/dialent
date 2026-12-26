@@ -23,6 +23,8 @@ Generate `AUTH_SECRET` and `REVENUECAT_WEBHOOK_SECRET` independently with a comm
 
 Set the root Expo `EXPO_PUBLIC_DIALENT_URL` to the HTTPS origin and `EXPO_PUBLIC_REVENUECAT_IOS_API_KEY` to the RevenueCat public iOS SDK key. Enable the Sign in with Apple capability for the bundle identifier, match `APPLE_CLIENT_ID` to that identifier, and build the native iPhone app. The app requests one-time Apple sign-in challenges and uses an opaque server account ID with RevenueCat. Sign in with the same Apple account on another device to access the same balance.
 
+For App Store builds, configure `EXPO_PUBLIC_DIALENT_URL` as the production origin and `EXPO_PUBLIC_DIALENT_SANDBOX_URL` as the sandbox origin. The official production origin defaults to `https://api-dev.dialent.app` for sandbox if the second variable is omitted. Dialent uses the verified StoreKit app transaction to choose its backend before account sign-in. TestFlight and App Review purchases use the sandbox account and credits. App Store customers use production. Configure a separate RevenueCat webhook for each environment. Local deployments can still configure one origin. [Apple’s sandbox review guidance](https://developer.apple.com/help/app-review/before-submitting-for-review/configure-in-app-purchases)
+
 ## Coolify
 
 The following origins belong to Dialent. Use separate origins for your deployments.

@@ -1,4 +1,9 @@
-import { managedBaseURL, newManagedRequestId, readSession } from '@/services/managed/client';
+import {
+  getManagedBaseURL,
+  managedServicesConfigured,
+  newManagedRequestId,
+  readSession,
+} from '@/services/managed/client';
 import { activeServices, readServices } from '@/services/managed/preferences';
 import type { Result } from '@/domain/contracts';
 import { createFirecrawlSearch } from '@/services/search/firecrawl';
@@ -25,7 +30,6 @@ const sharingRequired = {
   error: { code: 'text_sharing_required', message: modelErrorMessage('text_sharing_required') },
 } as const satisfies Result<never>;
 
-const managedDestination = managedBaseURL ? managedBaseURL + '/v1/chat/completions' : null;
 const managedError = (code: 'managed_account_required' | 'storage_unavailable') =>
   ({
     ok: false,
@@ -42,7 +46,8 @@ async function managedIdentity(): Promise<Result<EndpointIdentity | null>> {
   try {
     const { model, managedTextSharingAllowed } = await readServices();
     if (!model) return { ok: true, value: null };
-    if (!managedDestination)
+    const baseURL = await getManagedBaseURL();
+    if (!baseURL)
       return {
         ok: false,
         error: {
@@ -53,7 +58,7 @@ async function managedIdentity(): Promise<Result<EndpointIdentity | null>> {
       };
     if (!managedTextSharingAllowed) return sharingRequired;
     if (!(await readSession())) return managedError('managed_account_required');
-    return { ok: true, value: { destination: managedDestination, modelId: model } };
+    return { ok: true, value: { destination: baseURL + '/v1/chat/completions', modelId: model } };
   } catch {
     return managedError('storage_unavailable');
   }
@@ -67,11 +72,11 @@ async function managedProvider(
 ) {
   if (selected.destination !== expected.destination || selected.modelId !== expected.modelId)
     return changedConnection;
-  const session = await readSession();
-  if (!session || !managedBaseURL) return managedError('managed_account_required');
+  const [session, baseURL] = await Promise.all([readSession(), getManagedBaseURL()]);
+  if (!session || !baseURL) return managedError('managed_account_required');
   return createOpenAICompatibleProvider(
     {
-      baseUrl: managedBaseURL + '/v1',
+      baseUrl: baseURL + '/v1',
       modelId: expected.modelId,
       apiKey: session.token,
       streaming: true,
@@ -191,7 +196,8 @@ function configuredProvider(
   const result = createOpenAICompatibleProvider(
     settings,
     (url, init) => {
-      if (managedDestination && activeServices()?.model) throw new ProviderFailure('cancelled');
+      if (managedServicesConfigured && activeServices()?.model)
+        throw new ProviderFailure('cancelled');
       if (!savedConnection.mayShareText(settings.baseUrl))
         throw new ProviderFailure('text_sharing_required');
       if (openRouterWebTools && !savedConnection.mayUseOpenRouterWebTools())

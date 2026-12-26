@@ -85,6 +85,42 @@ function fixture(reply: unknown, finish = 'stop') {
 }
 
 describe('goal discovery', () => {
+  it('repairs missing model provenance and omits unsupported personal fields in one request', async () => {
+    const { provider, fetch } = fixture({
+      ...proposal,
+      candidate: {
+        ...candidate,
+        starting_point: 'An experienced geologist.',
+        scenario: { ...candidate.scenario, audience: 'A panel of geologists.' },
+      },
+      origins: [
+        ...proposal.origins.filter(
+          ({ path }) => path !== 'default_intention' && path !== 'scope.include.0',
+        ),
+        { path: 'scenario.audience', origin: 'suggested', source_ids: [] },
+      ],
+    });
+    const result = await generateDraft(provider, context, new AbortController().signal);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        guidance: {
+          candidate,
+          origins: expect.arrayContaining([
+            { path: 'default_intention', origin: 'suggested' },
+            { path: 'scope.include.0', origin: 'suggested' },
+            { path: 'primary_objective', origin: 'stated' },
+          ]),
+        },
+      },
+    });
+    if (!result.ok) throw new Error(result.error.message);
+    expect(reviewedDraftBrief(context.openingGoal, result.value)?.primary_objective).toBe(
+      candidate.primary_objective,
+    );
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it('retains an edited first focus through AI refinement, review and publication', async () => {
     const focus = 'Compare basalt with granite.';
     const { provider, fetch } = fixture(proposal);

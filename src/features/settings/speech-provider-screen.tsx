@@ -6,7 +6,7 @@ import { usePreview } from '@/preview/store';
 import { foregroundBusyMessage, reserveForeground } from '@/services/foreground';
 import {
   ManagedServiceError,
-  managedBaseURL,
+  managedServicesConfigured,
   readBalance,
   readCatalog,
   readSession,
@@ -65,7 +65,7 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
           const settings = await readServices();
           if (signal.aborted) return;
           setPreferences(settings);
-          if (provider !== 'managed' || !cloud || !managedBaseURL) return;
+          if (provider !== 'managed' || !cloud || !managedServicesConfigured) return;
           setManaged(null);
           const [catalog, account] = await Promise.all([readCatalog(signal), readSession()]);
           if (signal.aborted) return;
@@ -159,7 +159,7 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
     });
   }
 
-  const showManaged = cloud && Boolean(managedBaseURL || active === 'managed');
+  const showManaged = cloud && Boolean(managedServicesConfigured || active === 'managed');
   const providerNames = {
     apple: 'Apple',
     managed: 'Dialent',
@@ -266,7 +266,7 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
               </>
             ) : (
               <AppText muted>
-                {!managedBaseURL || managed
+                {!managedServicesConfigured || managed
                   ? 'This provider is currently unavailable in Dialent.'
                   : error
                     ? 'Availability could not be checked.'

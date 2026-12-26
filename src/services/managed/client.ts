@@ -9,9 +9,7 @@ export function newManagedRequestId() {
   return accountBridge.newRequestID();
 }
 
-function serviceURL() {
-  const raw =
-    process.env.EXPO_PUBLIC_DIALENT_URL?.trim() || process.env.EXPO_PUBLIC_REPARTEE_URL?.trim();
+function serviceURL(raw: string | undefined) {
   if (!raw) return null;
   try {
     const url = new URL(raw);
@@ -28,40 +26,88 @@ function serviceURL() {
   }
 }
 
-export const managedBaseURL = deviceServicesAvailable ? serviceURL() : null;
+const primaryURL = serviceURL(
+  process.env.EXPO_PUBLIC_DIALENT_URL?.trim() || process.env.EXPO_PUBLIC_REPARTEE_URL?.trim(),
+);
+const sandboxSetting =
+  process.env.EXPO_PUBLIC_DIALENT_SANDBOX_URL?.trim() ||
+  (primaryURL === 'https://api.dialent.app' ? 'https://api-dev.dialent.app' : undefined);
+const sandboxURL = serviceURL(sandboxSetting);
+export const managedServicesConfigured =
+  deviceServicesAvailable &&
+  Boolean(primaryURL && (!sandboxSetting || (sandboxURL && sandboxURL !== primaryURL)));
+let storeOrigin: string | null = null;
+let storeLookup: Promise<string | null> | undefined;
+
+function verifyStoreOrigin(refresh: boolean) {
+  if (storeOrigin) return Promise.resolve(storeOrigin);
+  return (storeLookup ??= Promise.resolve()
+    .then(() => accountBridge?.storeEnvironment?.(refresh))
+    .then((environment) => {
+      storeOrigin =
+        environment === 'sandbox' ? sandboxURL : environment === 'production' ? primaryURL : null;
+      return storeOrigin;
+    })
+    .catch(() => null)
+    .finally(() => {
+      storeLookup = undefined;
+    }));
+}
+
+export async function getManagedBaseURL(refreshStoreTransaction = false) {
+  if (!managedServicesConfigured) return null;
+  if (!sandboxSetting) return primaryURL;
+  const origin = await verifyStoreOrigin(false);
+  return origin ?? (refreshStoreTransaction ? verifyStoreOrigin(true) : null);
+}
+
+export function usesSandboxCredits() {
+  return storeOrigin !== null && storeOrigin === sandboxURL;
+}
+
 const sessionKey = 'repartee.account-session.v1';
 const sessionSchema = z.object({ account_id: z.uuid(), token: z.string().min(43).max(43) });
 export type ManagedSession = z.infer<typeof sessionSchema>;
 let session: ManagedSession | null | undefined;
 
 export async function readSession() {
-  if (!managedBaseURL) return null;
+  const origin = await getManagedBaseURL();
+  if (!origin) return null;
   if (session !== undefined) return session;
   const raw = await readPrivate(sessionKey);
   const stored = raw
     ? sessionSchema.extend({ origin: z.string() }).safeParse(JSON.parse(raw))
     : null;
-  return (session ??=
-    stored?.success && stored.data.origin === managedBaseURL ? stored.data : null);
+  if (session === undefined)
+    session = stored?.success && stored.data.origin === origin ? stored.data : null;
+  return session;
 }
 
 export class ManagedServiceError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    message?: string,
+  ) {
     super(
-      status === 401
-        ? 'Sign in to Dialent again to use your credits.'
-        : status === 402
-          ? 'You’re out of credits. Open Credits & providers in Settings to refill.'
-          : status === 429
-            ? 'Dialent is busy. Wait a moment and try again.'
-            : 'Could not reach Dialent services. Try again.',
+      message ??
+        (status === 401
+          ? 'Sign in to Dialent again to use your credits.'
+          : status === 402
+            ? 'You’re out of credits. Open Credits & providers in Settings to refill.'
+            : status === 429
+              ? 'Dialent is busy. Wait a moment and try again.'
+              : 'Could not reach Dialent services. Try again.'),
     );
   }
 }
 
 async function request(path: string, init: RequestInit, token?: string) {
-  if (!managedBaseURL) throw new Error('Dialent services are unavailable in this build.');
-  const url = managedBaseURL + '/v1' + path;
+  const origin = await getManagedBaseURL();
+  if (!origin) {
+    if (managedServicesConfigured) throw storeEnvironmentUnavailable();
+    throw new Error('Dialent services are unavailable in this build.');
+  }
+  const url = origin + '/v1' + path;
   const requestInit: RequestInit = {
     ...init,
     credentials: 'omit',
@@ -84,6 +130,13 @@ async function request(path: string, init: RequestInit, token?: string) {
   return response;
 }
 
+function storeEnvironmentUnavailable() {
+  return new ManagedServiceError(
+    503,
+    'Could not verify the App Store. Check that you’re signed into the App Store and try again.',
+  );
+}
+
 async function json<T>(path: string, schema: z.ZodType<T>, init: RequestInit = {}, token?: string) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -101,8 +154,10 @@ async function json<T>(path: string, schema: z.ZodType<T>, init: RequestInit = {
 }
 
 export async function signIn() {
-  if (!accountBridge || !managedBaseURL)
+  if (!accountBridge || !managedServicesConfigured)
     throw new Error('Sign in requires a current iPhone build.');
+  const origin = await getManagedBaseURL(true);
+  if (!origin) throw storeEnvironmentUnavailable();
   const { nonce } = await json('/auth/challenge', z.object({ nonce: z.string().max(256) }));
   const identityToken = await accountBridge.signIn(nonce);
   if (!identityToken) return null;
@@ -110,13 +165,13 @@ export async function signIn() {
     method: 'POST',
     body: JSON.stringify({ nonce, identity_token: identityToken }),
   });
-  await writePrivate(sessionKey, JSON.stringify({ ...value, origin: managedBaseURL }));
+  await writePrivate(sessionKey, JSON.stringify({ ...value, origin }));
   session = value;
   return value;
 }
 
 export async function deleteAccount(current: ManagedSession) {
-  if (!accountBridge?.confirmAccountDeletion || !managedBaseURL)
+  if (!accountBridge?.confirmAccountDeletion || !managedServicesConfigured)
     throw new Error('Account deletion requires a current iPhone build.');
   try {
     const { nonce } = await json('/auth/challenge', z.object({ nonce: z.string().max(256) }));

@@ -380,6 +380,47 @@ func TestRevenueCatGrantRenewalRefundOrderingAndFailure(t *testing.T) {
 	}
 }
 
+func TestRevenueCatRoutesGrantsToTheMatchingEnvironment(t *testing.T) {
+	sandbox, _ := newTestServer(t)
+	production, _ := newTestServer(t)
+	production.config.environment = "PRODUCTION"
+	production.config.webhookSecret = "production webhook secret"
+
+	for _, destination := range []*server{sandbox, production} {
+		t.Run(destination.config.environment, func(t *testing.T) {
+			h := destination.routes()
+			account, _ := testSignIn(t, h)
+			event := purchaseEvent{
+				ID: "refill", Type: "NON_RENEWING_PURCHASE", App: "app1", Account: account.Account,
+				Store: "APP_STORE", Product: "pack", Transaction: "purchase", At: destination.now().UnixMilli(),
+			}
+			send := func(environment, secret string, want int) {
+				t.Helper()
+				event.Environment = environment
+				body, err := json.Marshal(map[string]any{"event": event})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if reply := request(h, "POST", "/v1/webhooks/revenuecat", secret, "", body); reply.Code != want {
+					t.Fatalf("%s webhook: %d %s", environment, reply.Code, reply.Body)
+				}
+			}
+			other := production
+			if destination == production {
+				other = sandbox
+			}
+			send(destination.config.environment, other.config.webhookSecret, http.StatusUnauthorized)
+			send(other.config.environment, destination.config.webhookSecret, http.StatusOK)
+			expectBalance(t, h, account, 10)
+			send(destination.config.environment, destination.config.webhookSecret, http.StatusOK)
+			send(destination.config.environment, destination.config.webhookSecret, http.StatusOK)
+			if actual := expectBalance(t, h, account, 40); actual.Refill != 30 {
+				t.Fatalf("refill = %d", actual.Refill)
+			}
+		})
+	}
+}
+
 func TestConcurrentSignInGrantsStarterCreditsOnce(t *testing.T) {
 	s, _ := newTestServer(t)
 	accounts := make(chan string, 12)

@@ -594,3 +594,9 @@ SQLite and PostgreSQL, with mock Apple and billing responses. Verify recovery,
 Apple authorization revocation, and billing on a signed iPhone with a disposable
 sandbox account before rollout. No simulator was started. The browser preview
 server and temporary PostgreSQL instance were stopped and their listeners cleared.
+
+### Release credits and managed draft verification
+
+- Verified StoreKit selects the configured sandbox or production origin before Apple sign-in. Session, purchase and managed-service tests cover the same origin throughout a request. The webhook tests confirm that a matching event grants credits once and that an event for the other environment cannot grant credits.
+- A signed Release build was installed in place on a physical iPhone with the existing libraries available. Completing a refill in the Release build and checking a real purchase after publication remain release checks. See [Apple’s sandbox review guidance](https://developer.apple.com/help/app-review/before-submitting-for-review/configure-in-app-purchases).
+- Managed draft validation turns missing source labels into suggestions and removes unsupported personal details before review. Captured Gemma replies and fresh synthetic requests produced usable briefs from a single model call. The app continues to validate explicit source references, edited fields and the final brief.

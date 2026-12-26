@@ -6,7 +6,11 @@ const { URL } = require('node:url');
 
 // Expo inlines the original strings into the bundle, even if the app later rejects them.
 function checkPublicSettings() {
-  for (const name of ['EXPO_PUBLIC_DIALENT_URL', 'EXPO_PUBLIC_REPARTEE_URL']) {
+  for (const name of [
+    'EXPO_PUBLIC_DIALENT_URL',
+    'EXPO_PUBLIC_DIALENT_SANDBOX_URL',
+    'EXPO_PUBLIC_REPARTEE_URL',
+  ]) {
     const value = env[name]?.trim();
     if (!value) continue;
     if (!URL.canParse(value) || !/^https:\/\/[^\s/@?#\\]+\/?$/i.test(value)) {

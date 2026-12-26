@@ -3,13 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const loadConfig = createRequire(import.meta.url)('../../app.config.js');
 const origin = 'EXPO_PUBLIC_DIALENT_URL';
+const sandbox = 'EXPO_PUBLIC_DIALENT_SANDBOX_URL';
 const legacy = 'EXPO_PUBLIC_REPARTEE_URL';
 const sdk = 'EXPO_PUBLIC_REVENUECAT_IOS_API_KEY';
 const build = () => loadConfig({ config: {} });
 
 describe('Expo public configuration', () => {
   beforeEach(() => {
-    for (const name of [origin, legacy, sdk]) vi.stubEnv(name, undefined);
+    for (const name of [origin, sandbox, legacy, sdk]) vi.stubEnv(name, undefined);
   });
 
   afterEach(() => {
@@ -23,6 +24,7 @@ describe('Expo public configuration', () => {
 
   it.each(['appl_sample', 'test_sample'])('accepts a public SDK key (%s)', (key) => {
     vi.stubEnv(origin, 'https://service.example:8080/');
+    vi.stubEnv(sandbox, 'https://sandbox.example');
     vi.stubEnv(sdk, key);
     expect(build).not.toThrow();
   });
@@ -30,6 +32,8 @@ describe('Expo public configuration', () => {
   it.each([
     [origin, 'https://user:private@service.example'],
     [origin, 'https://service.example/private'],
+    [sandbox, 'https://user:private@sandbox.example'],
+    [sandbox, 'https://sandbox.example?token=private'],
     [legacy, 'https://service.example?token=private'],
     [legacy, 'https://service.example#private'],
     [sdk, 'sk_private'],
