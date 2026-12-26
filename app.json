@@ -14,10 +14,12 @@
         "com.apple.developer.applesignin": ["Default"]
       },
       "bundleIdentifier": "com.eriastudios.dialent",
-      "buildNumber": "19",
+      "buildNumber": "21",
       "infoPlist": {
         "UIBackgroundModes": ["audio"],
+        "NSLocalNetworkUsageDescription": "Dialent connects to the AI server you set up on your local network so you can create agents and practice with your own model.",
         "NSMicrophoneUsageDescription": "Use the microphone when you choose to speak during agent setup or practice. Your chosen recognition provider turns your speech into text.",
+        "NSPhotoLibraryUsageDescription": "Dialent reads the photos you choose in Files so you can use them as reference material when creating an agent or practicing.",
         "NSSpeechRecognitionUsageDescription": "Turn speech from agent setup and practice into text on this iPhone."
       }
     },

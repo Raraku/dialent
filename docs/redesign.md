@@ -606,3 +606,9 @@ server and temporary PostgreSQL instance were stopped and their listeners cleare
 - Privacy & data and the subscription offer link to the published Dialent privacy policy and Apple's standard Terms of Use.
 - Before opening the App Store purchase sheet, the subscription offer shows the App Store title, local price, billing period, credits per period, and automatic renewal. The refill stays available as a separate one-time purchase.
 - Type checking, lint, 287 app tests and 28 browser flows passed. The browser test verifies that both links are reachable from Settings.
+
+### iOS privacy purpose strings
+
+- Apple flagged Photos API references in the Expo FileSystem framework bundled with build 19. The app uses the iOS Files picker for image attachments. The photo usage description explains how selected images can become reference material.
+- A separate local network description explains the optional connection to a user's own AI server. The app still requires an HTTPS endpoint.
+- The archive audit checks the photo, local network, microphone, and speech recognition purpose strings and the 15 bundled privacy manifests. Type checking, lint, and 287 app tests passed.
