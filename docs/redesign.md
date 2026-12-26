@@ -600,3 +600,9 @@ server and temporary PostgreSQL instance were stopped and their listeners cleare
 - Verified StoreKit selects the configured sandbox or production origin before Apple sign-in. Session, purchase and managed-service tests cover the same origin throughout a request. The webhook tests confirm that a matching event grants credits once and that an event for the other environment cannot grant credits.
 - A signed Release build was installed in place on a physical iPhone with the existing libraries available. Completing a refill in the Release build and checking a real purchase after publication remain release checks. See [Apple’s sandbox review guidance](https://developer.apple.com/help/app-review/before-submitting-for-review/configure-in-app-purchases).
 - Managed draft validation turns missing source labels into suggestions and removes unsupported personal details before review. Captured Gemma replies and fresh synthetic requests produced usable briefs from a single model call. The app continues to validate explicit source references, edited fields and the final brief.
+
+### TestFlight purchase disclosures
+
+- Privacy & data and the subscription offer link to the published Dialent privacy policy and Apple's standard Terms of Use.
+- Before opening the App Store purchase sheet, the subscription offer shows the App Store title, local price, billing period, credits per period, and automatic renewal. The refill stays available as a separate one-time purchase.
+- Type checking, lint, 287 app tests and 28 browser flows passed. The browser test verifies that both links are reachable from Settings.

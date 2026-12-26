@@ -33,6 +33,7 @@ import {
   restorePurchases,
 } from '@/services/managed/purchases';
 import { ChoiceGroup, ToggleRow } from '@/ui/controls';
+import { PolicyLinks } from '@/ui/policy-links';
 import { AppText, Button, Card, Notice, Screen, Stack } from '@/ui/primitives';
 import { TextLink } from '@/ui/repartee';
 
@@ -397,21 +398,47 @@ function DeviceServices() {
                     {catalog?.products.map((product) => {
                       const item = items.find(({ identifier }) => identifier === product.id);
                       if (!item) return null;
+                      if (product.kind === 'subscription') {
+                        const period = periodLabel(item.subscriptionPeriod);
+                        return (
+                          <Stack key={product.id}>
+                            <AppText kind="subheading">{item.title}</AppText>
+                            {period && item.priceString ? (
+                              <>
+                                <AppText>
+                                  {creditText(product.credits)} every {period} for{' '}
+                                  {item.priceString}.
+                                </AppText>
+                                <AppText kind="caption" muted>
+                                  Renews automatically unless canceled in your Apple Account
+                                  subscriptions. Unused credits carry over.
+                                </AppText>
+                                <PolicyLinks />
+                                <Button
+                                  variant="secondary"
+                                  disabled={busy}
+                                  label={`Subscribe for ${item.priceString} / ${period}`}
+                                  onPress={() => void perform(() => buy(item, product.credits))}
+                                />
+                              </>
+                            ) : (
+                              <AppText muted>
+                                Subscription details are unavailable. Try refreshing.
+                              </AppText>
+                            )}
+                          </Stack>
+                        );
+                      }
                       return (
                         <Button
                           key={product.id}
                           variant="secondary"
                           disabled={busy}
-                          label={`${creditText(product.credits)} · ${item.priceString}${product.kind === 'subscription' ? ` / ${periodLabel(item.subscriptionPeriod)}` : ' one-time'}`}
+                          label={`${creditText(product.credits)} · ${item.priceString} one-time`}
                           onPress={() => void perform(() => buy(item, product.credits))}
                         />
                       );
                     })}
-                    {catalog?.products.length ? (
-                      <AppText kind="caption" muted>
-                        Subscriptions add credits each billing period. Unused credits carry over.
-                      </AppText>
-                    ) : null}
                     {(setup || Boolean(catalog?.products.length)) && items.length === 0 && (
                       <AppText kind="caption" muted>
                         App Store products are currently unavailable.
@@ -559,8 +586,8 @@ function DeviceServices() {
 }
 
 function periodLabel(value: string | null) {
-  const match = /^P(\d+)([DWMY])$/.exec(value ?? '');
-  if (!match) return 'billing period';
+  const match = /^P([1-9]\d*)([DWMY])$/.exec(value ?? '');
+  if (!match) return null;
   const unit = { D: 'day', W: 'week', M: 'month', Y: 'year' }[match[2] as 'D' | 'W' | 'M' | 'Y'];
   return match[1] === '1' ? unit : `${match[1]} ${unit}s`;
 }
