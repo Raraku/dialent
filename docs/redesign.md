@@ -612,3 +612,8 @@ server and temporary PostgreSQL instance were stopped and their listeners cleare
 - Apple flagged Photos API references in the Expo FileSystem framework bundled with build 19. The app uses the iOS Files picker for image attachments. The photo usage description explains how selected images can become reference material.
 - A separate local network description explains the optional connection to a user's own AI server. The app still requires an HTTPS endpoint.
 - The archive audit checks the photo, local network, microphone, and speech recognition purpose strings and the 15 bundled privacy manifests. Type checking, lint, and 287 app tests passed.
+
+### iOS privacy manifests
+
+- Dialent declares account IDs, purchase history, and credit usage linked to the account for app functionality. The manifest declares no tracking.
+- iOS builds compile the Hermes version pinned by React Native and embed its privacy manifest before Xcode signs the framework. Install CMake for native iOS builds.
