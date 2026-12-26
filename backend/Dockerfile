@@ -5,7 +5,7 @@ RUN go mod download
 COPY *.go schema.sql ./
 RUN CGO_ENABLED=0 go build -trimpath -o /out/dialent .
 
-FROM alpine:3.23
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates
 COPY --from=build /out/dialent /usr/local/bin/dialent
 USER 65532:65532
