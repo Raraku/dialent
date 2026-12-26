@@ -425,10 +425,10 @@ test('missing records and old history links return to agents', async ({ page }) 
   await expect(page.getByRole('button', { name: 'New agent', exact: true })).toBeVisible();
 });
 
-test('core pages fit small and large phones in light and dark', async ({ page }) => {
-  for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme });
-    for (const width of [320, 430]) {
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const width of [320, 430]) {
+    test(`core pages fit a ${width}px phone in ${colorScheme} mode`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
       await page.setViewportSize({ width, height: width === 320 ? 568 : 932 });
       for (const route of [
         '/',
@@ -447,9 +447,9 @@ test('core pages fit small and large phones in light and dark', async ({ page })
         );
         expect(overflow, `${route} overflows at ${width}px in ${colorScheme}`).toBe(false);
       }
-    }
+    });
   }
-});
+}
 
 test('a path is optional, editable, and progresses by an explicit recap choice', async ({
   page,
