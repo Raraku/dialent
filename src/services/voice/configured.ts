@@ -1,4 +1,4 @@
-import { managedBaseURL, readSession } from '@/services/managed/client';
+import { getManagedBaseURL, readSession } from '@/services/managed/client';
 import { readServices, type ServicePreferences } from '@/services/managed/preferences';
 import type { VoiceBridge, VoiceCapabilities } from './contracts';
 import { voiceBridge } from './native';
@@ -63,13 +63,13 @@ function configure(voice: VoiceBridge): VoiceBridge {
       if (!settings.openRouterSpeechKey) {
         throw new Error('Add your OpenRouter key in the speech provider settings.');
       }
-      return settings.openRouterSpeechKey;
+      return { token: settings.openRouterSpeechKey, baseURL: '' };
     }
     if (settings[feature] === 'managed') {
-      const session = await readSession();
-      if (!managedBaseURL || !session)
+      const [session, baseURL] = await Promise.all([readSession(), getManagedBaseURL()]);
+      if (!baseURL || !session)
         throw new Error('Sign in under Credits & providers in Settings to use cloud speech.');
-      return session.token;
+      return { token: session.token, baseURL };
     }
     const key = feature === 'recognition' ? settings.sonioxKey : settings.elevenLabsKey;
     if (!key) {
@@ -77,7 +77,7 @@ function configure(voice: VoiceBridge): VoiceBridge {
       const vendor = feature === 'recognition' ? 'Soniox' : 'ElevenLabs';
       throw new Error(`Add your ${vendor} key under Settings → ${setting}.`);
     }
-    return key;
+    return { token: key, baseURL: '' };
   }
 
   async function readiness(capabilities: VoiceCapabilities, settings: ServicePreferences) {
@@ -131,7 +131,7 @@ function configure(voice: VoiceBridge): VoiceBridge {
         else await voice.startCapture(id);
         return;
       }
-      const token = await credential(settings, 'recognition');
+      const { token, baseURL } = await credential(settings, 'recognition');
       if (!isCurrent()) return;
       if (source === 'openrouter') {
         return cloud.startOpenRouterCapture!(
@@ -142,14 +142,7 @@ function configure(voice: VoiceBridge): VoiceBridge {
           settings.openRouterSTT,
         );
       }
-      return cloud.startCloudCapture!(
-        id,
-        automatic,
-        conversation ?? null,
-        source,
-        managedBaseURL ?? '',
-        token,
-      );
+      return cloud.startCloudCapture!(id, automatic, conversation ?? null, source, baseURL, token);
     });
   }
 
@@ -191,7 +184,7 @@ function configure(voice: VoiceBridge): VoiceBridge {
       withOperation(id, async (settings, isCurrent) => {
         const source = settings.synthesis;
         if (source === 'apple') return voice.play(id, text, conversation);
-        const token = await credential(settings, 'synthesis');
+        const { token, baseURL } = await credential(settings, 'synthesis');
         if (!isCurrent()) return;
         if (source === 'openrouter') {
           return cloud.playOpenRouterSpeech!(
@@ -209,7 +202,7 @@ function configure(voice: VoiceBridge): VoiceBridge {
           text,
           conversation ?? null,
           source,
-          managedBaseURL ?? '',
+          baseURL,
           token,
           settings.elevenLabsVoice,
         );

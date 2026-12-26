@@ -1,6 +1,7 @@
 import AuthenticationServices
 import CryptoKit
 import ExpoModulesCore
+import StoreKit
 import UIKit
 
 public final class ReparteeAccountModule: Module {
@@ -10,6 +11,22 @@ public final class ReparteeAccountModule: Module {
     Name("ReparteeAccount")
 
     Function("newRequestID") { UUID().uuidString }
+
+    AsyncFunction("storeEnvironment") { (refresh: Bool) async -> String? in
+      let result: VerificationResult<AppTransaction>?
+      if refresh {
+        result = try? await AppTransaction.refresh()
+      } else {
+        result = try? await AppTransaction.shared
+      }
+      guard case .verified(let transaction)? = result,
+            transaction.bundleID == Bundle.main.bundleIdentifier else { return nil }
+      switch transaction.environment {
+      case .sandbox: return "sandbox"
+      case .production: return "production"
+      default: return nil
+      }
+    }
 
     AsyncFunction("signIn") { (nonce: String, promise: Promise) in
       self.signIn.start(nonce: nonce, forDeletion: false, promise: promise)

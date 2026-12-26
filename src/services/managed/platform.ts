@@ -1,6 +1,7 @@
 export const deviceServicesAvailable: boolean = false;
 
 export const accountBridge: {
+  storeEnvironment?(refresh: boolean): Promise<'sandbox' | 'production' | null>;
   signIn(nonce: string): Promise<string | null>;
   confirmAccountDeletion?(
     nonce: string,

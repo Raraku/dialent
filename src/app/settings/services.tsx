@@ -8,12 +8,13 @@ import {
   ManagedServiceError,
   clearSession,
   deleteAccount,
-  managedBaseURL,
+  managedServicesConfigured,
   readBalance,
   readCatalog,
   readSession,
   signIn,
   signOut,
+  usesSandboxCredits,
   type CreditBalance,
   type CreditCatalog,
   type ManagedSession,
@@ -90,7 +91,7 @@ function DeviceServices() {
       if (signal?.aborted) return;
       setSettings(preferences);
       setSession(account);
-      if (!managedBaseURL) return;
+      if (!managedServicesConfigured) return;
       const [options, credits] = await Promise.allSettled([
         readCatalog(signal),
         account ? readBalance(account, signal) : null,
@@ -324,12 +325,13 @@ function DeviceServices() {
           />
         </Stack>
       )}
-      {managedBaseURL && !loading && (
+      {managedServicesConfigured && !loading && (
         <Card>
           <Stack>
             <AppText kind="heading">
               {balance ? creditText(balance.total) + ' available' : 'Dialent credits'}
             </AppText>
+            {usesSandboxCredits() && <AppText muted>Sandbox purchases use test credits.</AppText>}
             {balance ? (
               <AppText muted>
                 {balance.subscription} subscription · {balance.refill} refill

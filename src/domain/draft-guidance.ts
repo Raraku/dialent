@@ -18,6 +18,12 @@ const originSchema = z.strictObject({
   origin: z.enum(['stated', 'suggested']),
 });
 const reviewFields = ['knowledge_area', 'primary_objective', 'goal_selection'] as const;
+const personalFields = [
+  'starting_point',
+  'scenario.audience',
+  'scenario.position',
+  'scenario.event_date',
+] as const;
 const editableFieldSchema = z.enum([
   'name',
   'knowledge_area',
@@ -198,9 +204,7 @@ export function validateGuidance(
     const edited = source_ids.includes('previous_user_fields') && userEdit === proposed;
     const direct = source_ids.some((id) => id === 'goal' || id === 'answer');
     const purpose = path === 'knowledge_area' || path === 'primary_objective';
-    const personal =
-      path === 'starting_point' ||
-      ['scenario.audience', 'scenario.position', 'scenario.event_date'].includes(path);
+    const personal = personalFields.some((field) => field === path);
     if (
       !leaves.has(path) ||
       seen.has(path) ||
@@ -252,6 +256,68 @@ export function validateGuidance(
     origins: fieldOrigins,
     ...(path_proposal !== undefined ? { path_proposal: offer } : {}),
   };
+}
+
+export function recoverDraftOrigins(
+  value: unknown,
+  sourceIds: ReadonlySet<string>,
+  priorStated: Readonly<Record<string, unknown>>,
+  userFields: Readonly<Record<string, unknown>>,
+  previous?: DraftGuidance,
+): DraftGuidance | null {
+  const parsed = generationSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const { candidate, origins } = parsed.data;
+  const byPath = new Map(origins.map((entry) => [entry.path, entry]));
+  if (byPath.size !== origins.length) return null;
+
+  const unchangedStatedValue = (path: string) =>
+    Object.hasOwn(priorStated, path) && priorStated[path] === atPath(candidate, path);
+  const unsupportedPersonalFields = new Set<string>(
+    personalFields.filter((path) => {
+      const entry = byPath.get(path);
+      return (
+        atPath(candidate, path) != null &&
+        !unchangedStatedValue(path) &&
+        (!entry || (entry.origin === 'suggested' && entry.source_ids.length === 0))
+      );
+    }),
+  );
+  const cleaned: typeof candidate = {
+    ...candidate,
+    starting_point: unsupportedPersonalFields.has('starting_point')
+      ? null
+      : candidate.starting_point,
+    scenario: candidate.scenario && {
+      ...candidate.scenario,
+      audience: unsupportedPersonalFields.has('scenario.audience')
+        ? null
+        : candidate.scenario.audience,
+      position: unsupportedPersonalFields.has('scenario.position')
+        ? null
+        : candidate.scenario.position,
+      event_date: unsupportedPersonalFields.has('scenario.event_date')
+        ? null
+        : candidate.scenario.event_date,
+    },
+  };
+
+  const completedOrigins = origins.filter(({ path }) => !unsupportedPersonalFields.has(path));
+  for (const path of leafPaths(cleaned)) {
+    if (byPath.has(path)) continue;
+    if (unchangedStatedValue(path)) {
+      completedOrigins.push({ path, origin: 'stated', source_ids: ['previous_stated'] });
+    } else {
+      completedOrigins.push({ path, origin: 'suggested', source_ids: [] });
+    }
+  }
+  return validateGuidance(
+    { ...parsed.data, candidate: cleaned, origins: completedOrigins },
+    sourceIds,
+    priorStated,
+    userFields,
+    previous,
+  );
 }
 
 export function blockingField(details: DraftDetails) {

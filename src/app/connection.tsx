@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { EndpointPanel } from '@/features/connection/endpoint-panel';
 import { FirecrawlPanel } from '@/features/connection/firecrawl-panel';
 import { AppText, Button, Screen, Stack } from '@/ui/primitives';
-import { managedBaseURL } from '@/services/managed/client';
+import { managedServicesConfigured } from '@/services/managed/client';
 import { TextLink } from '@/ui/repartee';
 
 export default function ConnectionScreen() {
@@ -19,7 +19,7 @@ export default function ConnectionScreen() {
         </AppText>
       </Screen>
     );
-  if (setup && managedBaseURL && !personal)
+  if (setup && managedServicesConfigured && !personal)
     return (
       <Screen contentStyle={{ gap: 32 }}>
         <Stack>
@@ -61,7 +61,7 @@ export default function ConnectionScreen() {
   return (
     <Screen key="personal">
       <EndpointPanel setup={setup} showOpenRouterWebTools={!setup} />
-      {managedBaseURL && (
+      {managedServicesConfigured && (
         <TextLink
           label={setup ? 'Use Dialent instead' : 'Choose a Dialent model'}
           onPress={setup ? managed : () => router.push('/settings/services')}

@@ -17,6 +17,7 @@ if (/(?:^|:)\s*(?:_authToken|_auth|_password|username)\s*=/im.test(git('show', '
 
 const publicSettings = new Set([
   'EXPO_PUBLIC_DIALENT_URL',
+  'EXPO_PUBLIC_DIALENT_SANDBOX_URL',
   'EXPO_PUBLIC_REPARTEE_URL', // Existing builds still accept the previous name.
   'EXPO_PUBLIC_REVENUECAT_IOS_API_KEY',
 ]);
