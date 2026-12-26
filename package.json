@@ -78,6 +78,8 @@
   "overrides": {
     "react-native-svg": {
       "css-select": "7.0.0"
-    }
+    },
+    "glob@13": "14.0.9",
+    "minimatch@10": "11.0.27"
   }
 }
