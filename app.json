@@ -16,6 +16,7 @@
       "bundleIdentifier": "com.eriastudios.dialent",
       "buildNumber": "22",
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": ["audio"],
         "NSLocalNetworkUsageDescription": "Dialent connects to the AI server you set up on your local network so you can create agents and practice with your own model.",
         "NSMicrophoneUsageDescription": "Use the microphone when you choose to speak during agent setup or practice. Your chosen recognition provider turns your speech into text.",
