@@ -14,7 +14,7 @@
         "com.apple.developer.applesignin": ["Default"]
       },
       "bundleIdentifier": "com.eriastudios.dialent",
-      "buildNumber": "1",
+      "buildNumber": "19",
       "infoPlist": {
         "UIBackgroundModes": ["audio"],
         "NSMicrophoneUsageDescription": "Use the microphone when you choose to speak during agent setup or practice. Your chosen recognition provider turns your speech into text.",
