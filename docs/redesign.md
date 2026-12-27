@@ -600,3 +600,20 @@ server and temporary PostgreSQL instance were stopped and their listeners cleare
 - Verified StoreKit selects the configured sandbox or production origin before Apple sign-in. Session, purchase and managed-service tests cover the same origin throughout a request. The webhook tests confirm that a matching event grants credits once and that an event for the other environment cannot grant credits.
 - A signed Release build was installed in place on a physical iPhone with the existing libraries available. Completing a refill in the Release build and checking a real purchase after publication remain release checks. See [Apple’s sandbox review guidance](https://developer.apple.com/help/app-review/before-submitting-for-review/configure-in-app-purchases).
 - Managed draft validation turns missing source labels into suggestions and removes unsupported personal details before review. Captured Gemma replies and fresh synthetic requests produced usable briefs from a single model call. The app continues to validate explicit source references, edited fields and the final brief.
+
+### TestFlight purchase disclosures
+
+- Privacy & data and the subscription offer link to the published Dialent privacy policy and Apple's standard Terms of Use.
+- Before opening the App Store purchase sheet, the subscription offer shows the App Store title, local price, billing period, credits per period, and automatic renewal. The refill stays available as a separate one-time purchase.
+- Type checking, lint, 287 app tests and 28 browser flows passed. The browser test verifies that both links are reachable from Settings.
+
+### iOS privacy purpose strings
+
+- Apple flagged Photos API references in the Expo FileSystem framework bundled with build 19. The app uses the iOS Files picker for image attachments. The photo usage description explains how selected images can become reference material.
+- A separate local network description explains the optional connection to a user's own AI server. The app still requires an HTTPS endpoint.
+- The archive audit checks the photo, local network, microphone, and speech recognition purpose strings and the 15 bundled privacy manifests. Type checking, lint, and 287 app tests passed.
+
+### iOS privacy manifests
+
+- Dialent declares account IDs, purchase history, and credit usage linked to the account for app functionality. The manifest declares no tracking.
+- iOS builds compile the Hermes version pinned by React Native and embed its privacy manifest before Xcode signs the framework. Install CMake for native iOS builds.

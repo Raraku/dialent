@@ -7,6 +7,7 @@ import { recapJobs } from '@/features/conversations/recap-runtime';
 import { releasePracticeRuntime } from '@/features/conversations/practice-runtime';
 import { finishLocalRemoval } from '@/features/conversations/local-removal';
 import { managedServicesConfigured } from '@/services/managed/client';
+import { PolicyLinks } from '@/ui/policy-links';
 import { AppText, Button, Notice, Screen } from '@/ui/primitives';
 import { BottomSheet, Group, ListRow, Symbol, TextLink } from '@/ui/repartee';
 export default function PrivacyScreen() {
@@ -85,6 +86,7 @@ export default function PrivacyScreen() {
     <>
       <Screen>
         <AppText kind="title">Privacy & data</AppText>
+        <PolicyLinks />
         {explanations.map(([icon, title, text]) => (
           <View key={title} style={{ gap: 10 }}>
             <Symbol name={icon} size={24} />

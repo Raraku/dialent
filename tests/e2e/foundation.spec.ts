@@ -27,6 +27,19 @@ test('home uses one hero, quiet rows and avatar settings without tabs', async ({
   await expect(page.getByRole('button', { name: /Archived agents/ })).toBeVisible();
 });
 
+test('privacy settings link to the published policy and terms', async ({ page }) => {
+  await page.goto('/settings');
+  await page.getByRole('button', { name: /Privacy & data/ }).click();
+  await expect(page.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute(
+    'href',
+    'https://dialent.app/privacy',
+  );
+  await expect(page.getByRole('link', { name: 'Terms of Use' })).toHaveAttribute(
+    'href',
+    'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/',
+  );
+});
+
 test('settings opens each speech provider chooser before Apple controls', async ({ page }) => {
   await page.goto('/settings');
   await page.getByRole('button', { name: /Recognition.*Apple/ }).click();
