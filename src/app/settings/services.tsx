@@ -8,12 +8,14 @@ import {
   ManagedServiceError,
   clearSession,
   deleteAccount,
+  getManagedBaseURL,
   managedServicesConfigured,
   readBalance,
   readCatalog,
   readSession,
   signIn,
   signOut,
+  startGuest,
   usesSandboxCredits,
   type CreditBalance,
   type CreditCatalog,
@@ -73,6 +75,7 @@ function DeviceServices() {
   const [notice, setNotice] = useState('');
   const [deletedAccount, setDeletedAccount] = useState<ManagedSession | null>(null);
   const operation = useRef(false);
+  const balanceRequest = useRef(0);
 
   const showError = useCallback((cause: unknown) => {
     if (cause instanceof ManagedServiceError && cause.status === 401) {
@@ -88,10 +91,14 @@ function DeviceServices() {
 
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
+      // Only an explicit retry may prompt StoreKit to refresh the app transaction.
+      if (!signal) await getManagedBaseURL(true);
       const [preferences, account] = await Promise.all([readServices(), readSession()]);
       if (signal?.aborted) return;
       setSettings(preferences);
       setSession(account);
+      setItems([]);
+      setBalance(null);
       if (!managedServicesConfigured) return;
       const [options, credits] = await Promise.allSettled([
         readCatalog(signal),
@@ -138,17 +145,20 @@ function DeviceServices() {
         });
       const listener = AppState.addEventListener('change', (state) => {
         if (state !== 'active' || operation.current) return;
+        // A background check for the old guest can return 401 after linking.
+        const request = ++balanceRequest.current;
+        const isCurrent = () => !controller.signal.aborted && request === balanceRequest.current;
         void readSession()
           .then(async (account) => {
-            if (!account || controller.signal.aborted) return;
+            if (!account || !isCurrent()) return;
             const balance = await readBalance(account, controller.signal);
-            if (!controller.signal.aborted && !operation.current) {
+            if (isCurrent()) {
               setExpired(false);
               setBalance(balance);
             }
           })
           .catch((cause) => {
-            if (!controller.signal.aborted) showError(cause);
+            if (isCurrent()) showError(cause);
           });
       });
       return () => {
@@ -161,6 +171,7 @@ function DeviceServices() {
   async function perform(action: () => Promise<void>) {
     if (operation.current) return;
     operation.current = true;
+    balanceRequest.current++;
     setError('');
     setNotice('');
     setBusy(true);
@@ -196,7 +207,7 @@ function DeviceServices() {
     });
   }
 
-  const signedIn = session && !expired;
+  const hasAccess = session && !expired;
   const creditText = (amount: number) => `${amount} ${amount === 1 ? 'credit' : 'credits'}`;
   const modelOptions = catalog?.models ?? [];
   const selected =
@@ -206,6 +217,31 @@ function DeviceServices() {
   const currentModel = modelOptions.some((item) => item.id === settings?.model)
     ? null
     : settings?.model;
+
+  function connectApple() {
+    void perform(async () => {
+      try {
+        const linked = await signIn();
+        if (!linked) {
+          setNotice(
+            session?.guest
+              ? 'Sign-in cancelled. Your guest credits are unchanged.'
+              : 'Sign-in cancelled.',
+          );
+          return;
+        }
+        if (session?.guest) setNotice('Your guest balance is now linked to your Apple account.');
+      } catch {
+        setError(
+          session?.guest
+            ? 'Could not confirm the link. Try signing in again with the same Apple account.'
+            : 'Could not sign in with Apple. Try again.',
+        );
+        return;
+      }
+      await refresh();
+    });
+  }
 
   async function buy(item: PurchasesStoreProduct, credits: number) {
     if (!session) return;
@@ -241,13 +277,17 @@ function DeviceServices() {
     }
     setDeletedAccount(null);
     setSettings(await readServices());
-    setNotice('Your Dialent account was deleted. Your library is still on this iPhone.');
+    setNotice(
+      account.guest
+        ? 'Your guest account was deleted. Your library is still on this iPhone.'
+        : 'Your Dialent account was deleted. Your library is still on this iPhone.',
+    );
   }
 
   function confirmDeletion(account: ManagedSession) {
     Alert.alert(
-      'Delete your Dialent account?',
-      'This permanently removes your Dialent account and unused credits. Your agents, conversations, and personal provider keys stay on this iPhone. Apple subscriptions can keep renewing until you cancel them in App Store settings.',
+      account.guest ? 'Delete your guest account?' : 'Delete your Dialent account?',
+      'This permanently removes this account and unused credits. Your agents, conversations, and personal provider keys stay on this iPhone. Apple subscriptions can keep renewing until you cancel them in App Store settings.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -255,7 +295,7 @@ function DeviceServices() {
           onPress: () => void perform(() => Linking.openURL(subscriptionsURL)),
         },
         {
-          text: 'Delete with Apple',
+          text: account.guest ? 'Delete guest account' : 'Delete with Apple',
           style: 'destructive',
           onPress: () =>
             void perform(async () => {
@@ -292,10 +332,9 @@ function DeviceServices() {
       {setup && (
         <Stack>
           <AppText muted>
-            {!signedIn && 'Sign in with Apple to check your balance. '}Each draft, reply and recap
-            costs credits. A conversation uses several requests.
+            Each draft, reply and recap costs credits. A conversation uses several requests.
           </AppText>
-          {selected && (!signedIn || modelOptions.length === 1) && (
+          {selected && (!hasAccess || modelOptions.length === 1) && (
             <AppText kind="label">
               {selected.label} · {creditText(selected.credits)} per request
             </AppText>
@@ -315,17 +354,19 @@ function DeviceServices() {
       )}
       {error && <Notice title="Dialent services">{error}</Notice>}
       {notice && <Notice title="Dialent services">{notice}</Notice>}
-      {setup && !loading && !selected && (
-        <Stack>
-          <AppText muted>Dialent models are unavailable right now.</AppText>
-          <Button
-            variant="secondary"
-            label="Check again"
-            busy={busy}
-            onPress={() => void perform(() => refresh())}
-          />
-        </Stack>
-      )}
+      {managedServicesConfigured &&
+        !loading &&
+        ((setup && !selected) || (!setup && !session && !catalog)) && (
+          <Stack>
+            <AppText muted>Dialent models are unavailable right now.</AppText>
+            <Button
+              variant="secondary"
+              label="Check again"
+              busy={busy}
+              onPress={() => void perform(() => refresh())}
+            />
+          </Stack>
+        )}
       {managedServicesConfigured && !loading && (
         <Card>
           <Stack>
@@ -338,12 +379,48 @@ function DeviceServices() {
                 {balance.subscription} subscription · {balance.refill} refill
                 {balance.starter ? ` · ${balance.starter} starter` : ''}
               </AppText>
-            ) : (
+            ) : session && !deletedAccount ? (
               <AppText muted>
-                {signedIn
-                  ? 'Refresh to check your balance.'
-                  : 'Sign in to buy or use credits. Signing in won’t make a purchase.'}
+                {expired
+                  ? 'Sign in again with the same Apple account to access your linked balance.'
+                  : 'Refresh to check your balance.'}
               </AppText>
+            ) : null}
+            {!deletedAccount && (!session || session.guest || expired) && (
+              <Stack>
+                {!session && catalog?.guest_credits && (
+                  <>
+                    <AppText muted>
+                      Buy and use credits on this iPhone without signing in. You can link them to an
+                      Apple account later.
+                    </AppText>
+                    <Button
+                      label="Continue as guest"
+                      busy={busy}
+                      onPress={() =>
+                        void perform(async () => {
+                          await startGuest();
+                          await refresh();
+                        })
+                      }
+                    />
+                  </>
+                )}
+                {session?.guest && !expired && (
+                  <AppText kind="caption" muted>
+                    Guest credits are tied to this iPhone. Sign in to add them to your Apple-linked
+                    balance and keep access if you reinstall or switch devices.
+                  </AppText>
+                )}
+                <Button
+                  label="Sign in with Apple"
+                  variant={
+                    expired || (!session && !catalog?.guest_credits) ? 'primary' : 'secondary'
+                  }
+                  disabled={busy}
+                  onPress={connectApple}
+                />
+              </Stack>
             )}
             {deletedAccount ? (
               <Button
@@ -351,7 +428,7 @@ function DeviceServices() {
                 busy={busy}
                 onPress={() => void perform(() => finishAccountDeletion(deletedAccount))}
               />
-            ) : signedIn && session ? (
+            ) : hasAccess && session ? (
               <>
                 {setup && selected && (
                   <Stack>
@@ -465,7 +542,9 @@ function DeviceServices() {
                             await restorePurchases(session);
                             setBalance(await readBalance(session));
                             setNotice(
-                              'App Store restore finished. Any newly confirmed credits may take a moment to appear.',
+                              session.guest
+                                ? 'Restore finished. To access a balance linked to Apple, sign in with that account. Restoring does not recreate spent credits.'
+                                : 'App Store restore finished. Any newly confirmed credits may take a moment to appear.',
                             );
                           })
                         }
@@ -480,39 +559,27 @@ function DeviceServices() {
                       )}
                     </>
                   )}
-                {!setup && (
-                  <Button
-                    variant="secondary"
-                    label="Sign out"
-                    disabled={busy || sessionOpen}
-                    onPress={() =>
-                      void perform(async () => {
-                        try {
-                          await signOut();
-                        } finally {
-                          await refresh();
-                        }
-                      })
-                    }
-                  />
-                )}
               </>
-            ) : (
+            ) : null}
+            {(!setup || expired) && session && !session.guest && !deletedAccount && (
               <Button
-                label="Sign in with Apple"
-                busy={busy}
+                variant="secondary"
+                label="Sign out"
+                disabled={busy || sessionOpen}
                 onPress={() =>
                   void perform(async () => {
-                    if (await signIn()) await refresh();
-                    else
-                      setNotice('Sign-in cancelled. You can try again or use your own provider.');
+                    try {
+                      await signOut();
+                    } finally {
+                      await refresh();
+                    }
                   })
                 }
               />
             )}
             {!setup && session && !deletedAccount && !sessionOpen && !busy && (
               <TextLink
-                label="Delete Dialent account…"
+                label={session.guest ? 'Delete guest account…' : 'Delete Dialent account…'}
                 danger
                 onPress={() => confirmDeletion(session)}
               />
@@ -536,7 +603,7 @@ function DeviceServices() {
                 value: item.id,
                 label: item.label,
                 description: `${creditText(item.credits)} per model request`,
-                disabled: !signedIn,
+                disabled: !hasAccess,
               })),
               ...(currentModel
                 ? [
@@ -567,7 +634,7 @@ function DeviceServices() {
                   : 'Sharing is paused. Turn on to use this model.'
               }
               value={settings.managedTextSharingAllowed}
-              disabled={busy || sessionOpen || (!settings.managedTextSharingAllowed && !signedIn)}
+              disabled={busy || sessionOpen || (!settings.managedTextSharingAllowed && !hasAccess)}
               onChange={(allowed) => changeModel(settings.model, allowed)}
             />
           )}

@@ -12,6 +12,13 @@ inference, persistence and error handling must remain real.
 - [x] Verify that a build without managed settings works and that Expo rejects credentials in service URLs and unexpected billing key formats. See [configuration tests](../tests/integration/public-config.test.ts).
 - [x] Run the client checks, web and iOS exports, browser flows and Go race tests without live accounts. Follow the [publication checklist](publishing.md) for GitHub settings.
 
+## Hosted credits and self-hosting
+
+- [x] Offer guest checkout and optional Apple linking on servers that advertise guest credits. Preserve the Apple sign-in flow with the original self-hosted service.
+- [x] Keep guest access in the iPhone Keychain across library resets. Isolate sandbox and production sessions, and support guest deletion.
+- [x] Cover legacy catalogs, guest purchases, app verification and billing identity changes with client tests. See [provider setup](providers.md).
+- [ ] Verify the combined guest and Apple linking flow with a real sandbox purchase in a signed build.
+
 ## First conversation onboarding
 
 - [x] Offer goal entry or browsing on an empty installation. Skip the introduction for existing libraries. Let people speak, type, or edit Build, Refresh and Prepare examples.

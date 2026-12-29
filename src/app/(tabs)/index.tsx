@@ -137,7 +137,7 @@ export default function AgentsScreen() {
           <AppText kind="caption" muted>
             Start a draft without signing in.{' '}
             {managedServicesConfigured
-              ? 'For AI replies, use Dialent credits with Apple sign-in or connect your own provider. Charges may apply.'
+              ? 'For AI replies, use Dialent credits or connect your own provider. Charges may apply.'
               : 'For AI replies, connect your own provider. Your provider may charge for use.'}
           </AppText>
           {Boolean(welcomeError) && <Notice title="Could not continue">{welcomeError}</Notice>}

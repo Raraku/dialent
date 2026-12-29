@@ -24,7 +24,7 @@ export default function PrivacyScreen() {
     Alert.alert(
       `Delete ${labels[scope]}?`,
       scope === 'all'
-        ? 'All agents, notes, history, memory, your provider keys, usage records and reminders will be deleted from this phone. This can’t be undone. Sign in again to access your Dialent credit balance.'
+        ? 'All agents, notes, history, memory, your provider keys, usage records and reminders will be deleted from this phone. This can’t be undone. Guest credits stay accessible on this iPhone. Sign in again for a linked balance.'
         : scope === 'transcripts'
           ? 'Saved setup and conversation transcripts will be deleted. Recaps stay with source links and copied passages removed. The current conversation will end.'
           : 'All unfinished agents and saved brief edit drafts will be deleted. Accepted agents and conversations stay.',
@@ -123,8 +123,15 @@ export default function PrivacyScreen() {
         <AppText kind="caption" muted>
           Cloud voice sends your partner’s reply text to OpenRouter or ElevenLabs. Dialent credits
           use OpenRouter for AI chat, recognition, and voice. Dialent keeps account, purchase, and
-          credit records. Apple and RevenueCat process App Store purchases.
+          credit records. Apple and RevenueCat process App Store purchases. A guest account uses a
+          random ID and a key stored on this iPhone. Link or delete it in Credits &amp; providers.
         </AppText>
+        {managedServicesConfigured && (
+          <AppText kind="caption" muted>
+            Dialent Cloud uses Apple App Attest to verify this app. After sign-in, Dialent links a
+            verification key for this installation to your account.
+          </AppText>
+        )}
         <TextLink label="Manage AI connection" onPress={() => router.push('/connection')} />
         {managedServicesConfigured && (
           <TextLink

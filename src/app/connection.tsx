@@ -35,8 +35,8 @@ export default function ConnectionScreen() {
         <Stack>
           <AppText kind="heading">Dialent credits</AppText>
           <AppText muted>
-            Sign in with Apple. Check your balance and the cost per request before you start. If you
-            need credits, you can buy them in the app.
+            Check the price per request and your credit balance. Dialent Cloud also lets you buy and
+            use credits as a guest.
           </AppText>
           <Button label="Use Dialent" onPress={managed} />
         </Stack>

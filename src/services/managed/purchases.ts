@@ -1,26 +1,39 @@
 import type { PurchasesStoreProduct } from 'react-native-purchases';
-import type { CreditProduct, ManagedSession } from './client';
+import { readSession, type CreditProduct, type ManagedSession } from './client';
 
 const publicKey = process.env.EXPO_PUBLIC_REVENUECAT_IOS_API_KEY?.trim();
 export const purchasesConfigured = Boolean(publicKey);
-let configuredAccount: string | undefined;
+// RevenueCat has a single active identity. Don't let a returning screen switch
+// it while StoreKit is processing another screen's purchase or restore.
+let billingQueue = Promise.resolve();
+
+function withBilling<T>(action: () => Promise<T>) {
+  const operation = billingQueue.then(action);
+  billingQueue = operation.then(
+    () => undefined,
+    () => undefined,
+  );
+  return operation;
+}
 
 async function purchases(session: ManagedSession) {
   if (!publicKey) throw new Error('App Store purchases are unavailable in this build.');
   const { default: sdk } = await import('react-native-purchases');
+  if ((await readSession())?.token !== session.token)
+    throw new Error('Your credit account changed. Refresh and try again.');
   if (!(await sdk.isConfigured())) {
     sdk.configure({ apiKey: publicKey, appUserID: session.account_id });
-    configuredAccount = session.account_id;
-  } else if (configuredAccount !== session.account_id) {
+  } else if ((await sdk.getAppUserID()) !== session.account_id) {
     await sdk.logIn(session.account_id);
-    configuredAccount = session.account_id;
   }
+  if ((await sdk.getAppUserID()) !== session.account_id)
+    throw new Error('Could not connect this credit account.');
   return sdk;
 }
 
 export async function readStoreProducts(session: ManagedSession, products: CreditProduct[]) {
   if (!purchasesConfigured || products.length === 0) return [];
-  const sdk = await purchases(session);
+  const sdk = await withBilling(() => purchases(session));
   const subscriptions = products.filter((p) => p.kind === 'subscription').map((p) => p.id);
   const refills = products.filter((p) => p.kind === 'refill').map((p) => p.id);
   const results = await Promise.all([
@@ -31,9 +44,8 @@ export async function readStoreProducts(session: ManagedSession, products: Credi
 }
 
 export async function purchaseCredits(session: ManagedSession, product: PurchasesStoreProduct) {
-  const sdk = await purchases(session);
   try {
-    await sdk.purchaseStoreProduct(product);
+    await withBilling(async () => (await purchases(session)).purchaseStoreProduct(product));
     return true;
   } catch (error) {
     if (error && typeof error === 'object' && 'userCancelled' in error && error.userCancelled)
@@ -43,13 +55,14 @@ export async function purchaseCredits(session: ManagedSession, product: Purchase
 }
 
 export async function restorePurchases(session: ManagedSession) {
-  const sdk = await purchases(session);
-  await sdk.restorePurchases();
+  await withBilling(async () => (await purchases(session)).restorePurchases());
 }
 
 export async function leaveDeletedPurchaseAccount(session: ManagedSession) {
-  if (configuredAccount !== session.account_id) return;
-  const { default: sdk } = await import('react-native-purchases');
-  await sdk.logOut();
-  configuredAccount = undefined;
+  if (!publicKey) return;
+  await withBilling(async () => {
+    const { default: sdk } = await import('react-native-purchases');
+    if ((await sdk.isConfigured()) && (await sdk.getAppUserID()) === session.account_id)
+      await sdk.logOut();
+  });
 }

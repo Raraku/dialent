@@ -366,7 +366,7 @@ function PracticeControls({
       : undefined;
   const recoveryActions = {
     credits: { label: 'Refill credits', onPress: () => router.push('/settings/services') },
-    signIn: { label: 'Sign in again', onPress: () => router.push('/settings/services') },
+    signIn: { label: 'Open credits', onPress: () => router.push('/settings/services') },
     connection: { label: 'Review AI connection', onPress: () => router.push('/connection') },
     microphone: {
       label: 'Fix microphone access',

@@ -11,6 +11,7 @@ Pod::Spec.new do |s|
   s.source = { :path => '.' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
+  s.dependency 'ReparteeStorage'
   s.frameworks = 'Speech', 'AVFoundation'
   s.source_files = '**/*.swift'
   # The large model is opt-in for Voice Lab development builds.

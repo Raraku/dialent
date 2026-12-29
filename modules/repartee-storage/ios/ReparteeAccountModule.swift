@@ -12,6 +12,13 @@ public final class ReparteeAccountModule: Module {
 
     Function("newRequestID") { UUID().uuidString }
 
+    AsyncFunction("appProof") {
+      (address: String, method: String, authorization: String, requestID: String, body: String) async throws -> [String: String] in
+      guard let url = URL(string: address) else { throw URLError(.badURL) }
+      return try await ManagedAppAttest.shared.headers(
+        url: url, method: method, authorization: authorization, requestID: requestID, body: Data(body.utf8))
+    }
+
     AsyncFunction("storeEnvironment") { (refresh: Bool) async -> String? in
       let result: VerificationResult<AppTransaction>?
       if refresh {
@@ -82,6 +89,7 @@ private final class AppleSignIn: NSObject, ASAuthorizationControllerDelegate, AS
       }
       promise?.resolve(["identityToken": token, "authorizationCode": code])
     } else {
+      ManagedAppAttest.selectUser(credential.user)
       promise?.resolve(token)
     }
   }

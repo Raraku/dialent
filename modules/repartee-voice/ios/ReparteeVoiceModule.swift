@@ -152,7 +152,7 @@ public final class ReparteeVoiceModule: Module {
     guard let url = URL(string: baseURL), url.scheme == "https", url.host != nil,
           url.user == nil, url.password == nil, url.path.isEmpty,
           url.query == nil, url.fragment == nil, !token.isEmpty else {
-      throw CloudSpeechError("Sign in under Credits & providers in Settings.")
+      throw CloudSpeechError("Open Credits & providers in Settings to connect.")
     }
     return ManagedSpeech(baseURL: url, token: token)
   }

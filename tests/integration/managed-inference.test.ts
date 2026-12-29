@@ -9,6 +9,7 @@ import {
 } from '@/services/inference/configured-provider';
 
 const state = vi.hoisted(() => ({
+  appProof: vi.fn(async () => ({ 'X-Dialent-Assertion': 'signed-chat' })),
   model: null as string | null,
   consent: true,
   token: null as string | null,
@@ -27,10 +28,19 @@ const state = vi.hoisted(() => ({
   })),
 }));
 
-vi.mock('@/services/managed/client', () => ({
-  getManagedBaseURL: async () => 'https://managed.example',
-  managedServicesConfigured: true,
-  newManagedRequestId: () => 'a1111111-1111-4111-8111-111111111111',
+vi.hoisted(() => {
+  vi.stubEnv('EXPO_PUBLIC_DIALENT_URL', 'https://managed.example');
+  vi.stubEnv('EXPO_PUBLIC_DIALENT_SANDBOX_URL', '');
+});
+vi.mock('@/services/managed/platform', () => ({
+  deviceServicesAvailable: true,
+  accountBridge: {
+    appProof: state.appProof,
+    newRequestID: () => 'a1111111-1111-4111-8111-111111111111',
+  },
+}));
+vi.mock('@/services/managed/client', async (original) => ({
+  ...(await original<typeof import('@/services/managed/client')>()),
   readSession: async () => state.token && { token: state.token },
 }));
 vi.mock('@/services/managed/preferences', () => ({
@@ -56,6 +66,7 @@ describe('managed and personal inference selection', () => {
     state.consent = true;
     state.token = null;
     state.readPersonal.mockClear();
+    state.appProof.mockClear();
   });
 
   it('blocks managed requests before consent and after revocation without falling back to personal keys', async () => {
@@ -81,6 +92,7 @@ describe('managed and personal inference selection', () => {
       code: 'text_sharing_required',
     });
     expect(send).not.toHaveBeenCalled();
+    expect(state.appProof).not.toHaveBeenCalled();
     expect(state.readPersonal).not.toHaveBeenCalled();
   });
 
@@ -108,6 +120,14 @@ describe('managed and personal inference selection', () => {
     expect(url).toBe('https://managed.example/v1/chat/completions');
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer server-session');
     expect(new Headers(init.headers).get('X-Request-ID')).toMatch(/^a111/);
+    expect(new Headers(init.headers).get('X-Dialent-Assertion')).toBe('signed-chat');
+    expect(state.appProof).toHaveBeenCalledExactlyOnceWith(
+      url,
+      'POST',
+      'Bearer server-session',
+      new Headers(init.headers).get('X-Request-ID'),
+      init.body,
+    );
   });
 
   it('keeps the personal route available without a server session', async () => {
