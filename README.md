@@ -59,7 +59,8 @@ For a device build, select your signing team and an available bundle identifier.
 ## Connections and privacy
 
 - **Your own provider** — connect an OpenAI-compatible model in Settings. You can use this route without a Dialent account. Provider fees may apply.
-- **Managed service** — the optional [Go backend](backend/README.md) handles sign-in, credits, purchases and managed requests. The source checkout runs without these services.
+- **Dialent Cloud** — buy and spend credits as a guest on iPhone. Sign in with Apple to combine the remaining balance with your account and access it across devices.
+- **Self-hosting** — the [included Go server](backend/README.md) supports Apple sign-in, billing and AI requests. It runs independently of the hosted service. See the [client compatibility notes](docs/providers.md#hosted-and-self-hosted-services).
 - **Voice and search** — Apple speech is the default. You can choose online speech providers or enable web search. See [providers and data sharing](docs/providers.md).
 
 The iPhone stores your library locally in SQLite and personal keys in the Keychain. Saving transcripts is optional. Requests to a selected service can include conversation text, reference excerpts or audio. Review the [privacy policy](https://dialent.app/privacy) before using sensitive material.

@@ -1,4 +1,6 @@
 import {
+  AppVerificationError,
+  fetchWithAppProof,
   getManagedBaseURL,
   managedServicesConfigured,
   newManagedRequestId,
@@ -83,16 +85,30 @@ async function managedProvider(
       legacyTokenLimit: true,
     },
     async (url, init) => {
-      if (
-        activeServices()?.model !== expected.modelId ||
-        (await readSession())?.token !== session.token
-      )
-        throw new ProviderFailure('cancelled');
-      if (!activeServices()?.managedTextSharingAllowed)
-        throw new ProviderFailure('text_sharing_required');
+      const checkAccess = async () => {
+        if (
+          activeServices()?.model !== expected.modelId ||
+          (await readSession())?.token !== session.token
+        )
+          throw new ProviderFailure('cancelled');
+        if (!activeServices()?.managedTextSharingAllowed)
+          throw new ProviderFailure('text_sharing_required');
+      };
+      await checkAccess();
       const headers = new Headers(init.headers);
       headers.set('X-Request-ID', newManagedRequestId());
-      const response = await fetch(url, { ...init, headers });
+      const response = await fetchWithAppProof(
+        url,
+        { ...init, headers },
+        async (address, signed) => {
+          await checkAccess();
+          return fetch(address, signed);
+        },
+      ).catch((cause) => {
+        if (cause instanceof AppVerificationError)
+          throw new ProviderFailure('endpoint_unavailable', cause.message);
+        throw cause;
+      });
       if (!response.redirected && (!response.url || response.url === url)) {
         if (response.status === 401) throw new ProviderFailure('managed_account_required');
         if (response.status === 402) throw new ProviderFailure('insufficient_credits');

@@ -2,9 +2,17 @@
 
 The web preview uses scripted replies with sample content. To try a live provider, use a native iOS build. Provider requests can incur charges.
 
+## Hosted and self-hosted services
+
+The iPhone app works with personal providers, the [self-hosted Go server](../backend/README.md) or Dialent Cloud. You can build the app without a cloud account or access to any private repository.
+
+- **Dialent Cloud** supports guest credits and optional Apple linking. The hosted API uses Apple App Attest on approved builds on supported iPhones with iOS 27 or later.
+- **Self-hosting** uses your own HTTPS origin, Apple sign-in configuration, providers and billing credentials. The included server uses the original Apple sign-in flow. To configure it, follow the [backend guide](../backend/README.md). Keep all server credentials out of the app.
+- **Client compatibility** uses the versioned `/v1` API. The client offers guest purchases when `GET /v1/catalog` returns `guest_credits: true`. Older catalogs omit this field. The included self-hosted server has no App Attest challenge route, so a 404 on that route is supported for custom origins only. Both official origins require proof.
+
 ## Personal and managed AI
 
-In **Settings → AI connection**, save an OpenAI-compatible endpoint and a model. Enter the provider key on the phone. For the optional managed service, follow the [backend guide](../backend/README.md) to configure the app and server separately.
+In **Settings → AI connection**, save an OpenAI-compatible endpoint and a model. Enter the provider key on the phone.
 
 When you use AI, requests can contain the goal, brief, relevant conversation history, memory, and excerpts from notes or attachments. Check the selected provider and its data practices before adding private material. Turning off saved transcripts controls local history. The provider still receives the context needed to answer.
 
@@ -18,6 +26,10 @@ During practice, ask “Search for Roman amphitheatres and save the relevant sec
 
 ## Speech
 
-Spoken practice defaults to on-device Apple recognition and playback. Choose OpenRouter in **Settings → Recognition** or **Settings → Voice** to use your key and select a model. Soniox recognition and ElevenLabs voice remain available with personal keys. Dialent credits use OpenRouter for both speech services. **Settings → Credits & providers** handles App Store subscriptions and refills through RevenueCat. See the [Go backend setup](../backend/README.md). Transcript saving is optional. A saved recap can suggest the focus for your next conversation.
+Spoken practice defaults to on-device Apple recognition and playback. Choose OpenRouter in **Settings → Recognition** or **Settings → Voice** to use your key and select a model. Soniox recognition and ElevenLabs voice remain available with personal keys. Dialent credits use OpenRouter for both speech services. Transcript saving is optional. A saved recap can suggest the focus for your next conversation.
 
 An online recognizer receives audio. An online voice service receives the text to speak. Check the [privacy policy](https://dialent.app/privacy) and [security guidance](../SECURITY.md) before using sensitive content.
+
+## Guest credits on Dialent Cloud
+
+In **Settings → Credits & providers**, choose **Continue as guest** to buy a refill or subscribe without a Dialent login. The App Store still confirms payment. Use **Sign in with Apple** to add the remaining credits to your Apple-linked balance before reinstalling or switching devices. Guest credits depend on a key on this iPhone. A local library reset preserves that key. Deleting the guest account permanently removes its unused credits. Manage subscriptions separately through Apple.

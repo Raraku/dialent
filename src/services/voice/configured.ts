@@ -68,7 +68,9 @@ function configure(voice: VoiceBridge): VoiceBridge {
     if (settings[feature] === 'managed') {
       const [session, baseURL] = await Promise.all([readSession(), getManagedBaseURL()]);
       if (!baseURL || !session)
-        throw new Error('Sign in under Credits & providers in Settings to use cloud speech.');
+        throw new Error(
+          'Open Credits & providers in Settings to use guest or linked credits for cloud speech.',
+        );
       return { token: session.token, baseURL };
     }
     const key = feature === 'recognition' ? settings.sonioxKey : settings.elevenLabsKey;

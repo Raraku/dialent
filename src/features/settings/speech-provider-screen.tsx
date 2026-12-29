@@ -42,7 +42,7 @@ const speech = {
 
 type SpeechTab = keyof typeof speech;
 type Provider = ServicePreferences['recognition'];
-type ManagedAvailability = { rate: number; unit: string; signedIn: boolean };
+type ManagedAvailability = { rate: number; unit: string; hasAccess: boolean };
 
 export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provider?: Provider }) {
   const { localStorage, getSnapshot } = usePreview();
@@ -70,19 +70,19 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
           const [catalog, account] = await Promise.all([readCatalog(signal), readSession()]);
           if (signal.aborted) return;
           const rate = tab === 'recognition' ? catalog.stt_credits : catalog.tts_credits;
-          let signedIn = Boolean(account);
+          let hasAccess = Boolean(account);
           if (rate && account) {
             try {
               await readBalance(account, signal);
             } catch (cause) {
               if (!(cause instanceof ManagedServiceError && cause.status === 401)) throw cause;
-              signedIn = false;
+              hasAccess = false;
             }
           }
           if (!signal.aborted)
             setManaged({
               rate,
-              signedIn,
+              hasAccess,
               unit:
                 tab === 'recognition'
                   ? 'spoken turn up to 45 seconds'
@@ -248,7 +248,7 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
                 <AppText muted>
                   {managed.rate} {managed.rate === 1 ? 'credit' : 'credits'} per {managed.unit}.
                 </AppText>
-                {managed.signedIn ? (
+                {managed.hasAccess ? (
                   active !== 'managed' && (
                     <Button
                       label="Use Dialent credits"
@@ -259,7 +259,7 @@ export function SpeechProviderScreen({ tab, provider }: { tab: SpeechTab; provid
                   )
                 ) : (
                   <Button
-                    label="Sign in under Credits & providers"
+                    label="Open Credits & providers"
                     onPress={() => router.push('/settings/services')}
                   />
                 )}

@@ -212,7 +212,7 @@ export function modelErrorMessage(code: AppErrorCode): string {
     case 'insufficient_credits':
       return 'You’re out of credits. Open Credits & providers in Settings to refill.';
     case 'managed_account_required':
-      return 'Sign in under Credits & providers in Settings to use Dialent credits.';
+      return 'Open Credits & providers in Settings to use guest credits or sign in with Apple.';
     case 'quota_exceeded':
       return 'The endpoint reported a quota or billing limit. Check your provider’s balance and spending limits.';
     case 'rate_limited':
